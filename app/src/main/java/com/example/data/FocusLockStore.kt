@@ -3,6 +3,8 @@ package com.example.data
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.SystemClock
+import com.example.face.FaceBiometricEngine
+import com.example.face.OwnerFaceProfile
 
 data class ActiveSessionSnapshot(
     val isActive: Boolean,
@@ -20,9 +22,8 @@ data class ActiveSessionSnapshot(
 )
 
 /**
- * Direct-Boot-aware persistent store for active strict focus lock state, owner biometric
- * signature, and fast synchronous blocked-package lookup used by AccessibilityService,
- * NotificationListenerService, MonitorService, and BootCompletedReceiver.
+ * Direct-Boot-aware persistent store for active strict focus lock state, multi-pose Owner
+ * biometric profile, DND restoration state, and fast synchronous blocked-package lookup.
  */
 class FocusLockStore(context: Context) {
 
@@ -40,6 +41,10 @@ class FocusLockStore(context: Context) {
         get() = prefs.getBoolean(KEY_STRICT_BLOCK_ALL, false)
         set(value) = prefs.edit().putBoolean(KEY_STRICT_BLOCK_ALL, value).apply()
 
+    var lockInsideFocusApp: Boolean
+        get() = prefs.getBoolean(KEY_LOCK_INSIDE_FOCUS_APP, true)
+        set(value) = prefs.edit().putBoolean(KEY_LOCK_INSIDE_FOCUS_APP, value).apply()
+
     var suppressNotifications: Boolean
         get() = prefs.getBoolean(KEY_SUPPRESS_NOTIFICATIONS, true)
         set(value) = prefs.edit().putBoolean(KEY_SUPPRESS_NOTIFICATIONS, value).apply()
@@ -48,26 +53,72 @@ class FocusLockStore(context: Context) {
         get() = prefs.getInt(KEY_PREV_DND_FILTER, -1)
         set(value) = prefs.edit().putInt(KEY_PREV_DND_FILTER, value).apply()
 
-    fun saveOwnerFaceSignature(vector: FloatArray) {
-        val serialized = vector.joinToString(",") { "%.6f".format(java.util.Locale.US, it) }
+    fun savePreviousDndPolicy(
+        categories: Int,
+        callSenders: Int,
+        messageSenders: Int,
+        suppressedEffects: Int
+    ) {
         prefs.edit()
-            .putString(KEY_OWNER_FACE_SIGNATURE, serialized)
+            .putBoolean(KEY_HAS_PREV_DND_POLICY, true)
+            .putInt(KEY_PREV_DND_CATEGORIES, categories)
+            .putInt(KEY_PREV_DND_CALL_SENDERS, callSenders)
+            .putInt(KEY_PREV_DND_MSG_SENDERS, messageSenders)
+            .putInt(KEY_PREV_DND_SUPPRESSED, suppressedEffects)
+            .apply()
+    }
+
+    fun getPreviousDndPolicy(): IntArray? {
+        if (!prefs.getBoolean(KEY_HAS_PREV_DND_POLICY, false)) return null
+        return intArrayOf(
+            prefs.getInt(KEY_PREV_DND_CATEGORIES, 0),
+            prefs.getInt(KEY_PREV_DND_CALL_SENDERS, 0),
+            prefs.getInt(KEY_PREV_DND_MSG_SENDERS, 0),
+            prefs.getInt(KEY_PREV_DND_SUPPRESSED, 0)
+        )
+    }
+
+    fun clearPreviousDndPolicy() {
+        prefs.edit().putBoolean(KEY_HAS_PREV_DND_POLICY, false).apply()
+    }
+
+    fun saveOwnerFaceProfile(profile: OwnerFaceProfile) {
+        val serializedTemplates = profile.templates.joinToString("|") { vec ->
+            vec.joinToString(",") { "%.6f".format(java.util.Locale.US, it) }
+        }
+        prefs.edit()
+            .putInt(KEY_OWNER_FACE_VERSION, profile.version)
+            .putString(KEY_OWNER_FACE_PROFILE_V2, serializedTemplates)
             .putLong(KEY_OWNER_FACE_ENROLLED_AT, System.currentTimeMillis())
             .commit()
     }
 
-    fun getOwnerFaceSignature(): FloatArray? {
-        val raw = prefs.getString(KEY_OWNER_FACE_SIGNATURE, null) ?: return null
-        if (raw.isBlank()) return null
-        return try {
-            val parts = raw.split(",")
-            FloatArray(parts.size) { parts[it].toFloat() }
-        } catch (_: Exception) {
-            null
+    fun getOwnerFaceProfile(): OwnerFaceProfile? {
+        val rawV2 = prefs.getString(KEY_OWNER_FACE_PROFILE_V2, null)
+        if (!rawV2.isNullOrBlank()) {
+            return try {
+                val templates = rawV2.split("|")
+                    .filter { it.isNotBlank() }
+                    .map { chunk ->
+                        val parts = chunk.split(",")
+                        FloatArray(parts.size) { parts[it].toFloat() }
+                    }
+                    .filter { it.size == FaceBiometricEngine.TOTAL_DIM }
+                if (templates.isNotEmpty()) {
+                    OwnerFaceProfile(version = OwnerFaceProfile.PROFILE_VERSION, templates = templates)
+                } else null
+            } catch (_: Exception) {
+                null
+            }
         }
+        return null
     }
 
-    fun hasOwnerFaceEnrolled(): Boolean = getOwnerFaceSignature() != null
+    fun hasOwnerFaceEnrolled(): Boolean = getOwnerFaceProfile() != null
+
+    fun hasLegacyV1FaceOnly(): Boolean {
+        return getOwnerFaceProfile() == null && !prefs.getString(KEY_OWNER_FACE_SIGNATURE_V1, null).isNullOrBlank()
+    }
 
     fun setBlockedPackages(packages: Set<String>) {
         prefs.edit().putStringSet(KEY_BLOCKED_PACKAGES, packages.toSet()).apply()
@@ -125,10 +176,6 @@ class FocusLockStore(context: Context) {
         return getActiveSessionSnapshot().remainingMs > 0L
     }
 
-    /**
-     * Computes remaining session duration with anti-clock-manipulation protection and seamless
-     * device reboot recovery.
-     */
     fun getActiveSessionSnapshot(): ActiveSessionSnapshot {
         val active = prefs.getBoolean(KEY_SESSION_ACTIVE, false)
         val startWall = prefs.getLong(KEY_SESSION_START_WALL, 0L)
@@ -145,7 +192,6 @@ class FocusLockStore(context: Context) {
             val wallRemaining = (endWall - nowWall).coerceAtLeast(0L)
 
             if (nowElapsed >= lastElapsed && lastElapsed > 0L) {
-                // Same boot cycle: advance monotonic clock to resist system date/time tampering
                 val delta = nowElapsed - lastElapsed
                 if (delta > 0L) {
                     accumulated += delta
@@ -155,10 +201,8 @@ class FocusLockStore(context: Context) {
                         .apply()
                 }
                 val monotonicRemaining = (totalMs - accumulated).coerceAtLeast(0L)
-                // Take the larger remaining value so jumping device clock forward cannot bypass lock
                 maxOf(wallRemaining, monotonicRemaining).coerceAtMost(totalMs)
             } else {
-                // Device rebooted: elapsedRealtime reset to 0; resume accurately via wall-clock end time
                 val elapsedWallSinceStart = (nowWall - startWall).coerceAtLeast(accumulated)
                 val syncedAccumulated = elapsedWallSinceStart.coerceAtMost(totalMs)
                 prefs.edit()
@@ -200,6 +244,7 @@ class FocusLockStore(context: Context) {
     fun shouldBlockPackage(packageName: String, ownPackageName: String): Boolean {
         if (!isSessionActive()) return false
         if (packageName.isBlank() || packageName == ownPackageName) return false
+        if (isCallOrKeyboardPackage(packageName)) return false
         if (isAlwaysAllowedSystemPackage(packageName)) return false
 
         return if (strictBlockAllMode) {
@@ -213,11 +258,19 @@ class FocusLockStore(context: Context) {
     companion object {
         private const val PREFS_NAME = "focus_strict_lock_store"
         private const val KEY_ONBOARDING_COMPLETE = "onboarding_complete"
-        private const val KEY_OWNER_FACE_SIGNATURE = "owner_face_sig_v1"
+        private const val KEY_OWNER_FACE_SIGNATURE_V1 = "owner_face_sig_v1"
+        private const val KEY_OWNER_FACE_PROFILE_V2 = "owner_face_profile_v2"
+        private const val KEY_OWNER_FACE_VERSION = "owner_face_version"
         private const val KEY_OWNER_FACE_ENROLLED_AT = "owner_face_enrolled_at"
         private const val KEY_STRICT_BLOCK_ALL = "strict_block_all_mode"
+        private const val KEY_LOCK_INSIDE_FOCUS_APP = "lock_inside_focus_app"
         private const val KEY_SUPPRESS_NOTIFICATIONS = "suppress_notifications"
         private const val KEY_PREV_DND_FILTER = "previous_dnd_filter"
+        private const val KEY_HAS_PREV_DND_POLICY = "has_previous_dnd_policy"
+        private const val KEY_PREV_DND_CATEGORIES = "previous_dnd_categories"
+        private const val KEY_PREV_DND_CALL_SENDERS = "previous_dnd_call_senders"
+        private const val KEY_PREV_DND_MSG_SENDERS = "previous_dnd_msg_senders"
+        private const val KEY_PREV_DND_SUPPRESSED = "previous_dnd_suppressed"
         private const val KEY_BLOCKED_PACKAGES = "blocked_packages"
         private const val KEY_WHITELISTED_PACKAGES = "whitelisted_packages"
         private const val KEY_SESSION_ACTIVE = "session_active"
@@ -235,14 +288,31 @@ class FocusLockStore(context: Context) {
         private const val KEY_BLOCKED_APP_ATTEMPTS = "blocked_app_attempts"
         private const val KEY_BLOCKED_NOTIFICATIONS = "blocked_notifications"
 
-        private val ESSENTIAL_SYSTEM_PACKAGES = setOf(
-            "com.android.systemui",
+        private val CALL_AND_TELECOM_PACKAGES = setOf(
             "com.android.phone",
             "com.android.server.telecom",
-            "com.google.android.dialer",
-            "com.android.dialer",
-            "com.samsung.android.dialer",
             "com.android.incallui",
+            "com.android.dialer",
+            "com.google.android.dialer",
+            "com.samsung.android.dialer",
+            "com.samsung.android.incallui",
+            "com.samsung.android.app.telephonyui",
+            "com.miui.incallui",
+            "com.android.contacts",
+            "com.oneplus.dialer",
+            "com.oplus.incallui",
+            "com.coloros.incallui",
+            "com.vivo.incallui",
+            "com.iqoo.incallui",
+            "com.asus.dialer",
+            "com.nothing.dialer",
+            "com.huawei.contacts",
+            "com.android.emergency",
+            "com.google.android.apps.safetyhub"
+        )
+
+        private val ESSENTIAL_SYSTEM_PACKAGES = setOf(
+            "com.android.systemui",
             "com.google.android.inputmethod.latin",
             "com.android.inputmethod.latin",
             "com.samsung.android.honeyboard",
@@ -251,11 +321,25 @@ class FocusLockStore(context: Context) {
             "android"
         )
 
+        fun isCallOrKeyboardPackage(pkg: String): Boolean {
+            if (CALL_AND_TELECOM_PACKAGES.contains(pkg)) return true
+            val lower = pkg.lowercase()
+            return lower.contains("dialer") ||
+                lower.contains("telecom") ||
+                lower.contains("incallui") ||
+                lower.contains("telephony") ||
+                lower.contains("callscreen") ||
+                lower == "com.android.phone" ||
+                lower.contains("emergency") ||
+                lower.contains("inputmethod") ||
+                lower.contains("keyboard") ||
+                lower.contains("honeyboard")
+        }
+
         fun isAlwaysAllowedSystemPackage(pkg: String): Boolean {
+            if (isCallOrKeyboardPackage(pkg)) return true
             if (ESSENTIAL_SYSTEM_PACKAGES.contains(pkg)) return true
-            if (pkg.contains("inputmethod") || pkg.contains("keyboard") || pkg.contains("launcher")) {
-                return true
-            }
+            if (pkg.lowercase().contains("launcher")) return true
             return false
         }
     }

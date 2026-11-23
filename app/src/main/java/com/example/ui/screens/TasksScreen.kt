@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,15 +21,17 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.RadioButtonUnchecked
-import androidx.compose.material.icons.filled.TaskAlt
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.FactCheck
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -56,6 +60,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.StudyTask
 import com.example.ui.components.FocusGradientButton
+import com.example.ui.components.GlassObsidianCard
 import com.example.ui.theme.CoralFocus
 import com.example.ui.theme.DeepIndigoSurface
 import com.example.ui.theme.ElevatedIndigoCard
@@ -91,7 +96,7 @@ fun TasksScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 580.dp)
+                .widthIn(max = 600.dp)
                 .padding(horizontal = 20.dp, vertical = 14.dp)
         ) {
             // Header
@@ -100,11 +105,13 @@ fun TasksScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Study Tasks",
                         style = MaterialTheme.typography.headlineLarge,
-                        color = PearlInk
+                        color = PearlInk,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = "${activeTasks.size} remaining • ${completedTasks.size} completed",
@@ -113,17 +120,19 @@ fun TasksScreen(
                     )
                 }
 
+                Spacer(modifier = Modifier.width(10.dp))
+
                 FloatingActionButton(
                     onClick = { showAddDialog = true },
                     containerColor = RoyalViolet,
                     contentColor = Color.White,
                     shape = RoundedCornerShape(18.dp),
                     modifier = Modifier
-                        .size(50.dp)
+                        .size(52.dp)
                         .testTag("add_task_fab")
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Add,
+                        imageVector = Icons.Rounded.Add,
                         contentDescription = "Add study task"
                     )
                 }
@@ -131,7 +140,7 @@ fun TasksScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Minimal Filter Switcher
+            // Filter Switcher
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -173,23 +182,24 @@ fun TasksScreen(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(68.dp)
+                                .size(70.dp)
                                 .clip(CircleShape)
-                                .background(RoyalViolet.copy(alpha = 0.14f)),
+                                .background(RoyalViolet.copy(alpha = 0.16f)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = Icons.Default.TaskAlt,
+                                imageVector = Icons.Rounded.FactCheck,
                                 contentDescription = null,
                                 tint = RoyalViolet,
-                                modifier = Modifier.size(32.dp)
+                                modifier = Modifier.size(34.dp)
                             )
                         }
                         Spacer(modifier = Modifier.height(14.dp))
                         Text(
                             text = if (showCompleted) "No completed tasks yet" else "Plan your study goals",
                             style = MaterialTheme.typography.titleMedium,
-                            color = PearlInk
+                            color = PearlInk,
+                            textAlign = TextAlign.Center
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
@@ -247,18 +257,21 @@ private fun FilterSegmentButton(
             .clip(RoundedCornerShape(14.dp))
             .background(if (selected) RoyalViolet else Color.Transparent)
             .clickable(onClick = onClick)
-            .padding(vertical = 10.dp),
+            .padding(vertical = 11.dp, horizontal = 8.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            color = if (selected) Color.White else MutedLavenderInk
+            color = if (selected) Color.White else MutedLavenderInk,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StudyTaskCard(
     task: StudyTask,
@@ -273,13 +286,10 @@ private fun StudyTaskCard(
         else -> EmeraldShield
     }
 
-    Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = ElevatedIndigoCard.copy(alpha = 0.85f),
-        border = BorderStroke(
-            1.dp,
-            if (isSelectedForFocus && !task.isCompleted) RoyalViolet else SoftIndigoBorder
-        ),
+    GlassObsidianCard(
+        cornerRadius = 22.dp,
+        accentBorderColor = if (isSelectedForFocus && !task.isCompleted) RoyalViolet else null,
+        containerColor = ElevatedIndigoCard,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("task_item_${task.id}")
@@ -287,7 +297,7 @@ private fun StudyTaskCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 14.dp),
+                .padding(horizontal = 10.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(
@@ -296,9 +306,9 @@ private fun StudyTaskCard(
             ) {
                 Icon(
                     imageVector = if (task.isCompleted) {
-                        Icons.Default.CheckCircle
+                        Icons.Rounded.CheckCircle
                     } else {
-                        Icons.Default.RadioButtonUnchecked
+                        Icons.Rounded.RadioButtonUnchecked
                     },
                     contentDescription = "Mark task complete",
                     tint = if (task.isCompleted) EmeraldShield else RoyalViolet,
@@ -317,26 +327,29 @@ private fun StudyTaskCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(6.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(priorityColor)
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = RoyalViolet.copy(alpha = 0.16f)
-                    ) {
-                        Text(
-                            text = task.subject,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = PearlInk,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(priorityColor)
                         )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = RoyalViolet.copy(alpha = 0.18f)
+                        ) {
+                            Text(
+                                text = task.subject,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = PearlInk,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
                     }
                     Text(
                         text = "${task.completedPomodoros}/${task.estimatedPomodoros} pomodoros",
@@ -350,25 +363,26 @@ private fun StudyTaskCard(
                 IconButton(
                     onClick = onFocus,
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(48.dp)
+                        .padding(4.dp)
                         .clip(CircleShape)
-                        .background(RoyalViolet.copy(alpha = 0.2f))
+                        .background(RoyalViolet.copy(alpha = 0.22f))
                 ) {
                     Icon(
-                        imageVector = Icons.Default.PlayArrow,
+                        imageVector = Icons.Rounded.PlayArrow,
                         contentDescription = "Focus on this task",
                         tint = PearlInk,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             }
 
             IconButton(
                 onClick = onDelete,
-                modifier = Modifier.size(44.dp)
+                modifier = Modifier.size(48.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Default.DeleteOutline,
+                    imageVector = Icons.Rounded.DeleteOutline,
                     contentDescription = "Delete task",
                     tint = MutedLavenderInk,
                     modifier = Modifier.size(20.dp)
@@ -395,7 +409,10 @@ private fun AddStudyTaskDialog(
         shape = RoundedCornerShape(26.dp),
         title = { Text("New Study Task", style = MaterialTheme.typography.titleLarge) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
@@ -435,7 +452,7 @@ private fun AddStudyTaskDialog(
                                     text = item,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (selected) Color.White else MutedLavenderInk,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                                 )
                             }
                         }
@@ -448,9 +465,10 @@ private fun AddStudyTaskDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Estimated Pomodoros",
+                        text = "Pomodoros",
                         style = MaterialTheme.typography.labelMedium,
-                        color = MutedLavenderInk
+                        color = MutedLavenderInk,
+                        modifier = Modifier.weight(1f)
                     )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -458,7 +476,7 @@ private fun AddStudyTaskDialog(
                     ) {
                         Surface(
                             modifier = Modifier
-                                .size(36.dp)
+                                .size(40.dp)
                                 .clip(CircleShape)
                                 .clickable { estimatedPomodoros = (estimatedPomodoros - 1).coerceAtLeast(1) },
                             color = ElevatedIndigoCard
@@ -474,10 +492,10 @@ private fun AddStudyTaskDialog(
                         )
                         Surface(
                             modifier = Modifier
-                                .size(36.dp)
+                                .size(40.dp)
                                 .clip(CircleShape)
                                 .clickable { estimatedPomodoros = (estimatedPomodoros + 1).coerceAtMost(10) },
-                            color = RoyalViolet.copy(alpha = 0.25f)
+                            color = RoyalViolet.copy(alpha = 0.28f)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Text("+", color = PearlInk, fontWeight = FontWeight.Bold)
@@ -509,7 +527,8 @@ private fun AddStudyTaskDialog(
                                 style = MaterialTheme.typography.labelMedium,
                                 color = if (selected) PearlInk else MutedLavenderInk,
                                 textAlign = TextAlign.Center,
-                                modifier = Modifier.padding(vertical = 8.dp)
+                                maxLines = 1,
+                                modifier = Modifier.padding(vertical = 9.dp)
                             )
                         }
                     }

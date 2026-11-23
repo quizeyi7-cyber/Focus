@@ -4,9 +4,11 @@ import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -14,12 +16,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Apps
-import androidx.compose.material.icons.filled.Checklist
-import androidx.compose.material.icons.filled.Timer
-import androidx.compose.material.icons.outlined.Apps
-import androidx.compose.material.icons.outlined.Checklist
+import androidx.compose.material.icons.outlined.FactCheck
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.rounded.FactCheck
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -34,8 +36,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.system.FocusMonitorService
+import com.example.system.FocusOverlayController
+import com.example.system.PermissionHelper
 import com.example.ui.components.FocusAtmosphereBackground
 import com.example.ui.screens.ActiveFocusScreen
 import com.example.ui.screens.BlockedAppsScreen
@@ -72,6 +78,24 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         viewModel.refreshPermissions()
     }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        val store = viewModel.repository.lockStore
+        if (store.isSessionActive()) {
+            FocusMonitorService.start(applicationContext)
+            // CALL-SAFE GUARANTEE: Never intercept if leaving Focus to answer/handle a phone call
+            if (store.lockInsideFocusApp && !PermissionHelper.isPhoneCallActiveOrRinging(applicationContext)) {
+                FocusOverlayController.showBlockedShield(
+                    context = applicationContext,
+                    title = "Focus Cannot Be Closed",
+                    subtitle = "Strict Lock keeps Focus open until your study timer ends.",
+                    autoHideMs = 2000L
+                )
+                FocusOverlayController.bringFocusToFront(applicationContext)
+            }
+        }
+    }
 }
 
 @Composable
@@ -88,7 +112,7 @@ private fun FocusAppRoot(viewModel: FocusViewModel) {
         if (uiState.isEmergencyUnlockOpen) {
             EmergencyUnlockOverlay(
                 uiState = uiState,
-                ownerSignature = viewModel.getOwnerFaceSignature(),
+                ownerProfile = viewModel.getOwnerFaceProfile(),
                 onClose = viewModel::closeEmergencyUnlock,
                 onRefreshPermissions = viewModel::refreshPermissions,
                 onOwnerFaceRejected = viewModel::onOwnerFaceRejectedDuringUnlock,
@@ -109,7 +133,7 @@ private fun FocusAppRoot(viewModel: FocusViewModel) {
         return
     }
 
-    // 2. First-Time Strict Setup (Permissions + Owner Face Enrollment)
+    // 2. First-Time Strict Setup (Permissions + Multi-Angle Owner Face Enrollment)
     if (!uiState.isOnboardingComplete || !uiState.hasOwnerFaceEnrolled) {
         OnboardingScreen(
             uiState = uiState,
@@ -121,16 +145,23 @@ private fun FocusAppRoot(viewModel: FocusViewModel) {
         return
     }
 
-    // 3. Main Adaptive Study Workspace (NavigationBar on handheld, NavigationRail on wide screens)
+    // Return to Focus Dashboard on Back press from secondary tabs
+    if (uiState.selectedTab != MainTab.FOCUS && !uiState.isReEnrollFaceOpen) {
+        BackHandler(enabled = true) {
+            viewModel.selectTab(MainTab.FOCUS)
+        }
+    }
+
+    // 3. Main Adaptive Study Workspace (NavigationBar on handheld, NavigationRail on tablets/foldables)
     val navItems = listOf(
-        Triple(MainTab.FOCUS, "Focus", Icons.Filled.Timer to Icons.Outlined.Timer),
-        Triple(MainTab.TASKS, "Tasks", Icons.Filled.Checklist to Icons.Outlined.Checklist),
-        Triple(MainTab.APPS, "Shield", Icons.Filled.Apps to Icons.Outlined.Apps)
+        Triple(MainTab.FOCUS, "Focus", Icons.Rounded.Timer to Icons.Outlined.Timer),
+        Triple(MainTab.TASKS, "Tasks", Icons.Rounded.FactCheck to Icons.Outlined.FactCheck),
+        Triple(MainTab.APPS, "Shield", Icons.Rounded.Shield to Icons.Outlined.Shield)
     )
 
     FocusAtmosphereBackground {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val useNavRail = maxWidth >= 680.dp
+            val useNavRail = maxWidth >= 660.dp
 
             if (useNavRail) {
                 Scaffold(
@@ -143,7 +174,7 @@ private fun FocusAppRoot(viewModel: FocusViewModel) {
                             .padding(innerPadding)
                     ) {
                         NavigationRail(
-                            containerColor = DeepIndigoSurface.copy(alpha = 0.85f)
+                            containerColor = DeepIndigoSurface.copy(alpha = 0.90f)
                         ) {
                             navItems.forEach { (tab, label, icons) ->
                                 val selected = uiState.selectedTab == tab
@@ -156,11 +187,11 @@ private fun FocusAppRoot(viewModel: FocusViewModel) {
                                             contentDescription = label
                                         )
                                     },
-                                    label = { Text(label) },
+                                    label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                     colors = NavigationRailItemDefaults.colors(
                                         selectedIconColor = Color.White,
                                         selectedTextColor = PearlInk,
-                                        indicatorColor = RoyalViolet.copy(alpha = 0.35f),
+                                        indicatorColor = RoyalViolet.copy(alpha = 0.34f),
                                         unselectedIconColor = MutedLavenderInk,
                                         unselectedTextColor = MutedLavenderInk
                                     ),
@@ -184,7 +215,7 @@ private fun FocusAppRoot(viewModel: FocusViewModel) {
                     contentWindowInsets = WindowInsets.safeDrawing,
                     bottomBar = {
                         NavigationBar(
-                            containerColor = DeepIndigoSurface.copy(alpha = 0.94f),
+                            containerColor = DeepIndigoSurface.copy(alpha = 0.95f),
                             tonalElevation = 0.dp
                         ) {
                             navItems.forEach { (tab, label, icons) ->
@@ -198,7 +229,7 @@ private fun FocusAppRoot(viewModel: FocusViewModel) {
                                             contentDescription = label
                                         )
                                     },
-                                    label = { Text(label) },
+                                    label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                     colors = NavigationBarItemDefaults.colors(
                                         selectedIconColor = Color.White,
                                         selectedTextColor = PearlInk,
@@ -212,7 +243,7 @@ private fun FocusAppRoot(viewModel: FocusViewModel) {
                         }
                     }
                 ) { innerPadding ->
-                    androidx.compose.foundation.layout.Box(
+                    Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(innerPadding)
@@ -272,6 +303,7 @@ private fun MainTabContent(
             onToggleAppWhitelisted = viewModel::toggleAppWhitelisted,
             onToggleCategoryBlocked = viewModel::toggleCategoryBlocked,
             onSetStrictBlockAllMode = viewModel::setStrictBlockAllMode,
+            onSetLockInsideFocusApp = viewModel::setLockInsideFocusApp,
             onSetSuppressNotifications = viewModel::setSuppressNotifications,
             onSearchQueryChange = viewModel::setAppSearchQuery,
             onCategoryFilterChange = viewModel::setAppCategoryFilter,

@@ -9,7 +9,12 @@
         android:name="android.hardware.camera.front"
         android:required="false" />
 
-    <!-- Core strict focus & distraction blocking permissions -->
+    <!-- Strictly offline: remove any transitive INTERNET permission from SDK libraries -->
+    <uses-permission
+        android:name="android.permission.INTERNET"
+        tools:node="remove" />
+
+    <!-- Maximum strict focus, anti-tamper & always-on background permissions -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission
@@ -23,10 +28,8 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
-    <uses-permission
-        android:name="android.permission.QUERY_ALL_PACKAGES"
-        tools:ignore="QueryAllPackagesPermission" />
 
+    <!-- Compliant app discovery without QUERY_ALL_PACKAGES -->
     <queries>
         <intent>
             <action android:name="android.intent.action.MAIN" />
@@ -58,18 +61,19 @@
             </intent-filter>
         </activity>
 
-        <!-- Foreground service enforcing focus session timer, Pomodoro phases & UsageStats fallback -->
+        <!-- Persistent foreground service with 250ms guard, DND silence & self-healing watchdog -->
         <service
             android:name=".system.FocusMonitorService"
             android:directBootAware="true"
             android:exported="false"
-            android:foregroundServiceType="specialUse">
+            android:foregroundServiceType="specialUse"
+            android:stopWithTask="false">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Strict study focus Pomodoro timer and distracting app blocker" />
+                android:value="Strict study focus Pomodoro timer and distraction blocker" />
         </service>
 
-        <!-- Real-time Accessibility guard for instant app blocking & anti-tamper / anti-clear-data -->
+        <!-- Real-time Accessibility guard: instant app lock, anti-close, anti-force-stop & anti-clear-data -->
         <service
             android:name=".system.FocusGuardAccessibilityService"
             android:directBootAware="true"
@@ -82,17 +86,6 @@
             <meta-data
                 android:name="android.accessibilityservice"
                 android:resource="@xml/focus_accessibility_config" />
-        </service>
-
-        <!-- Notification shield suppressing distracting notifications during active focus -->
-        <service
-            android:name=".system.FocusNotificationListenerService"
-            android:exported="true"
-            android:label="@string/notification_listener_label"
-            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
-            <intent-filter>
-                <action android:name="android.service.notification.NotificationListenerService" />
-            </intent-filter>
         </service>
 
         <!-- Device Admin receiver preventing uninstallation while focus protection is enabled -->
@@ -110,6 +103,13 @@
                 <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
             </intent-filter>
         </receiver>
+
+        <!-- Self-healing background watchdog ensuring FocusMonitorService can never be killed -->
+        <receiver
+            android:name=".system.FocusWatchdogReceiver"
+            android:directBootAware="true"
+            android:enabled="true"
+            android:exported="false" />
 
         <!-- Boot & update receiver to immediately resume an active focus session after device restart -->
         <receiver

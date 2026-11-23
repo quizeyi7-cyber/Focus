@@ -2,29 +2,31 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Midnight Focus Atelier — derived from the Focus icon's violet, coral-rose, and warm gold palette
-val ObsidianCanvas = Color(0xFF0A0917)
-val DeepIndigoSurface = Color(0xFF131126)
-val ElevatedIndigoCard = Color(0xFF1C1936)
-val SoftIndigoBorder = Color(0xFF2D2852)
+// Refined Glass Obsidian Palette — crisp obsidian depth with luminous violet, coral-rose & gold accents
+val ObsidianCanvas = Color(0xFF070712)
+val DeepIndigoSurface = Color(0xFF111024)
+val ElevatedIndigoCard = Color(0xFF181732)
+val GlassCardHighlight = Color(0xFF252348)
+val SoftIndigoBorder = Color(0xFF2F2B5A)
+val SpecularTopBorder = Color(0x40FFFFFF)
 
-val RoyalViolet = Color(0xFF7C6CFF)
-val DeepRoyalViolet = Color(0xFF4A35E0)
-val SoftLavenderGlow = Color(0xFFB7AEFF)
+val RoyalViolet = Color(0xFF8372FF)
+val DeepRoyalViolet = Color(0xFF4F38E6)
+val SoftLavenderGlow = Color(0xFFC4BCFF)
 
 val CoralFocus = Color(0xFFFF4D7D)
-val CoralWarm = Color(0xFFFF8A7A)
-val CoralContainer = Color(0xFF3A1629)
+val CoralWarm = Color(0xFFFF867C)
+val CoralContainer = Color(0xFF351326)
 
-val GoldArrow = Color(0xFFFFC857)
-val GoldContainer = Color(0xFF382A11)
+val GoldArrow = Color(0xFFFFC95C)
+val GoldContainer = Color(0xFF362810)
 
-val EmeraldShield = Color(0xFF3CE3A3)
-val EmeraldContainer = Color(0xFF10342A)
+val EmeraldShield = Color(0xFF38E8A8)
+val EmeraldContainer = Color(0xFF0E3228)
 
-val PearlInk = Color(0xFFF6F4FF)
-val MutedLavenderInk = Color(0xFFA7A0CC)
-val SubtleInk = Color(0xFF6F6994)
+val PearlInk = Color(0xFFF7F6FF)
+val MutedLavenderInk = Color(0xFFACA6D4)
+val SubtleInk = Color(0xFF746E9B)
 
 // Crisp Light Porcelain Variant (for optional light system appearance)
 val LightPorcelainCanvas = Color(0xFFF6F5FC)

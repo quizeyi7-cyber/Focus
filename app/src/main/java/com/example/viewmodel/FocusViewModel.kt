@@ -8,10 +8,13 @@ import com.example.data.FocusRepository
 import com.example.data.FocusSessionLog
 import com.example.data.InstalledAppInfo
 import com.example.data.StudyTask
+import com.example.face.OwnerFaceProfile
 import com.example.system.FocusMonitorService
 import com.example.system.FocusOverlayController
+import com.example.system.FocusWatchdogReceiver
 import com.example.system.PermissionHelper
 import com.example.system.StrictPermissionStatus
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -43,7 +46,7 @@ data class PomodoroPhaseInfo(
 
 data class FocusUiState(
     val isOnboardingComplete: Boolean = false,
-    val onboardingStep: Int = 0, // 0 = Strict Permissions, 1 = Owner Face Scan
+    val onboardingStep: Int = 0, // 0 = Strict Permissions, 1 = Multi-Pose Owner Face Scan
     val hasOwnerFaceEnrolled: Boolean = false,
     val permissions: StrictPermissionStatus = StrictPermissionStatus(),
     val selectedTab: MainTab = MainTab.FOCUS,
@@ -62,7 +65,7 @@ data class FocusUiState(
     val showCompletionBanner: Boolean = false,
     val lastCompletedMinutes: Int = 0,
 
-    // Emergency Unlock (Other Person Face + 6-Digit Code)
+    // Emergency Unlock (Other Person Live Anti-Spoof Face + 6-Digit Code)
     val isEmergencyUnlockOpen: Boolean = false,
     val unlockStage: UnlockStage = UnlockStage.PEER_FACE_SCAN,
     val generatedSixDigitCode: String = "",
@@ -79,6 +82,7 @@ data class FocusUiState(
     val appSearchQuery: String = "",
     val selectedAppCategory: String = "All",
     val strictBlockAllMode: Boolean = false,
+    val lockInsideFocusApp: Boolean = true,
     val suppressNotifications: Boolean = true
 ) {
     val totalSelectedMinutes: Int
@@ -93,6 +97,7 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
     private val appContext = application.applicationContext
     val repository = FocusRepository(appContext)
     private val secureRandom = SecureRandom()
+    private var sessionTickerJob: Job? = null
 
     val tasks: StateFlow<List<StudyTask>> = repository.allTasks.stateIn(
         scope = viewModelScope,
@@ -119,35 +124,43 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
         val store = repository.lockStore
         val initialPerms = PermissionHelper.checkAll(appContext)
         val initialActive = store.getActiveSessionSnapshot().takeIf { it.isActive }
+        val hasV2Face = store.hasOwnerFaceEnrolled()
 
         _uiState.value = FocusUiState(
-            isOnboardingComplete = store.isOnboardingComplete,
-            onboardingStep = if (store.isOnboardingComplete) 1 else 0,
-            hasOwnerFaceEnrolled = store.hasOwnerFaceEnrolled(),
+            isOnboardingComplete = store.isOnboardingComplete && hasV2Face,
+            // Never jump straight to camera step unless onboarding already had permissions done & only needs face upgrade
+            onboardingStep = if (store.isOnboardingComplete && !hasV2Face && initialPerms.cameraGranted) 1 else 0,
+            hasOwnerFaceEnrolled = hasV2Face,
             permissions = initialPerms,
             activeSession = initialActive,
             pomodoroPhase = initialActive?.let { computePomodoroPhase(it) },
             strictBlockAllMode = store.strictBlockAllMode,
+            lockInsideFocusApp = store.lockInsideFocusApp,
             suppressNotifications = store.suppressNotifications
         )
 
-        // If an active focus session survived a reboot or process kill, immediately ensure monitor runs
         if (initialActive != null) {
             FocusMonitorService.start(appContext)
+            FocusWatchdogReceiver.scheduleNext(appContext)
+            startActiveSessionTicker()
         }
 
         loadInstalledApps()
-        startSessionTicker()
     }
 
     fun refreshPermissions() {
         val perms = PermissionHelper.checkAll(appContext)
         val hasFace = repository.lockStore.hasOwnerFaceEnrolled()
-        _uiState.update {
-            it.copy(
+        val activeSnapshot = repository.lockStore.getActiveSessionSnapshot().takeIf { it.isActive }
+        _uiState.update { state ->
+            state.copy(
                 permissions = perms,
-                hasOwnerFaceEnrolled = hasFace
+                hasOwnerFaceEnrolled = hasFace,
+                activeSession = activeSnapshot ?: state.activeSession?.takeIf { it.isActive && false }
             )
+        }
+        if (activeSnapshot != null) {
+            startActiveSessionTicker()
         }
     }
 
@@ -155,8 +168,8 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(onboardingStep = step.coerceIn(0, 1)) }
     }
 
-    fun onOwnerFaceEnrolled(signature: FloatArray) {
-        repository.lockStore.saveOwnerFaceSignature(signature)
+    fun onOwnerFaceEnrolled(profile: OwnerFaceProfile) {
+        repository.lockStore.saveOwnerFaceProfile(profile)
         repository.lockStore.isOnboardingComplete = true
         _uiState.update {
             it.copy(
@@ -167,7 +180,7 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun getOwnerFaceSignature(): FloatArray? = repository.lockStore.getOwnerFaceSignature()
+    fun getOwnerFaceProfile(): OwnerFaceProfile? = repository.lockStore.getOwnerFaceProfile()
 
     fun selectTab(tab: MainTab) {
         if (_uiState.value.activeSession?.isActive == true) return
@@ -206,15 +219,6 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(pomodoroEnabled = enabled) }
     }
 
-    fun setPomodoroIntervals(workMin: Int, breakMin: Int) {
-        _uiState.update {
-            it.copy(
-                pomodoroWorkMinutes = workMin,
-                pomodoroBreakMinutes = breakMin
-            )
-        }
-    }
-
     fun selectTaskForSession(taskId: Long?) {
         _uiState.update { it.copy(selectedTaskId = taskId) }
     }
@@ -243,6 +247,7 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
         )
 
         FocusMonitorService.start(appContext)
+        FocusWatchdogReceiver.scheduleNext(appContext)
         val snapshot = repository.lockStore.getActiveSessionSnapshot()
         _uiState.update {
             it.copy(
@@ -252,9 +257,10 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
                 isEmergencyUnlockOpen = false
             )
         }
+        startActiveSessionTicker()
     }
 
-    // --- Emergency Unlock: Strictly Other Person Face + 6-Digit Screen Code ---
+    // --- Emergency Unlock: Strictly Other Person Live Face + 6-Digit Screen Code ---
 
     fun openEmergencyUnlock() {
         _uiState.update {
@@ -284,13 +290,12 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update {
             it.copy(
                 ownerFaceRejectedCount = it.ownerFaceRejectedCount + 1,
-                unlockErrorMessage = "Owner face detected. Only another person can unlock Focus."
+                unlockErrorMessage = "Owner face blocked! Only another person's live face can unlock Focus."
             )
         }
     }
 
     fun onDifferentPersonFaceVerified() {
-        // Generate a fresh cryptographically random 6-digit number (100000..999999)
         val code = (100000 + secureRandom.nextInt(900000)).toString()
         _uiState.update {
             it.copy(
@@ -314,7 +319,6 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
             if (next == current.generatedSixDigitCode) {
                 stopFocusByEmergencyUnlock()
             } else {
-                // Regenerate fresh 6-digit number on mismatch for strictness
                 val freshCode = (100000 + secureRandom.nextInt(900000)).toString()
                 _uiState.update {
                     it.copy(
@@ -339,8 +343,12 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun stopFocusByEmergencyUnlock() {
+        sessionTickerJob?.cancel()
+        sessionTickerJob = null
+
         val snapshot = repository.lockStore.getActiveSessionSnapshot()
         repository.lockStore.stopFocusSession()
+        FocusWatchdogReceiver.cancel(appContext)
         FocusMonitorService.stop(appContext)
         FocusOverlayController.dismiss(appContext)
 
@@ -499,6 +507,12 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(strictBlockAllMode = enabled) }
     }
 
+    fun setLockInsideFocusApp(enabled: Boolean) {
+        if (_uiState.value.activeSession?.isActive == true) return
+        repository.lockStore.lockInsideFocusApp = enabled
+        _uiState.update { it.copy(lockInsideFocusApp = enabled) }
+    }
+
     fun setSuppressNotifications(enabled: Boolean) {
         if (_uiState.value.activeSession?.isActive == true) return
         repository.lockStore.suppressNotifications = enabled
@@ -518,10 +532,11 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(isReEnrollFaceOpen = open) }
     }
 
-    // --- Live Session Ticker ---
+    // --- On-Demand Active Session Ticker (Zero Idle CPU Overhead) ---
 
-    private fun startSessionTicker() {
-        viewModelScope.launch {
+    private fun startActiveSessionTicker() {
+        if (sessionTickerJob?.isActive == true) return
+        sessionTickerJob = viewModelScope.launch {
             while (isActive) {
                 val snapshot = repository.lockStore.getActiveSessionSnapshot()
                 val wasActive = _uiState.value.activeSession?.isActive == true
@@ -532,20 +547,23 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
                             pomodoroPhase = computePomodoroPhase(snapshot)
                         )
                     }
-                } else if (wasActive) {
-                    val completedMin = (_uiState.value.activeSession?.totalDurationMs ?: 0L)
-                        .div(60_000L).toInt().coerceAtLeast(1)
-                    _uiState.update {
-                        it.copy(
-                            activeSession = null,
-                            pomodoroPhase = null,
-                            isEmergencyUnlockOpen = false,
-                            showCompletionBanner = true,
-                            lastCompletedMinutes = completedMin
-                        )
+                    delay(500L)
+                } else {
+                    if (wasActive) {
+                        val completedMin = (_uiState.value.activeSession?.totalDurationMs ?: 0L)
+                            .div(60_000L).toInt().coerceAtLeast(1)
+                        _uiState.update {
+                            it.copy(
+                                activeSession = null,
+                                pomodoroPhase = null,
+                                isEmergencyUnlockOpen = false,
+                                showCompletionBanner = true,
+                                lastCompletedMinutes = completedMin
+                            )
+                        }
                     }
+                    break
                 }
-                delay(500L)
             }
         }
     }

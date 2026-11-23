@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.Manifest
+import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -10,7 +11,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,19 +32,22 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccessibilityNew
-import androidx.compose.material.icons.filled.AdminPanelSettings
-import androidx.compose.material.icons.filled.Block
-import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.CameraFront
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Layers
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.NotificationsOff
-import androidx.compose.material.icons.filled.QueryStats
-import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.filled.TaskAlt
+import androidx.compose.material.icons.rounded.AccessibilityNew
+import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.BatteryChargingFull
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.CameraFront
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.FactCheck
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.NotificationsPaused
+import androidx.compose.material.icons.rounded.PhoneInTalk
+import androidx.compose.material.icons.rounded.QueryStats
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -50,7 +57,9 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -58,9 +67,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -69,6 +81,7 @@ import com.example.system.PermissionHelper
 import com.example.ui.components.DurationStepperUnit
 import com.example.ui.components.FocusBrandBadge
 import com.example.ui.components.FocusGradientButton
+import com.example.ui.components.GlassObsidianCard
 import com.example.ui.theme.CoralContainer
 import com.example.ui.theme.CoralFocus
 import com.example.ui.theme.DeepIndigoSurface
@@ -83,6 +96,7 @@ import com.example.ui.theme.PearlInk
 import com.example.ui.theme.RoyalViolet
 import com.example.ui.theme.SoftIndigoBorder
 import com.example.viewmodel.FocusUiState
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -102,6 +116,7 @@ private val STUDY_PRESETS = listOf(
     StudyPreset("2h Marathon", 2, 0, 50, 10)
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DashboardScreen(
     uiState: FocusUiState,
@@ -120,8 +135,18 @@ fun DashboardScreen(
     onOpenAppsTab: () -> Unit
 ) {
     val context = LocalContext.current
+    val fontScale = LocalDensity.current.fontScale
     var showConfirmStartDialog by remember { mutableStateOf(false) }
     var showShieldSheet by remember { mutableStateOf(false) }
+
+    // Lightweight 30-second wall-clock ticker so "Ends hh:mm" always stays accurate
+    var clockMinuteTick by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000L)
+            clockMinuteTick = System.currentTimeMillis()
+        }
+    }
 
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -136,8 +161,8 @@ fun DashboardScreen(
         activeTasks.firstOrNull { it.id == uiState.selectedTaskId } ?: activeTasks.firstOrNull()
     }
 
-    val endTimeLabel = remember(uiState.selectedHours, uiState.selectedMinutes) {
-        val endMs = System.currentTimeMillis() + uiState.totalSelectedMinutes * 60_000L
+    val endTimeLabel = remember(uiState.selectedHours, uiState.selectedMinutes, clockMinuteTick) {
+        val endMs = clockMinuteTick + uiState.totalSelectedMinutes * 60_000L
         SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date(endMs))
     }
 
@@ -145,401 +170,459 @@ fun DashboardScreen(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
     ) {
-        Column(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 580.dp)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
+                .widthIn(max = 600.dp)
         ) {
-            // Minimal Brand Header + Strict Shield Status Pill
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+            val isTightOrZoomed = maxWidth < 360.dp || fontScale >= 1.32f
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    FocusBrandBadge(size = 44.dp)
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column {
-                        Text(
-                            text = "Focus",
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = PearlInk
-                        )
-                        Text(
-                            text = "Strict Study Sanctuary",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MutedLavenderInk
-                        )
-                    }
-                }
-
-                Surface(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(20.dp))
-                        .clickable { showShieldSheet = true }
-                        .testTag("shield_status_pill"),
-                    shape = RoundedCornerShape(20.dp),
-                    color = if (uiState.permissions.isFullyProtected) {
-                        EmeraldContainer
-                    } else {
-                        CoralContainer
-                    },
-                    border = BorderStroke(
-                        1.dp,
-                        if (uiState.permissions.isFullyProtected) {
-                            EmeraldShield.copy(alpha = 0.45f)
-                        } else {
-                            CoralFocus.copy(alpha = 0.55f)
-                        }
-                    )
+                // Brand Header + Strict Shield Status Pill (gracefully wraps at extreme display zoom)
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Shield,
-                            contentDescription = "Strict protection status",
-                            tint = if (uiState.permissions.isFullyProtected) EmeraldShield else CoralFocus,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = if (uiState.permissions.isFullyProtected) {
-                                "Strict Active"
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        FocusBrandBadge(size = 44.dp)
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = "Focus",
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = PearlInk,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = "Strict Study Sanctuary",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MutedLavenderInk,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(20.dp))
+                            .clickable { showShieldSheet = true }
+                            .testTag("shield_status_pill"),
+                        shape = RoundedCornerShape(20.dp),
+                        color = if (uiState.permissions.isFullyProtected) {
+                            EmeraldContainer
+                        } else {
+                            CoralContainer
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            if (uiState.permissions.isFullyProtected) {
+                                EmeraldShield.copy(alpha = 0.50f)
                             } else {
-                                "Shield ${uiState.permissions.coreGrantedCount}/${uiState.permissions.coreTotalCount}"
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = PearlInk
+                                CoralFocus.copy(alpha = 0.55f)
+                            }
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.VerifiedUser,
+                                contentDescription = "Strict protection status",
+                                tint = if (uiState.permissions.isFullyProtected) EmeraldShield else CoralFocus,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (uiState.permissions.isFullyProtected) {
+                                    "Strict Active"
+                                } else {
+                                    "Shield ${uiState.permissions.coreGrantedCount}/${uiState.permissions.coreTotalCount}"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = PearlInk,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
+                // Session Completed Celebration Banner
+                AnimatedVisibility(visible = uiState.showCompletionBanner) {
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = EmeraldContainer.copy(alpha = 0.85f),
+                        border = BorderStroke(1.dp, EmeraldShield.copy(alpha = 0.5f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = null,
+                                tint = EmeraldShield,
+                                modifier = Modifier.size(28.dp)
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Focus Session Complete!",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = PearlInk
+                                )
+                                Text(
+                                    text = "You stayed locked in for ${uiState.lastCompletedMinutes} min.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MutedLavenderInk
+                                )
+                            }
+                            TextButton(onClick = onDismissCompletion) {
+                                Text("Nice", color = EmeraldShield, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+
+                // Hero Focus Duration Card (Glass Obsidian)
+                GlassObsidianCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    cornerRadius = 28.dp
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(15.dp)
+                    ) {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Column {
+                                Text(
+                                    text = "SESSION DURATION",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MutedLavenderInk,
+                                    letterSpacing = 1.4.sp
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = formatHoursMinutes(uiState.selectedHours, uiState.selectedMinutes),
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 24.sp,
+                                    color = PearlInk
+                                )
+                            }
+
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = ElevatedIndigoCard,
+                                border = BorderStroke(1.dp, SoftIndigoBorder)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Schedule,
+                                        contentDescription = null,
+                                        tint = GoldArrow,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text(
+                                        text = "Ends $endTimeLabel",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = PearlInk,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+
+                        // Zoom-Resilient Hours & Minutes Steppers (stack vertically when zoomed/narrow!)
+                        if (isTightOrZoomed) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                DurationStepperUnit(
+                                    value = uiState.selectedHours,
+                                    label = "Hours",
+                                    onDecrement = { onSetHours(uiState.selectedHours - 1) },
+                                    onIncrement = { onSetHours(uiState.selectedHours + 1) },
+                                    decrementTag = "hours_minus_button",
+                                    incrementTag = "hours_plus_button",
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                DurationStepperUnit(
+                                    value = uiState.selectedMinutes,
+                                    label = "Minutes",
+                                    onDecrement = {
+                                        val next = if (uiState.selectedMinutes % 5 == 0) {
+                                            uiState.selectedMinutes - 5
+                                        } else {
+                                            uiState.selectedMinutes - 1
+                                        }
+                                        onSetMinutes(next.coerceAtLeast(0))
+                                    },
+                                    onIncrement = {
+                                        val next = if (uiState.selectedMinutes % 5 == 0) {
+                                            uiState.selectedMinutes + 5
+                                        } else {
+                                            uiState.selectedMinutes + 1
+                                        }
+                                        onSetMinutes(next.coerceAtMost(55))
+                                    },
+                                    decrementTag = "minutes_minus_button",
+                                    incrementTag = "minutes_plus_button",
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                DurationStepperUnit(
+                                    value = uiState.selectedHours,
+                                    label = "Hours",
+                                    onDecrement = { onSetHours(uiState.selectedHours - 1) },
+                                    onIncrement = { onSetHours(uiState.selectedHours + 1) },
+                                    decrementTag = "hours_minus_button",
+                                    incrementTag = "hours_plus_button",
+                                    modifier = Modifier.weight(1f)
+                                )
+                                DurationStepperUnit(
+                                    value = uiState.selectedMinutes,
+                                    label = "Minutes",
+                                    onDecrement = {
+                                        val next = if (uiState.selectedMinutes % 5 == 0) {
+                                            uiState.selectedMinutes - 5
+                                        } else {
+                                            uiState.selectedMinutes - 1
+                                        }
+                                        onSetMinutes(next.coerceAtLeast(0))
+                                    },
+                                    onIncrement = {
+                                        val next = if (uiState.selectedMinutes % 5 == 0) {
+                                            uiState.selectedMinutes + 5
+                                        } else {
+                                            uiState.selectedMinutes + 1
+                                        }
+                                        onSetMinutes(next.coerceAtMost(55))
+                                    },
+                                    decrementTag = "minutes_minus_button",
+                                    incrementTag = "minutes_plus_button",
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+
+                        // Quick Study Presets
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(vertical = 2.dp)
+                        ) {
+                            items(STUDY_PRESETS) { preset ->
+                                val selected = uiState.selectedHours == preset.hours &&
+                                    uiState.selectedMinutes == preset.minutes
+                                Surface(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .clickable {
+                                            onApplyPreset(
+                                                preset.hours,
+                                                preset.minutes,
+                                                preset.workMin,
+                                                preset.breakMin
+                                            )
+                                        }
+                                        .testTag("preset_${preset.hours}_${preset.minutes}"),
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (selected) RoyalViolet.copy(alpha = 0.28f) else ElevatedIndigoCard,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (selected) RoyalViolet else SoftIndigoBorder
+                                    )
+                                ) {
+                                    Text(
+                                        text = preset.label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) PearlInk else MutedLavenderInk,
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        // Pomodoro Cycle Toggle
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(ElevatedIndigoCard.copy(alpha = 0.70f))
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Pomodoro Intervals",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = PearlInk
+                                )
+                                Text(
+                                    text = "${uiState.pomodoroWorkMinutes}m focus • ${uiState.pomodoroBreakMinutes}m rest (apps stay locked)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MutedLavenderInk
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Switch(
+                                checked = uiState.pomodoroEnabled,
+                                onCheckedChange = onTogglePomodoro,
+                                modifier = Modifier.testTag("pomodoro_toggle"),
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Color.White,
+                                    checkedTrackColor = RoyalViolet
+                                )
+                            )
+                        }
+
+                        // Primary Start Focus CTA
+                        FocusGradientButton(
+                            text = "Start Strict Focus",
+                            onClick = { showConfirmStartDialog = true },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("start_focus_button"),
+                            accentGradient = listOf(RoyalViolet, DeepRoyalViolet, CoralFocus),
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Lock,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         )
                     }
                 }
-            }
 
-            // Session Completed Celebration Banner
-            AnimatedVisibility(visible = uiState.showCompletionBanner) {
-                Surface(
-                    shape = RoundedCornerShape(22.dp),
-                    color = EmeraldContainer.copy(alpha = 0.85f),
-                    border = BorderStroke(1.dp, EmeraldShield.copy(alpha = 0.5f)),
-                    modifier = Modifier.fillMaxWidth()
+                // Current Study Goal Selector
+                GlassObsidianCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onOpenTasksTab)
+                        .testTag("dashboard_task_card"),
+                    cornerRadius = 22.dp,
+                    containerColor = ElevatedIndigoCard
                 ) {
                     Row(
                         modifier = Modifier.padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.CheckCircle,
-                            contentDescription = null,
-                            tint = EmeraldShield,
-                            modifier = Modifier.size(28.dp)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(CircleShape)
+                                .background(GoldArrow.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.FactCheck,
+                                contentDescription = null,
+                                tint = GoldArrow,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Focus Session Complete!",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = PearlInk
-                            )
-                            Text(
-                                text = "You stayed locked in for ${uiState.lastCompletedMinutes} min.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MutedLavenderInk
-                            )
-                        }
-                        TextButton(onClick = onDismissCompletion) {
-                            Text("Nice", color = EmeraldShield)
-                        }
-                    }
-                }
-            }
-
-            // Hero Focus Duration Card
-            Surface(
-                shape = RoundedCornerShape(28.dp),
-                color = DeepIndigoSurface.copy(alpha = 0.92f),
-                border = BorderStroke(1.dp, SoftIndigoBorder),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text(
-                                text = "SELECT DURATION",
+                                text = "ACTIVE STUDY GOAL",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MutedLavenderInk,
-                                letterSpacing = 1.4.sp
+                                letterSpacing = 1.sp
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = formatHoursMinutes(uiState.selectedHours, uiState.selectedMinutes),
-                                fontFamily = JetBrainsMonoFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 24.sp,
-                                color = PearlInk
+                                text = selectedTask?.title ?: "Tap to add a study task",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = PearlInk,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
-
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = ElevatedIndigoCard,
-                            border = BorderStroke(1.dp, SoftIndigoBorder)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                        if (activeTasks.size > 1) {
+                            TextButton(
+                                onClick = {
+                                    val currIdx = activeTasks.indexOfFirst { it.id == selectedTask?.id }
+                                    val nextTask = activeTasks[(currIdx + 1) % activeTasks.size]
+                                    onSelectTask(nextTask.id)
+                                }
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.Schedule,
-                                    contentDescription = null,
-                                    tint = GoldArrow,
-                                    modifier = Modifier.size(15.dp)
+                                    imageVector = Icons.Rounded.SwapHoriz,
+                                    contentDescription = "Switch task",
+                                    tint = RoyalViolet,
+                                    modifier = Modifier.size(18.dp)
                                 )
-                                Spacer(modifier = Modifier.width(5.dp))
-                                Text(
-                                    text = "Ends $endTimeLabel",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = PearlInk
-                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Switch", color = RoyalViolet, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
+                }
 
-                    // Hours & Minutes Selector
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        DurationStepperUnit(
-                            value = uiState.selectedHours,
-                            label = "Hours",
-                            onDecrement = { onSetHours(uiState.selectedHours - 1) },
-                            onIncrement = { onSetHours(uiState.selectedHours + 1) },
-                            decrementTag = "hours_minus_button",
-                            incrementTag = "hours_plus_button",
-                            modifier = Modifier.weight(1f)
-                        )
-                        DurationStepperUnit(
-                            value = uiState.selectedMinutes,
-                            label = "Minutes",
-                            onDecrement = {
-                                val next = if (uiState.selectedMinutes % 5 == 0) {
-                                    uiState.selectedMinutes - 5
-                                } else {
-                                    uiState.selectedMinutes - 1
-                                }
-                                onSetMinutes(next.coerceAtLeast(0))
-                            },
-                            onIncrement = {
-                                val next = if (uiState.selectedMinutes % 5 == 0) {
-                                    uiState.selectedMinutes + 5
-                                } else {
-                                    uiState.selectedMinutes + 1
-                                }
-                                onSetMinutes(next.coerceAtMost(55))
-                            },
-                            decrementTag = "minutes_minus_button",
-                            incrementTag = "minutes_plus_button",
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-
-                    // Quick Study Presets
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        contentPadding = PaddingValues(vertical = 2.dp)
-                    ) {
-                        items(STUDY_PRESETS) { preset ->
-                            val selected = uiState.selectedHours == preset.hours &&
-                                uiState.selectedMinutes == preset.minutes
-                            Surface(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .clickable {
-                                        onApplyPreset(
-                                            preset.hours,
-                                            preset.minutes,
-                                            preset.workMin,
-                                            preset.breakMin
-                                        )
-                                    }
-                                    .testTag("preset_${preset.hours}_${preset.minutes}"),
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (selected) RoyalViolet.copy(alpha = 0.25f) else ElevatedIndigoCard,
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (selected) RoyalViolet else SoftIndigoBorder
-                                )
-                            ) {
-                                Text(
-                                    text = preset.label,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (selected) PearlInk else MutedLavenderInk,
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    // Pomodoro Cycle Toggle
-                    Row(
+                // Today's Metrics Row (zoom-resilient)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    MetricMiniCard(
+                        icon = Icons.Rounded.Bolt,
+                        iconTint = RoyalViolet,
+                        value = "${todayMinutes}m",
+                        label = "Focused",
+                        modifier = Modifier.weight(1f)
+                    )
+                    MetricMiniCard(
+                        icon = Icons.Rounded.CheckCircle,
+                        iconTint = GoldArrow,
+                        value = "$todaySessions",
+                        label = "Sessions",
+                        modifier = Modifier.weight(1f)
+                    )
+                    MetricMiniCard(
+                        icon = Icons.Rounded.Block,
+                        iconTint = CoralFocus,
+                        value = if (uiState.strictBlockAllMode) "ALL" else "${uiState.blockedAppsCount}",
+                        label = "Blocked",
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(ElevatedIndigoCard.copy(alpha = 0.65f))
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Pomodoro Intervals",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = PearlInk
-                            )
-                            Text(
-                                text = "${uiState.pomodoroWorkMinutes}m focus • ${uiState.pomodoroBreakMinutes}m rest (apps stay locked)",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MutedLavenderInk
-                            )
-                        }
-                        Switch(
-                            checked = uiState.pomodoroEnabled,
-                            onCheckedChange = onTogglePomodoro,
-                            modifier = Modifier.testTag("pomodoro_toggle"),
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color.White,
-                                checkedTrackColor = RoyalViolet
-                            )
-                        )
-                    }
-
-                    // Primary Start Focus CTA
-                    FocusGradientButton(
-                        text = "Start Strict Focus",
-                        onClick = { showConfirmStartDialog = true },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("start_focus_button"),
-                        accentGradient = listOf(RoyalViolet, DeepRoyalViolet, CoralFocus),
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Default.Lock,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
+                            .weight(1f)
+                            .clip(RoundedCornerShape(20.dp))
+                            .clickable(onClick = onOpenAppsTab)
                     )
                 }
-            }
 
-            // Current Study Goal Selector
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(22.dp))
-                    .clickable(onClick = onOpenTasksTab)
-                    .testTag("dashboard_task_card"),
-                shape = RoundedCornerShape(22.dp),
-                color = ElevatedIndigoCard.copy(alpha = 0.8f),
-                border = BorderStroke(1.dp, SoftIndigoBorder)
-            ) {
-                Row(
-                    modifier = Modifier.padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(42.dp)
-                            .clip(CircleShape)
-                            .background(GoldArrow.copy(alpha = 0.16f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.TaskAlt,
-                            contentDescription = null,
-                            tint = GoldArrow,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "ACTIVE STUDY GOAL",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MutedLavenderInk,
-                            letterSpacing = 1.sp
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = selectedTask?.title ?: "Tap to add a study task",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = PearlInk,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    if (activeTasks.size > 1) {
-                        TextButton(
-                            onClick = {
-                                val currIdx = activeTasks.indexOfFirst { it.id == selectedTask?.id }
-                                val nextTask = activeTasks[(currIdx + 1) % activeTasks.size]
-                                onSelectTask(nextTask.id)
-                            }
-                        ) {
-                            Text("Switch", color = RoyalViolet)
-                        }
-                    }
-                }
+                Spacer(modifier = Modifier.height(10.dp))
             }
-
-            // Minimal Compact Today's Metrics Row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                MetricMiniCard(
-                    icon = Icons.Default.Bolt,
-                    iconTint = RoyalViolet,
-                    value = "${todayMinutes}m",
-                    label = "Focused Today",
-                    modifier = Modifier.weight(1f)
-                )
-                MetricMiniCard(
-                    icon = Icons.Default.CheckCircle,
-                    iconTint = GoldArrow,
-                    value = "$todaySessions",
-                    label = "Sessions",
-                    modifier = Modifier.weight(1f)
-                )
-                MetricMiniCard(
-                    icon = Icons.Default.Block,
-                    iconTint = CoralFocus,
-                    value = if (uiState.strictBlockAllMode) "ALL" else "${uiState.blockedAppsCount}",
-                    label = "Blocked Apps",
-                    modifier = Modifier
-                        .weight(1f)
-                        .clickable(onClick = onOpenAppsTab)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
         }
     }
 
@@ -553,7 +636,7 @@ fun DashboardScreen(
             shape = RoundedCornerShape(26.dp),
             icon = {
                 Icon(
-                    imageVector = Icons.Default.Lock,
+                    imageVector = Icons.Rounded.Lock,
                     contentDescription = null,
                     tint = CoralFocus,
                     modifier = Modifier.size(28.dp)
@@ -566,17 +649,30 @@ fun DashboardScreen(
                 )
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Text(
-                        text = "• Disallowed apps & distracting notifications will be strictly blocked.",
+                        text = "• Disallowed apps, Recents, Notification Shade, Settings, Clear Data, Force Stop & Uninstall are strictly blocked.",
                         style = MaterialTheme.typography.bodyMedium
                     )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.PhoneInTalk,
+                            contentDescription = null,
+                            tint = EmeraldShield,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Incoming & active phone calls are always allowed.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = EmeraldShield
+                        )
+                    }
                     Text(
-                        text = "• Uninstall, Clear Data, and Force Stop are guarded; rebooting immediately resumes the lock.",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Text(
-                        text = "• Your enrolled Owner Face CANNOT stop Focus early. Only another person's face + a 6-digit code can unlock.",
+                        text = "• Your enrolled Owner Face & photos CANNOT stop Focus early. Only another live person + a 6-digit code can unlock.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = CoralFocus
                     )
@@ -601,7 +697,7 @@ fun DashboardScreen(
         )
     }
 
-    // Quick Strict Permissions Dialog
+    // Strict Permissions Sheet Dialog (with Android 13+ Restricted Settings 1-tap App Info guide)
     if (showShieldSheet) {
         AlertDialog(
             onDismissRequest = { showShieldSheet = false },
@@ -617,17 +713,17 @@ fun DashboardScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     PermissionSetupRow(
-                        icon = Icons.Default.CameraFront,
+                        icon = Icons.Rounded.CameraFront,
                         title = "Camera",
-                        subtitle = "Face lock verification",
+                        subtitle = "Anti-spoof Owner Face Lock",
                         granted = uiState.permissions.cameraGranted,
                         testTag = "dialog_perm_camera",
                         onClick = { cameraLauncher.launch(Manifest.permission.CAMERA) }
                     )
                     PermissionSetupRow(
-                        icon = Icons.Default.QueryStats,
+                        icon = Icons.Rounded.QueryStats,
                         title = "Usage Access",
-                        subtitle = "Foreground app monitor",
+                        subtitle = "Blocks apps, Settings & Clear Data",
                         granted = uiState.permissions.usageAccessGranted,
                         testTag = "dialog_perm_usage",
                         onClick = {
@@ -639,9 +735,9 @@ fun DashboardScreen(
                         }
                     )
                     PermissionSetupRow(
-                        icon = Icons.Default.Layers,
+                        icon = Icons.Rounded.Layers,
                         title = "Display Overlay",
-                        subtitle = "Full-screen block shield",
+                        subtitle = "Full-screen Focus block shield",
                         granted = uiState.permissions.overlayGranted,
                         testTag = "dialog_perm_overlay",
                         onClick = {
@@ -653,9 +749,9 @@ fun DashboardScreen(
                         }
                     )
                     PermissionSetupRow(
-                        icon = Icons.Default.AccessibilityNew,
+                        icon = Icons.Rounded.AccessibilityNew,
                         title = "Accessibility Guard",
-                        subtitle = "Instant block & anti-clear-data",
+                        subtitle = "Anti-close, Force Stop, Clear Data & Shade",
                         granted = uiState.permissions.accessibilityGranted,
                         testTag = "dialog_perm_accessibility",
                         onClick = {
@@ -665,21 +761,31 @@ fun DashboardScreen(
                             )
                         }
                     )
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !uiState.permissions.accessibilityGranted) {
+                        RestrictedSettingsGuideCard(
+                            onOpenAppInfo = {
+                                PermissionHelper.launchSafe(
+                                    context,
+                                    PermissionHelper.appInfoSettingsIntent(context)
+                                )
+                            }
+                        )
+                    }
                     PermissionSetupRow(
-                        icon = Icons.Default.NotificationsOff,
-                        title = "Notification Shield",
-                        subtitle = "Suppress distracting alerts",
-                        granted = uiState.permissions.notificationShieldGranted || uiState.permissions.dndPolicyGranted,
+                        icon = Icons.Rounded.NotificationsPaused,
+                        title = "Call-Safe DND Shield",
+                        subtitle = "Silences app alerts while keeping calls active",
+                        granted = uiState.permissions.dndPolicyGranted,
                         testTag = "dialog_perm_notif",
                         onClick = {
                             PermissionHelper.launchSafe(
                                 context,
-                                PermissionHelper.notificationListenerSettingsIntent()
+                                PermissionHelper.dndPolicySettingsIntent()
                             )
                         }
                     )
                     PermissionSetupRow(
-                        icon = Icons.Default.AdminPanelSettings,
+                        icon = Icons.Rounded.AdminPanelSettings,
                         title = "Device Admin",
                         subtitle = "Blocks uninstalling Focus",
                         granted = uiState.permissions.deviceAdminActive,
@@ -689,6 +795,20 @@ fun DashboardScreen(
                                 adminLauncher.launch(PermissionHelper.deviceAdminIntent(context))
                             } catch (_: Exception) {
                             }
+                        }
+                    )
+                    PermissionSetupRow(
+                        icon = Icons.Rounded.BatteryChargingFull,
+                        title = "Always Run in Background",
+                        subtitle = "Unrestricted background protection",
+                        granted = uiState.permissions.batteryUnrestricted,
+                        testTag = "dialog_perm_battery",
+                        onClick = {
+                            PermissionHelper.launchSafe(
+                                context,
+                                PermissionHelper.batteryOptimizationIntent(context),
+                                Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS
+                            )
                         }
                     )
                 }
@@ -704,27 +824,28 @@ fun DashboardScreen(
 
 @Composable
 private fun MetricMiniCard(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     iconTint: Color,
     value: String,
     label: String,
     modifier: Modifier = Modifier
 ) {
-    Surface(
+    GlassObsidianCard(
         modifier = modifier,
-        shape = RoundedCornerShape(20.dp),
-        color = ElevatedIndigoCard.copy(alpha = 0.78f),
-        border = BorderStroke(1.dp, SoftIndigoBorder)
+        cornerRadius = 20.dp,
+        containerColor = ElevatedIndigoCard
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
                 tint = iconTint,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(19.dp)
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
@@ -732,14 +853,18 @@ private fun MetricMiniCard(
                 fontFamily = JetBrainsMonoFamily,
                 fontWeight = FontWeight.Bold,
                 fontSize = 18.sp,
-                color = PearlInk
+                color = PearlInk,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
                 color = MutedLavenderInk,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
             )
         }
     }

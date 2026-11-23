@@ -12,6 +12,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
@@ -29,16 +30,22 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * Persistent foreground service running throughout an active Focus session.
- * Maintains the live timer notification, manages Do Not Disturb, polls UsageStats as an
- * independent fallback blocker, and automatically resumes after device restarts.
+ * Unkillable persistent foreground service enforcing strict, call-safe Focus sessions:
+ * - Priority Do Not Disturb: silences distracting app alerts while ALWAYS allowing phone calls & alarms
+ * - Always exempts active/ringing phone calls and multi-OEM dialer/InCall screens
+ * - 250ms UsageStats guard with fresh foreground resolution (no stale package false positives)
+ * - Partial WakeLock + AlarmManager self-healing watchdog + task-removal recovery
  */
 class FocusMonitorService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private lateinit var lockStore: FocusLockStore
     private var monitorJob: Job? = null
+    private var wakeLock: PowerManager.WakeLock? = null
     private var lastBlockedNotifyMs = 0L
+    private var lastKnownForegroundPkg: String? = null
+    private var lastKnownForegroundAtMs = 0L
+    private var isStoppingIntentionally = false
 
     override fun onCreate() {
         super.onCreate()
@@ -48,7 +55,10 @@ class FocusMonitorService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP_SERVICE) {
+            isStoppingIntentionally = true
+            FocusWatchdogReceiver.cancel(this)
             restoreDoNotDisturb()
+            releaseWakeLock()
             FocusOverlayController.dismiss(this)
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
@@ -57,11 +67,15 @@ class FocusMonitorService : Service() {
 
         val snapshot = lockStore.getActiveSessionSnapshot()
         if (!snapshot.isActive) {
+            isStoppingIntentionally = true
+            FocusWatchdogReceiver.cancel(this)
             restoreDoNotDisturb()
+            releaseWakeLock()
             stopSelf()
             return START_NOT_STICKY
         }
 
+        isStoppingIntentionally = false
         val notification = buildNotification(snapshot.remainingMs, snapshot.activeTaskTitle)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(
@@ -73,7 +87,9 @@ class FocusMonitorService : Service() {
             startForeground(NOTIFICATION_ID, notification)
         }
 
-        enableDoNotDisturbIfPermitted()
+        acquireWakeLock(snapshot.remainingMs)
+        enableCallSafePriorityDnd()
+        FocusWatchdogReceiver.scheduleNext(applicationContext)
         startMonitoringLoop()
 
         return START_STICKY
@@ -83,16 +99,28 @@ class FocusMonitorService : Service() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
-        // If user swipes app from recents during active strict focus, keep service & bring Focus back
         if (lockStore.isSessionActive()) {
+            FocusWatchdogReceiver.scheduleNext(applicationContext, intervalMs = 1_000L)
             start(applicationContext)
-            FocusOverlayController.bringFocusToFront(applicationContext)
+            if (!PermissionHelper.isPhoneCallActiveOrRinging(applicationContext)) {
+                FocusOverlayController.showBlockedShield(
+                    context = applicationContext,
+                    title = "Focus Cannot Be Closed",
+                    subtitle = "Strict focus protection keeps Focus active until your study session ends.",
+                    autoHideMs = 2300L
+                )
+                FocusOverlayController.bringFocusToFront(applicationContext)
+            }
         }
     }
 
     override fun onDestroy() {
         monitorJob?.cancel()
+        releaseWakeLock()
         serviceScope.cancel()
+        if (!isStoppingIntentionally && ::lockStore.isInitialized && lockStore.isSessionActive()) {
+            FocusWatchdogReceiver.scheduleNext(applicationContext, intervalMs = 1_500L)
+        }
         super.onDestroy()
     }
 
@@ -103,34 +131,51 @@ class FocusMonitorService : Service() {
             while (isActive) {
                 val snapshot = lockStore.getActiveSessionSnapshot()
                 if (!snapshot.isActive || snapshot.remainingMs <= 0L) {
-                    completeSessionNaturally(snapshot.startWallMs, snapshot.totalDurationMs, snapshot.activeTaskTitle, snapshot.blockedAppAttempts, snapshot.blockedNotifications)
+                    completeSessionNaturally(
+                        snapshot.startWallMs,
+                        snapshot.totalDurationMs,
+                        snapshot.activeTaskTitle,
+                        snapshot.blockedAppAttempts,
+                        snapshot.blockedNotifications
+                    )
                     break
                 }
 
-                // Update notification every second
-                if (tickCounter % 2 == 0) {
+                // Update live notification every 1 second
+                if (tickCounter % 4 == 0) {
                     val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
                     nm?.notify(
                         NOTIFICATION_ID,
                         buildNotification(snapshot.remainingMs, snapshot.activeTaskTitle)
                     )
+                    if (lockStore.suppressNotifications) {
+                        enforceCallSafeDndStillActive()
+                    }
                 }
 
-                // Independent UsageStats foreground app check every 500ms
+                // Re-arm watchdog every 20 seconds
+                if (tickCounter % 80 == 0) {
+                    FocusWatchdogReceiver.scheduleNext(applicationContext)
+                }
+
                 checkForegroundViaUsageStats()
 
                 tickCounter++
-                delay(500L)
+                delay(250L)
             }
         }
     }
 
     private fun checkForegroundViaUsageStats() {
         if (!PermissionHelper.hasUsageStatsPermission(this)) return
+        // CALL-SAFE GUARANTEE: Never block or overlay while phone is ringing or in a call
+        if (PermissionHelper.isPhoneCallActiveOrRinging(this)) return
+
         val usm = getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return
         val end = System.currentTimeMillis()
-        val start = end - 3000L
-        var topPackage: String? = null
+        val start = end - 3500L
+        var detectedPkg: String? = null
+        var detectedClass: String? = null
 
         try {
             val events = usm.queryEvents(start, end)
@@ -144,26 +189,104 @@ class FocusMonitorService : Service() {
                     event.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND
                 }
                 if (isForegroundEvent) {
-                    topPackage = event.packageName
+                    detectedPkg = event.packageName
+                    detectedClass = event.className
                 }
             }
         } catch (_: Exception) {
             return
         }
 
-        val pkg = topPackage ?: return
-        if (lockStore.shouldBlockPackage(pkg, packageName)) {
-            val now = System.currentTimeMillis()
-            if (now - lastBlockedNotifyMs > 1200L) {
-                lastBlockedNotifyMs = now
-                lockStore.incrementBlockedAppAttempts()
-                FocusOverlayController.showBlockedShield(
-                    context = this,
-                    title = "Distraction Blocked",
-                    subtitle = "Stay locked in until your Focus session completes."
+        if (detectedPkg != null) {
+            lastKnownForegroundPkg = detectedPkg
+            lastKnownForegroundAtMs = end
+        } else if (end - lastKnownForegroundAtMs > 6000L) {
+            // Clear stale foreground cache so returning to Focus never triggers false re-blocks
+            lastKnownForegroundPkg = null
+        }
+
+        val activePkg = detectedPkg ?: lastKnownForegroundPkg ?: return
+        if (activePkg == packageName) return
+        if (FocusLockStore.isCallOrKeyboardPackage(activePkg)) return
+
+        // 1. Strict Anti-Uninstall, Anti-Clear-Data, Anti-Force-Stop & Settings Guard
+        if (isProtectedSettingsOrInstaller(activePkg, detectedClass)) {
+            triggerStrictBlock(
+                title = "Strict Protection Active",
+                subtitle = "Settings, Clear Data, Force Stop & Uninstall are locked until Focus ends."
+            )
+            return
+        }
+
+        // 2. Strict "Lock Inside Focus App" enforcement
+        if (lockStore.lockInsideFocusApp) {
+            val isExplicitlyWhitelisted = lockStore.getWhitelistedPackages().contains(activePkg)
+            if (!isExplicitlyWhitelisted && activePkg != "com.android.systemui") {
+                triggerStrictBlock(
+                    title = "Focus Lock Active",
+                    subtitle = "You cannot close or leave Focus until your session finishes."
                 )
-                FocusOverlayController.bringFocusToFront(this)
+                return
             }
+        }
+
+        // 3. Disallowed Apps Blocking
+        if (lockStore.shouldBlockPackage(activePkg, packageName)) {
+            triggerStrictBlock(
+                title = "Distraction Blocked",
+                subtitle = "Stay locked in until your Focus session completes."
+            )
+        }
+    }
+
+    private fun triggerStrictBlock(title: String, subtitle: String) {
+        val now = System.currentTimeMillis()
+        if (now - lastBlockedNotifyMs > 750L) {
+            lastBlockedNotifyMs = now
+            lockStore.incrementBlockedAppAttempts()
+            FocusOverlayController.showBlockedShield(
+                context = this,
+                title = title,
+                subtitle = subtitle,
+                autoHideMs = 2300L
+            )
+            FocusOverlayController.bringFocusToFront(this)
+        }
+    }
+
+    private fun isProtectedSettingsOrInstaller(pkg: String, className: String?): Boolean {
+        val lowerPkg = pkg.lowercase()
+        val lowerClass = className?.lowercase() ?: ""
+        return lowerPkg == "com.android.settings" ||
+            lowerPkg.contains("packageinstaller") ||
+            lowerPkg.contains("securitycenter") ||
+            lowerPkg.contains("safecenter") ||
+            lowerPkg == "com.samsung.android.lool" ||
+            lowerPkg == "com.samsung.android.app.settings" ||
+            lowerClass.contains("deviceadminadd") ||
+            lowerClass.contains("installedappdetails") ||
+            lowerClass.contains("uninstaller")
+    }
+
+    private fun acquireWakeLock(remainingMs: Long) {
+        try {
+            if (wakeLock?.isHeld == true) return
+            val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Focus:StrictMonitorWakeLock").apply {
+                setReferenceCounted(false)
+                acquire((remainingMs + 60_000L).coerceAtMost(12 * 3600_000L))
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun releaseWakeLock() {
+        try {
+            if (wakeLock?.isHeld == true) {
+                wakeLock?.release()
+            }
+            wakeLock = null
+        } catch (_: Exception) {
         }
     }
 
@@ -174,9 +297,12 @@ class FocusMonitorService : Service() {
         blockedAttempts: Int,
         blockedNotifications: Int
     ) {
+        isStoppingIntentionally = true
         val activeTaskId = lockStore.getActiveSessionSnapshot().activeTaskId
         lockStore.stopFocusSession()
+        FocusWatchdogReceiver.cancel(this)
         restoreDoNotDisturb()
+        releaseWakeLock()
         FocusOverlayController.dismiss(this)
 
         try {
@@ -205,15 +331,46 @@ class FocusMonitorService : Service() {
         stopSelf()
     }
 
-    private fun enableDoNotDisturbIfPermitted() {
+    /**
+     * Enables Call-Safe Priority DND: silences distracting app notifications while ALWAYS allowing
+     * incoming phone calls (from anyone), repeat callers, and alarms.
+     */
+    private fun enableCallSafePriorityDnd() {
         if (!lockStore.suppressNotifications) return
         if (!PermissionHelper.hasDndPolicyAccess(this)) return
         try {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
             if (lockStore.previousDndFilter == -1) {
                 lockStore.previousDndFilter = nm.currentInterruptionFilter
+                val prevPolicy = nm.notificationPolicy
+                lockStore.savePreviousDndPolicy(
+                    categories = prevPolicy.priorityCategories,
+                    callSenders = prevPolicy.priorityCallSenders,
+                    messageSenders = prevPolicy.priorityMessageSenders,
+                    suppressedEffects = prevPolicy.suppressedVisualEffects
+                )
             }
+            val callSafePolicy = NotificationManager.Policy(
+                NotificationManager.Policy.PRIORITY_CATEGORY_CALLS or
+                    NotificationManager.Policy.PRIORITY_CATEGORY_REPEAT_CALLERS or
+                    NotificationManager.Policy.PRIORITY_CATEGORY_ALARMS,
+                NotificationManager.Policy.PRIORITY_SENDERS_ANY,
+                NotificationManager.Policy.PRIORITY_SENDERS_STARRED
+            )
+            nm.notificationPolicy = callSafePolicy
             nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun enforceCallSafeDndStillActive() {
+        if (!PermissionHelper.hasDndPolicyAccess(this)) return
+        try {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            if (nm.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_ALL) {
+                nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
+                lockStore.incrementBlockedNotifications()
+            }
         } catch (_: Exception) {
         }
     }
@@ -224,10 +381,20 @@ class FocusMonitorService : Service() {
         if (prev != -1) {
             try {
                 val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                val savedPolicy = lockStore.getPreviousDndPolicy()
+                if (nm != null && savedPolicy != null) {
+                    nm.notificationPolicy = NotificationManager.Policy(
+                        savedPolicy[0],
+                        savedPolicy[1],
+                        savedPolicy[2],
+                        savedPolicy[3]
+                    )
+                }
                 nm?.setInterruptionFilter(prev)
             } catch (_: Exception) {
             }
             lockStore.previousDndFilter = -1
+            lockStore.clearPreviousDndPolicy()
         }
     }
 
@@ -268,7 +435,7 @@ class FocusMonitorService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle("Focus Locked • $formatted remaining")
-            .setContentText("Studying: $taskTitle — Distractions blocked")
+            .setContentText("Studying: $taskTitle • Calls allowed")
             .setOngoing(true)
             .setSilent(true)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)

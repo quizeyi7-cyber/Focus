@@ -8,6 +8,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
@@ -21,7 +22,6 @@ data class StrictPermissionStatus(
     val usageAccessGranted: Boolean = false,
     val overlayGranted: Boolean = false,
     val accessibilityGranted: Boolean = false,
-    val notificationShieldGranted: Boolean = false,
     val dndPolicyGranted: Boolean = false,
     val deviceAdminActive: Boolean = false,
     val postNotificationsGranted: Boolean = true,
@@ -33,11 +33,12 @@ data class StrictPermissionStatus(
             usageAccessGranted,
             overlayGranted,
             accessibilityGranted,
-            notificationShieldGranted || dndPolicyGranted,
-            deviceAdminActive
+            dndPolicyGranted,
+            deviceAdminActive,
+            batteryUnrestricted
         ).count { it }
 
-    val coreTotalCount: Int = 6
+    val coreTotalCount: Int = 7
 
     val isFullyProtected: Boolean
         get() = coreGrantedCount == coreTotalCount
@@ -51,12 +52,29 @@ object PermissionHelper {
             usageAccessGranted = hasUsageStatsPermission(context),
             overlayGranted = hasOverlayPermission(context),
             accessibilityGranted = isAccessibilityServiceEnabled(context),
-            notificationShieldGranted = isNotificationListenerEnabled(context),
             dndPolicyGranted = hasDndPolicyAccess(context),
             deviceAdminActive = isDeviceAdminActive(context),
             postNotificationsGranted = hasPostNotificationsPermission(context),
             batteryUnrestricted = isIgnoringBatteryOptimizations(context)
         )
+    }
+
+    /**
+     * Checks whether a phone call is currently ringing or active without needing READ_PHONE_STATE.
+     * Ensures Focus NEVER interrupts or blocks incoming or ongoing calls.
+     */
+    fun isPhoneCallActiveOrRinging(context: Context): Boolean {
+        return try {
+            val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
+            val mode = audio.mode
+            mode == AudioManager.MODE_RINGTONE ||
+                mode == AudioManager.MODE_IN_CALL ||
+                mode == AudioManager.MODE_IN_COMMUNICATION ||
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    mode == AudioManager.MODE_CALL_SCREENING)
+        } catch (_: Exception) {
+            false
+        }
     }
 
     fun hasCameraPermission(context: Context): Boolean {
@@ -123,18 +141,6 @@ object PermissionHelper {
         return false
     }
 
-    fun isNotificationListenerEnabled(context: Context): Boolean {
-        val flat = Settings.Secure.getString(
-            context.contentResolver,
-            "enabled_notification_listeners"
-        ) ?: return false
-        val pkg = context.packageName
-        return flat.split(":").any { entry ->
-            val cn = ComponentName.unflattenFromString(entry)
-            cn != null && cn.packageName == pkg
-        }
-    }
-
     fun hasDndPolicyAccess(context: Context): Boolean {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             ?: return false
@@ -150,6 +156,13 @@ object PermissionHelper {
     fun isIgnoringBatteryOptimizations(context: Context): Boolean {
         val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return false
         return pm.isIgnoringBatteryOptimizations(context.packageName)
+    }
+
+    fun appInfoSettingsIntent(context: Context): Intent {
+        return Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.fromParts("package", context.packageName, null)
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 
     fun usageAccessIntent(context: Context): Intent {
@@ -170,12 +183,9 @@ object PermissionHelper {
         return Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 
-    fun notificationListenerSettingsIntent(): Intent {
-        return Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    }
-
     fun dndPolicySettingsIntent(): Intent {
-        return Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 
     fun deviceAdminIntent(context: Context): Intent {

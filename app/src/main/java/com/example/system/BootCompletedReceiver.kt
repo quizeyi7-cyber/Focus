@@ -6,8 +6,8 @@ import android.content.Intent
 import com.example.data.FocusLockStore
 
 /**
- * Automatically and immediately resumes any active Focus session upon device restart,
- * direct boot, or package replacement.
+ * Automatically and immediately resumes any active Focus session and arms the
+ * background watchdog upon device restart, direct boot, or package replacement.
  */
 class BootCompletedReceiver : BroadcastReceiver() {
 
@@ -24,6 +24,7 @@ class BootCompletedReceiver : BroadcastReceiver() {
         val store = FocusLockStore(context)
         if (store.isSessionActive()) {
             FocusMonitorService.start(context)
+            FocusWatchdogReceiver.scheduleNext(context)
             FocusOverlayController.bringFocusToFront(context)
         }
     }
