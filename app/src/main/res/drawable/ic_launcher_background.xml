@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="512"
+    android:viewportHeight="512">
+
+    <!-- Deep royal violet diagonal gradient -->
+    <path android:pathData="M0,0h512v512h-512z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="0"
+                android:startY="0"
+                android:endX="179.2"
+                android:endY="512"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#FF7C6CFF" />
+                <item android:offset="0.5" android:color="#FF4A35E0" />
+                <item android:offset="1.0" android:color="#FF1B1065" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Soft top white sheen -->
+    <path android:pathData="M0,0h512v512h-512z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="256"
+                android:centerY="70"
+                android:gradientRadius="330"
+                android:type="radial">
+                <item android:offset="0.0" android:color="#57FFFFFF" />
+                <item android:offset="1.0" android:color="#00FFFFFF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Warm pink-magenta lower corner glow -->
+    <path android:pathData="M0,0h512v512h-512z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="410"
+                android:centerY="450"
+                android:gradientRadius="280"
+                android:type="radial">
+                <item android:offset="0.0" android:color="#4DFF4D9A" />
+                <item android:offset="1.0" android:color="#00FF4D9A" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Concentric faint aura rings -->
+    <path
+        android:pathData="M256,70 A186,186 0 1,0 256,442 A186,186 0 1,0 256,70 Z"
+        android:strokeWidth="2"
+        android:strokeColor="#14FFFFFF" />
+    <path
+        android:pathData="M256,30 A226,226 0 1,0 256,482 A226,226 0 1,0 256,30 Z"
+        android:strokeWidth="2"
+        android:strokeColor="#0DFFFFFF" />
+</vector>

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Focus</string>
+    <string name="accessibility_service_description">Focus Guard monitors active apps and system settings during strict focus sessions to block distracting apps and prevent uninstalling or clearing app data while locked.</string>
+    <string name="device_admin_description">Protects Focus from being uninstalled while an active strict study focus session is running.</string>
+    <string name="notification_listener_label">Focus Notification Shield</string>
+    <string name="focus_channel_name">Active Focus Session</string>
+    <string name="focus_channel_description">Displays your live Pomodoro focus timer and strict protection status.</string>
+</resources>

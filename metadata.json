@@ -1,0 +1,6 @@
+{
+  "name": "Focus",
+  "description": "Strict study focus app with Pomodoro timers, task management, app and notification blocking, uninstall protection, reboot auto-resume, and peer face plus 6-digit emergency unlock.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

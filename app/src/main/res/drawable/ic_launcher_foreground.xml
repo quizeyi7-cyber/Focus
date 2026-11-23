@@ -1,0 +1,257 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="512"
+    android:viewportHeight="512">
+
+    <group
+        android:pivotX="256"
+        android:pivotY="256"
+        android:scaleX="0.80"
+        android:scaleY="0.80">
+
+        <!-- Target drop shadow -->
+        <path android:pathData="M256,126 A168,168 0 1,0 256,462 A168,168 0 1,0 256,126 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:centerX="256"
+                    android:centerY="294"
+                    android:gradientRadius="168"
+                    android:type="radial">
+                    <item android:offset="0.0" android:color="#8012063F" />
+                    <item android:offset="0.78" android:color="#6B12063F" />
+                    <item android:offset="1.0" android:color="#0012063F" />
+                </gradient>
+            </aapt:attr>
+        </path>
+
+        <!-- Outer pearl ring (r=140) -->
+        <path
+            android:pathData="M256,116 A140,140 0 1,0 256,396 A140,140 0 1,0 256,116 Z"
+            android:strokeWidth="2"
+            android:strokeColor="#2E2A1A8F">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:startX="256"
+                    android:startY="116"
+                    android:endX="256"
+                    android:endY="396"
+                    android:type="linear">
+                    <item android:offset="0.0" android:color="#FFFFFFFF" />
+                    <item android:offset="1.0" android:color="#FFDDD8FF" />
+                </gradient>
+            </aapt:attr>
+        </path>
+
+        <!-- Coral ring 1 (r=108) -->
+        <path
+            android:pathData="M256,148 A108,108 0 1,0 256,364 A108,108 0 1,0 256,148 Z"
+            android:strokeWidth="2"
+            android:strokeColor="#387A0F3A">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:startX="256"
+                    android:startY="148"
+                    android:endX="256"
+                    android:endY="364"
+                    android:type="linear">
+                    <item android:offset="0.0" android:color="#FFFF9A7A" />
+                    <item android:offset="1.0" android:color="#FFFF2E6E" />
+                </gradient>
+            </aapt:attr>
+        </path>
+
+        <!-- Inner pearl ring (r=78) -->
+        <path
+            android:pathData="M256,178 A78,78 0 1,0 256,334 A78,78 0 1,0 256,178 Z"
+            android:strokeWidth="2"
+            android:strokeColor="#242A1A8F">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:startX="256"
+                    android:startY="178"
+                    android:endX="256"
+                    android:endY="334"
+                    android:type="linear">
+                    <item android:offset="0.0" android:color="#FFFFFFFF" />
+                    <item android:offset="1.0" android:color="#FFDDD8FF" />
+                </gradient>
+            </aapt:attr>
+        </path>
+
+        <!-- Coral bullseye ring (r=48) -->
+        <path
+            android:pathData="M256,208 A48,48 0 1,0 256,304 A48,48 0 1,0 256,208 Z"
+            android:strokeWidth="2"
+            android:strokeColor="#387A0F3A">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:startX="256"
+                    android:startY="208"
+                    android:endX="256"
+                    android:endY="304"
+                    android:type="linear">
+                    <item android:offset="0.0" android:color="#FFFF9A7A" />
+                    <item android:offset="1.0" android:color="#FFFF2E6E" />
+                </gradient>
+            </aapt:attr>
+        </path>
+
+        <!-- Pearl center dot (r=20) -->
+        <path
+            android:pathData="M256,236 A20,20 0 1,0 256,276 A20,20 0 1,0 256,236 Z"
+            android:strokeWidth="2"
+            android:strokeColor="#337A0F3A">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:startX="256"
+                    android:startY="236"
+                    android:endX="256"
+                    android:endY="276"
+                    android:type="linear">
+                    <item android:offset="0.0" android:color="#FFFFFFFF" />
+                    <item android:offset="1.0" android:color="#FFDDD8FF" />
+                </gradient>
+            </aapt:attr>
+        </path>
+
+        <!-- Subtle top specular gloss -->
+        <path android:pathData="M256,116 A140,140 0 1,0 256,396 A140,140 0 1,0 256,116 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:startX="256"
+                    android:startY="116"
+                    android:endX="256"
+                    android:endY="270"
+                    android:type="linear">
+                    <item android:offset="0.0" android:color="#8CFFFFFF" />
+                    <item android:offset="1.0" android:color="#00FFFFFF" />
+                </gradient>
+            </aapt:attr>
+        </path>
+
+        <!-- Arrow cast shadow -->
+        <group
+            android:translateX="266"
+            android:translateY="270"
+            android:rotation="-45">
+            <path
+                android:fillColor="#3D1A0B4A"
+                android:pathData="M6,-6 L184,-6 A6,6 0 0,1 190,0 A6,6 0 0,1 184,6 L6,6 A6,6 0 0,1 0,0 A6,6 0 0,1 6,-6 Z" />
+            <path
+                android:fillColor="#3D1A0B4A"
+                android:pathData="M112,-5 L138,-33 L184,-33 L158,-5 Z" />
+            <path
+                android:fillColor="#3D1A0B4A"
+                android:pathData="M112,5 L138,33 L184,33 L158,5 Z" />
+        </group>
+
+        <!-- Bullseye puncture shadow -->
+        <path
+            android:fillColor="#802B0B4F"
+            android:pathData="M247,259 A11,9 0 1,0 269,259 A11,9 0 1,0 247,259 Z" />
+
+        <!-- Golden Arrow -->
+        <group
+            android:translateX="256"
+            android:translateY="256"
+            android:rotation="-45">
+            <!-- Lower white-lavender vane -->
+            <path
+                android:pathData="M112,5 L138,33 L184,33 L158,5 Z"
+                android:strokeWidth="1.5"
+                android:strokeColor="#664B3BC9"
+                android:strokeLineJoin="round">
+                <aapt:attr name="android:fillColor">
+                    <gradient
+                        android:startX="112"
+                        android:startY="33"
+                        android:endX="184"
+                        android:endY="5"
+                        android:type="linear">
+                        <item android:offset="0.0" android:color="#FFFFFFFF" />
+                        <item android:offset="1.0" android:color="#FFCFC9FF" />
+                    </gradient>
+                </aapt:attr>
+            </path>
+
+            <!-- Upper coral vane -->
+            <path
+                android:pathData="M112,-5 L138,-33 L184,-33 L158,-5 Z"
+                android:strokeWidth="1.5"
+                android:strokeColor="#4D7A0F3A"
+                android:strokeLineJoin="round">
+                <aapt:attr name="android:fillColor">
+                    <gradient
+                        android:startX="112"
+                        android:startY="-5"
+                        android:endX="184"
+                        android:endY="-33"
+                        android:type="linear">
+                        <item android:offset="0.0" android:color="#FFFF8A7A" />
+                        <item android:offset="1.0" android:color="#FFFF2E6E" />
+                    </gradient>
+                </aapt:attr>
+            </path>
+
+            <!-- Feather detail lines -->
+            <path
+                android:pathData="M127,-5 L153,-33 M143,-5 L169,-33"
+                android:strokeWidth="2"
+                android:strokeColor="#8CFFFFFF"
+                android:strokeLineCap="round" />
+            <path
+                android:pathData="M127,5 L153,33 M143,5 L169,33"
+                android:strokeWidth="2"
+                android:strokeColor="#736A5ED6"
+                android:strokeLineCap="round" />
+
+            <!-- Golden shaft -->
+            <path
+                android:pathData="M6,-6 L184,-6 A6,6 0 0,1 190,0 A6,6 0 0,1 184,6 L6,6 A6,6 0 0,1 0,0 A6,6 0 0,1 6,-6 Z"
+                android:strokeWidth="1.2"
+                android:strokeColor="#599A5200">
+                <aapt:attr name="android:fillColor">
+                    <gradient
+                        android:startX="0"
+                        android:startY="-6"
+                        android:endX="0"
+                        android:endY="6"
+                        android:type="linear">
+                        <item android:offset="0.0" android:color="#FFFFF3C4" />
+                        <item android:offset="0.4" android:color="#FFFFC857" />
+                        <item android:offset="1.0" android:color="#FFE68A1E" />
+                    </gradient>
+                </aapt:attr>
+            </path>
+
+            <!-- Golden nock cap -->
+            <path
+                android:pathData="M188,-8 L190,-8 A6,6 0 0,1 196,-2 L196,2 A6,6 0 0,1 190,8 L188,8 A6,6 0 0,1 182,2 L182,-2 A6,6 0 0,1 188,-8 Z"
+                android:strokeWidth="1.2"
+                android:strokeColor="#669A5200">
+                <aapt:attr name="android:fillColor">
+                    <gradient
+                        android:startX="182"
+                        android:startY="-8"
+                        android:endX="182"
+                        android:endY="8"
+                        android:type="linear">
+                        <item android:offset="0.0" android:color="#FFFFF3C4" />
+                        <item android:offset="0.4" android:color="#FFFFC857" />
+                        <item android:offset="1.0" android:color="#FFE68A1E" />
+                    </gradient>
+                </aapt:attr>
+            </path>
+
+            <!-- Shaft highlight -->
+            <path
+                android:pathData="M8,-3 L176,-3"
+                android:strokeWidth="1.8"
+                android:strokeColor="#B3FFFFFF"
+                android:strokeLineCap="round" />
+        </group>
+    </group>
+</vector>
