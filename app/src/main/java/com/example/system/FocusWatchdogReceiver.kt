@@ -10,9 +10,9 @@ import android.os.SystemClock
 import com.example.data.FocusLockStore
 
 /**
- * Self-healing background watchdog powered by AlarmManager.
- * Ensures FocusMonitorService always stays alive in the background across Doze mode,
- * task swipes, and aggressive OEM battery managers while a Focus session is active.
+ * Low-overhead self-healing watchdog powered by AlarmManager.
+ * ONLY runs while a Focus session is actively locked — immediately cancels itself
+ * and stops background services whenever Focus mode is not enabled.
  */
 class FocusWatchdogReceiver : BroadcastReceiver() {
 
@@ -20,19 +20,17 @@ class FocusWatchdogReceiver : BroadcastReceiver() {
         val store = FocusLockStore(context)
         if (!store.isSessionActive()) {
             cancel(context)
+            FocusMonitorService.stop(context)
             return
         }
 
         FocusMonitorService.start(context)
-        if (store.lockInsideFocusApp) {
-            FocusOverlayController.bringFocusToFront(context)
-        }
         scheduleNext(context, intervalMs = WATCHDOG_INTERVAL_MS)
     }
 
     companion object {
         private const val REQUEST_CODE = 7901
-        private const val WATCHDOG_INTERVAL_MS = 25_000L
+        private const val WATCHDOG_INTERVAL_MS = 60_000L
 
         fun scheduleNext(context: Context, intervalMs: Long = WATCHDOG_INTERVAL_MS) {
             val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return

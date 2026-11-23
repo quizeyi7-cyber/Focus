@@ -1,43 +1,100 @@
 package com.example.system
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.content.SharedPreferences
 import android.os.Build
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.example.data.FocusLockStore
 
 /**
- * Maximum-strictness, call-safe, low-overhead real-time Accessibility Guard:
- * 1) NEVER blocks incoming or ongoing phone calls (multi-OEM dialer/InCallUI + AudioManager call check)
- * 2) Blocks Recents / Overview / Split-Screen / Close-App attempts during active Focus
- * 3) Automatically dismisses Notification Shade / Quick Settings pull-downs during Focus (unless on a call)
- * 4) Strictly blocks Android Settings, App Info, Force Stop, Clear Data/Storage, Uninstall,
- *    Device Admin deactivation, Accessibility toggling, Battery restriction, and Date/Time tampering
- * 5) Instantly blocks disallowed apps & enforces Lock-Inside-Focus-App with zero lag
+ * Battery-optimized, call-safe, maximum-strictness Accessibility Guard:
+ *
+ * ZERO-IDLE DESIGN:
+ * - When Focus mode is NOT active, dynamically clears Accessibility eventTypes to 0 via
+ *   setServiceInfo() so Android dispatches ZERO events and Focus consumes ZERO background CPU/battery.
+ * - The instant a Focus session starts (observed via SharedPreferences listener), restores
+ *   real-time window-state & anti-tamper monitoring immediately.
+ *
+ * ALLOW-ONLY PROTECTION:
+ * - Always allows incoming/ongoing phone calls, dialers, emergency screens, keyboards, Focus,
+ *   and apps explicitly enabled (Allowed) by the user in Shield.
+ * - Instantly blocks all other apps, competing launchers, Recents, Notification Shade, Settings,
+ *   Force Stop, Clear Data, Uninstall, Device Admin & Accessibility tampering.
  */
 class FocusGuardAccessibilityService : AccessibilityService() {
 
     private lateinit var lockStore: FocusLockStore
+
+    @Volatile
+    private var sessionActiveCached: Boolean = false
+
     private var lastInterceptTimestampMs = 0L
     private var lastShadeDismissMs = 0L
     private var lastServicePingMs = 0L
 
+    private val sessionPrefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == FocusLockStore.KEY_SESSION_ACTIVE) {
+            syncPowerMode()
+        }
+    }
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         lockStore = FocusLockStore(this)
-        if (lockStore.isSessionActive()) {
+        lockStore.registerSessionListener(sessionPrefListener)
+        syncPowerMode()
+        if (sessionActiveCached) {
             FocusMonitorService.start(applicationContext)
         }
     }
 
+    override fun onDestroy() {
+        if (::lockStore.isInitialized) {
+            lockStore.unregisterSessionListener(sessionPrefListener)
+        }
+        super.onDestroy()
+    }
+
+    private fun syncPowerMode() {
+        val active = if (::lockStore.isInitialized) lockStore.isSessionActive() else false
+        sessionActiveCached = active
+        applyPowerAwareServiceInfo(active)
+    }
+
+    private fun applyPowerAwareServiceInfo(active: Boolean) {
+        try {
+            val info = serviceInfo ?: AccessibilityServiceInfo()
+            if (active) {
+                info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
+                    AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+                info.feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC
+                info.notificationTimeout = 100L
+                info.flags = AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or
+                    AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+            } else {
+                // Dormant low-power state: Android stops waking Focus while Focus mode is OFF
+                info.eventTypes = 0
+                info.feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC
+                info.notificationTimeout = 1000L
+                info.flags = 0
+            }
+            serviceInfo = info
+        } catch (_: Exception) {
+        }
+    }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event == null) return
+        if (!sessionActiveCached || event == null) return
         if (!::lockStore.isInitialized) {
             lockStore = FocusLockStore(this)
         }
-        if (!lockStore.isSessionActive()) return
+        if (!lockStore.isSessionActive()) {
+            syncPowerMode()
+            return
+        }
 
-        // Fast-path event type filtering to keep Accessibility overhead near zero
         val type = event.eventType
         if (type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
             type != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
@@ -45,9 +102,8 @@ class FocusGuardAccessibilityService : AccessibilityService() {
             return
         }
 
-        // Keep background foreground service alive continuously
         val now = System.currentTimeMillis()
-        if (now - lastServicePingMs > 18_000L) {
+        if (now - lastServicePingMs > 45_000L) {
             lastServicePingMs = now
             FocusMonitorService.start(applicationContext)
         }
@@ -55,7 +111,7 @@ class FocusGuardAccessibilityService : AccessibilityService() {
         val pkg = event.packageName?.toString() ?: return
         if (pkg == packageName) return
 
-        // 1. CALL-SAFE GUARANTEE: Never interfere with active/ringing phone calls, dialers, or keyboards
+        // 1. CALL-SAFE GUARANTEE: Never interfere with active/ringing calls, dialers, or keyboards
         if (FocusLockStore.isCallOrKeyboardPackage(pkg) || PermissionHelper.isPhoneCallActiveOrRinging(this)) {
             return
         }
@@ -72,13 +128,13 @@ class FocusGuardAccessibilityService : AccessibilityService() {
             return
         }
 
-        // 3. Block Notification Shade & Quick Settings pull-down (when not in a phone call)
+        // 3. Block Notification Shade & Quick Settings pull-down (when not on a call)
         if (pkg == "com.android.systemui" && isNotificationShadeOrQuickSettings(className)) {
             dismissNotificationShadeSafe()
             return
         }
 
-        // Ignore noisy content changes for non-settings packages
+        // Ignore noisy content changes outside Settings/PackageInstaller
         if (type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED && !isSettingsOrInstallerPackage(pkg)) {
             return
         }
@@ -95,33 +151,26 @@ class FocusGuardAccessibilityService : AccessibilityService() {
             return
         }
 
-        // 5. If "Lock Inside Focus App" is enabled, prevent leaving Focus for any non-whitelisted app
-        if (lockStore.lockInsideFocusApp) {
-            val isExplicitlyWhitelisted = lockStore.getWhitelistedPackages().contains(pkg)
-            if (!isExplicitlyWhitelisted && pkg != "com.android.systemui") {
-                lockStore.incrementBlockedAppAttempts()
-                interceptAction(
-                    title = "Focus Lock Active",
-                    subtitle = "Stay locked in until your study timer finishes or another person unlocks it.",
-                    goHomeFirst = false
-                )
-                return
-            }
+        // 5. Explicitly allowed apps (manually enabled by user in Shield) are ALWAYS allowed
+        if (lockStore.isPackageAllowed(pkg)) {
+            return
         }
 
-        // 6. Block disallowed apps instantly
-        if (lockStore.shouldBlockPackage(pkg, packageName)) {
+        // 6. Block competing launchers & every non-allowed app
+        if (pkg != "com.android.systemui" &&
+            (lockStore.shouldBlockPackage(pkg, packageName) || (lockStore.lockInsideFocusApp && pkg.lowercase().contains("launcher")))
+        ) {
             lockStore.incrementBlockedAppAttempts()
             interceptAction(
                 title = "App Locked During Focus",
-                subtitle = "Stay on track with your study goal. Blocked apps unlock when Focus completes.",
-                goHomeFirst = true
+                subtitle = "Only manually allowed study apps can open until your Focus timer ends.",
+                goHomeFirst = false
             )
         }
     }
 
     override fun onInterrupt() {
-        // Keep guard active
+        // No-op
     }
 
     private fun dismissNotificationShadeSafe() {
@@ -149,13 +198,12 @@ class FocusGuardAccessibilityService : AccessibilityService() {
             context = this,
             title = title,
             subtitle = subtitle,
-            autoHideMs = 2300L
+            autoHideMs = 2100L
         )
         FocusOverlayController.bringFocusToFront(this)
     }
 
     private fun isNotificationShadeOrQuickSettings(className: String): Boolean {
-        // Allow volume bar, power/emergency dialog, and incoming call heads-up
         if (className.contains("volume") || className.contains("call") || className.contains("phone")) {
             return false
         }
@@ -231,7 +279,7 @@ class FocusGuardAccessibilityService : AccessibilityService() {
             (rootText.contains("date") && rootText.contains("time"))
     }
 
-    private fun collectVisibleText(root: AccessibilityNodeInfo?, maxNodes: Int = 55): String {
+    private fun collectVisibleText(root: AccessibilityNodeInfo?, maxNodes: Int = 50): String {
         if (root == null) return ""
         val sb = StringBuilder()
         val queue = ArrayDeque<AccessibilityNodeInfo>()

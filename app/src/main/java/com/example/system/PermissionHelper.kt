@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.AppOpsManager
 import android.app.NotificationManager
 import android.app.admin.DevicePolicyManager
+import android.app.role.RoleManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -13,6 +14,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.os.Process
+import android.os.SystemClock
 import android.provider.Settings
 import android.text.TextUtils
 import androidx.core.content.ContextCompat
@@ -25,7 +27,8 @@ data class StrictPermissionStatus(
     val dndPolicyGranted: Boolean = false,
     val deviceAdminActive: Boolean = false,
     val postNotificationsGranted: Boolean = true,
-    val batteryUnrestricted: Boolean = false
+    val batteryUnrestricted: Boolean = false,
+    val isDefaultHomeLauncher: Boolean = false
 ) {
     val coreGrantedCount: Int
         get() = listOf(
@@ -46,6 +49,26 @@ data class StrictPermissionStatus(
 
 object PermissionHelper {
 
+    @Volatile
+    private var lastExternalIntentAtElapsedMs: Long = 0L
+
+    /**
+     * Marks that the user intentionally navigated to a system Settings/Permission/Role dialog
+     * so MainActivity does not auto-close while they grant a permission and return.
+     */
+    fun markExternalNavigation() {
+        lastExternalIntentAtElapsedMs = SystemClock.elapsedRealtime()
+    }
+
+    fun isReturningFromExternalNavigation(windowMs: Long = 45_000L): Boolean {
+        val elapsed = SystemClock.elapsedRealtime() - lastExternalIntentAtElapsedMs
+        return lastExternalIntentAtElapsedMs > 0L && elapsed in 0L..windowMs
+    }
+
+    fun clearExternalNavigationFlag() {
+        lastExternalIntentAtElapsedMs = 0L
+    }
+
     fun checkAll(context: Context): StrictPermissionStatus {
         return StrictPermissionStatus(
             cameraGranted = hasCameraPermission(context),
@@ -55,8 +78,72 @@ object PermissionHelper {
             dndPolicyGranted = hasDndPolicyAccess(context),
             deviceAdminActive = isDeviceAdminActive(context),
             postNotificationsGranted = hasPostNotificationsPermission(context),
-            batteryUnrestricted = isIgnoringBatteryOptimizations(context)
+            batteryUnrestricted = isIgnoringBatteryOptimizations(context),
+            isDefaultHomeLauncher = isDefaultHomeLauncher(context)
         )
+    }
+
+    fun isDefaultHomeLauncher(context: Context): Boolean {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val roleManager = context.getSystemService(RoleManager::class.java)
+                if (roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_HOME)) {
+                    return roleManager.isRoleHeld(RoleManager.ROLE_HOME)
+                }
+            }
+            val homeIntent = Intent(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_HOME)
+            }
+            val resolveInfo = context.packageManager.resolveActivity(
+                homeIntent,
+                PackageManager.MATCH_DEFAULT_ONLY
+            )
+            return resolveInfo?.activityInfo?.packageName == context.packageName
+        } catch (_: Exception) {
+            return false
+        }
+    }
+
+    fun requestDefaultHomeLauncherIntent(context: Context): Intent {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                val roleManager = context.getSystemService(RoleManager::class.java)
+                if (roleManager != null &&
+                    roleManager.isRoleAvailable(RoleManager.ROLE_HOME) &&
+                    !roleManager.isRoleHeld(RoleManager.ROLE_HOME)
+                ) {
+                    return roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME)
+                }
+            } catch (_: Exception) {
+            }
+        }
+        return homeSettingsIntent()
+    }
+
+    fun homeSettingsIntent(): Intent {
+        return Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+
+    fun launchAppPackage(context: Context, packageName: String): Boolean {
+        return try {
+            val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName)
+                ?: return false
+            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            markExternalNavigation()
+            context.startActivity(launchIntent)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun launchDialer(context: Context) {
+        try {
+            markExternalNavigation()
+            val intent = Intent(Intent.ACTION_DIAL).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+        } catch (_: Exception) {
+        }
     }
 
     /**
@@ -207,6 +294,7 @@ object PermissionHelper {
     }
 
     fun launchSafe(context: Context, intent: Intent, fallbackAction: String? = null) {
+        markExternalNavigation()
         try {
             context.startActivity(intent)
         } catch (_: Exception) {

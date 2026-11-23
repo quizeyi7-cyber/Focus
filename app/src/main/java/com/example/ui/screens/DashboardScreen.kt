@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,10 +22,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -34,39 +38,47 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.BatteryChargingFull
-import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CameraFront
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FactCheck
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NotificationsPaused
 import androidx.compose.material.icons.rounded.PhoneInTalk
 import androidx.compose.material.icons.rounded.QueryStats
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -76,6 +88,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.AppIconCache
+import com.example.data.InstalledAppInfo
 import com.example.data.StudyTask
 import com.example.system.PermissionHelper
 import com.example.ui.components.DurationStepperUnit
@@ -92,11 +106,11 @@ import com.example.ui.theme.EmeraldShield
 import com.example.ui.theme.GoldArrow
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.MutedLavenderInk
+import com.example.ui.theme.ObsidianCanvas
 import com.example.ui.theme.PearlInk
 import com.example.ui.theme.RoyalViolet
 import com.example.ui.theme.SoftIndigoBorder
 import com.example.viewmodel.FocusUiState
-import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -132,21 +146,15 @@ fun DashboardScreen(
     onDismissCompletion: () -> Unit,
     onRefreshPermissions: () -> Unit,
     onOpenTasksTab: () -> Unit,
-    onOpenAppsTab: () -> Unit
+    onOpenAppsTab: () -> Unit,
+    onOpenHomeDrawer: () -> Unit,
+    onCloseHomeDrawer: () -> Unit,
+    onHomeDrawerQueryChange: (String) -> Unit
 ) {
     val context = LocalContext.current
     val fontScale = LocalDensity.current.fontScale
     var showConfirmStartDialog by remember { mutableStateOf(false) }
     var showShieldSheet by remember { mutableStateOf(false) }
-
-    // Lightweight 30-second wall-clock ticker so "Ends hh:mm" always stays accurate
-    var clockMinuteTick by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(30_000L)
-            clockMinuteTick = System.currentTimeMillis()
-        }
-    }
 
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -156,13 +164,18 @@ fun DashboardScreen(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { onRefreshPermissions() }
 
+    val homeRoleLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { onRefreshPermissions() }
+
     val activeTasks = remember(tasks) { tasks.filter { !it.isCompleted } }
     val selectedTask = remember(activeTasks, uiState.selectedTaskId) {
         activeTasks.firstOrNull { it.id == uiState.selectedTaskId } ?: activeTasks.firstOrNull()
     }
 
-    val endTimeLabel = remember(uiState.selectedHours, uiState.selectedMinutes, clockMinuteTick) {
-        val endMs = clockMinuteTick + uiState.totalSelectedMinutes * 60_000L
+    // Zero-polling end-time calculation (updates automatically whenever user adjusts duration)
+    val endTimeLabel = remember(uiState.selectedHours, uiState.selectedMinutes) {
+        val endMs = System.currentTimeMillis() + uiState.totalSelectedMinutes * 60_000L
         SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date(endMs))
     }
 
@@ -184,7 +197,7 @@ fun DashboardScreen(
                     .padding(horizontal = 20.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // Brand Header + Strict Shield Status Pill (gracefully wraps at extreme display zoom)
+                // Brand Header + Home Launcher Apps Button + Strict Shield Status Pill
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -201,7 +214,11 @@ fun DashboardScreen(
                                 maxLines = 1
                             )
                             Text(
-                                text = "Strict Study Sanctuary",
+                                text = if (uiState.permissions.isDefaultHomeLauncher) {
+                                    "Home Launcher • Focus Off"
+                                } else {
+                                    "Strict Study Sanctuary"
+                                },
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MutedLavenderInk,
                                 maxLines = 1,
@@ -210,48 +227,85 @@ fun DashboardScreen(
                         }
                     }
 
-                    Surface(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(20.dp))
-                            .clickable { showShieldSheet = true }
-                            .testTag("shield_status_pill"),
-                        shape = RoundedCornerShape(20.dp),
-                        color = if (uiState.permissions.isFullyProtected) {
-                            EmeraldContainer
-                        } else {
-                            CoralContainer
-                        },
-                        border = BorderStroke(
-                            1.dp,
-                            if (uiState.permissions.isFullyProtected) {
-                                EmeraldShield.copy(alpha = 0.50f)
-                            } else {
-                                CoralFocus.copy(alpha = 0.55f)
-                            }
-                        )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.VerifiedUser,
-                                contentDescription = "Strict protection status",
-                                tint = if (uiState.permissions.isFullyProtected) EmeraldShield else CoralFocus,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = if (uiState.permissions.isFullyProtected) {
-                                    "Strict Active"
+                        if (uiState.permissions.isDefaultHomeLauncher) {
+                            Surface(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .clickable(onClick = onOpenHomeDrawer)
+                                    .testTag("home_app_drawer_button"),
+                                shape = RoundedCornerShape(20.dp),
+                                color = ElevatedIndigoCard,
+                                border = BorderStroke(1.dp, RoyalViolet.copy(alpha = 0.50f))
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Apps,
+                                        contentDescription = "Open all apps",
+                                        tint = RoyalViolet,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text(
+                                        text = "Apps",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = PearlInk,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+
+                        Surface(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(20.dp))
+                                .clickable { showShieldSheet = true }
+                                .testTag("shield_status_pill"),
+                            shape = RoundedCornerShape(20.dp),
+                            color = if (uiState.permissions.isFullyProtected) {
+                                EmeraldContainer
+                            } else {
+                                CoralContainer
+                            },
+                            border = BorderStroke(
+                                1.dp,
+                                if (uiState.permissions.isFullyProtected) {
+                                    EmeraldShield.copy(alpha = 0.50f)
                                 } else {
-                                    "Shield ${uiState.permissions.coreGrantedCount}/${uiState.permissions.coreTotalCount}"
-                                },
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = PearlInk,
-                                maxLines = 1
+                                    CoralFocus.copy(alpha = 0.55f)
+                                }
                             )
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.VerifiedUser,
+                                    contentDescription = "Strict protection status",
+                                    tint = if (uiState.permissions.isFullyProtected) EmeraldShield else CoralFocus,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (uiState.permissions.isFullyProtected) {
+                                        "Ready"
+                                    } else {
+                                        "Shield ${uiState.permissions.coreGrantedCount}/${uiState.permissions.coreTotalCount}"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = PearlInk,
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
                 }
@@ -352,7 +406,7 @@ fun DashboardScreen(
                             }
                         }
 
-                        // Zoom-Resilient Hours & Minutes Steppers (stack vertically when zoomed/narrow!)
+                        // Zoom-Resilient Hours & Minutes Steppers
                         if (isTightOrZoomed) {
                             Column(
                                 modifier = Modifier.fillMaxWidth(),
@@ -590,7 +644,7 @@ fun DashboardScreen(
                     }
                 }
 
-                // Today's Metrics Row (zoom-resilient)
+                // Today's Metrics Row
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -610,10 +664,10 @@ fun DashboardScreen(
                         modifier = Modifier.weight(1f)
                     )
                     MetricMiniCard(
-                        icon = Icons.Rounded.Block,
-                        iconTint = CoralFocus,
-                        value = if (uiState.strictBlockAllMode) "ALL" else "${uiState.blockedAppsCount}",
-                        label = "Blocked",
+                        icon = Icons.Rounded.Shield,
+                        iconTint = if (uiState.allowedAppsCount > 0) EmeraldShield else CoralFocus,
+                        value = if (uiState.allowedAppsCount == 0) "ALL" else "${uiState.allowedAppsCount}",
+                        label = if (uiState.allowedAppsCount == 0) "Blocked" else "Allowed",
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(20.dp))
@@ -624,6 +678,25 @@ fun DashboardScreen(
                 Spacer(modifier = Modifier.height(10.dp))
             }
         }
+    }
+
+    // Default Home Launcher All-Apps Drawer (only shown when Focus mode is OFF)
+    if (uiState.isHomeDrawerOpen) {
+        HomeAppDrawerOverlay(
+            apps = uiState.homeDrawerApps,
+            isLoading = uiState.isLoadingHomeDrawer,
+            query = uiState.homeDrawerQuery,
+            onQueryChange = onHomeDrawerQueryChange,
+            onClose = onCloseHomeDrawer,
+            onLaunchApp = { pkg ->
+                onCloseHomeDrawer()
+                PermissionHelper.launchAppPackage(context, pkg)
+            },
+            onLaunchDialer = {
+                onCloseHomeDrawer()
+                PermissionHelper.launchDialer(context)
+            }
+        )
     }
 
     // Strict Session Start Confirmation Dialog
@@ -654,7 +727,11 @@ fun DashboardScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "• Disallowed apps, Recents, Notification Shade, Settings, Clear Data, Force Stop & Uninstall are strictly blocked.",
+                        text = if (uiState.allowedAppsCount == 0) {
+                            "• All apps, Recents, Notification Shade, Settings, Clear Data, Force Stop & Uninstall are strictly blocked."
+                        } else {
+                            "• All apps are blocked except your ${uiState.allowedAppsCount} manually allowed study apps. Settings, Force Stop & Uninstall stay locked."
+                        },
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -697,7 +774,7 @@ fun DashboardScreen(
         )
     }
 
-    // Strict Permissions Sheet Dialog (with Android 13+ Restricted Settings 1-tap App Info guide)
+    // Strict Permissions & Default Home Launcher Sheet Dialog
     if (showShieldSheet) {
         AlertDialog(
             onDismissRequest = { showShieldSheet = false },
@@ -713,12 +790,34 @@ fun DashboardScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     PermissionSetupRow(
+                        icon = Icons.Rounded.Home,
+                        title = "Default Home Launcher",
+                        subtitle = "Locks Home to Focus so disallowed apps cannot open",
+                        granted = uiState.permissions.isDefaultHomeLauncher,
+                        testTag = "dialog_perm_home_launcher",
+                        onClick = {
+                            PermissionHelper.markExternalNavigation()
+                            if (uiState.permissions.isDefaultHomeLauncher) {
+                                PermissionHelper.launchSafe(context, PermissionHelper.homeSettingsIntent())
+                            } else {
+                                try {
+                                    homeRoleLauncher.launch(PermissionHelper.requestDefaultHomeLauncherIntent(context))
+                                } catch (_: Exception) {
+                                    PermissionHelper.launchSafe(context, PermissionHelper.homeSettingsIntent())
+                                }
+                            }
+                        }
+                    )
+                    PermissionSetupRow(
                         icon = Icons.Rounded.CameraFront,
                         title = "Camera",
                         subtitle = "Anti-spoof Owner Face Lock",
                         granted = uiState.permissions.cameraGranted,
                         testTag = "dialog_perm_camera",
-                        onClick = { cameraLauncher.launch(Manifest.permission.CAMERA) }
+                        onClick = {
+                            PermissionHelper.markExternalNavigation()
+                            cameraLauncher.launch(Manifest.permission.CAMERA)
+                        }
                     )
                     PermissionSetupRow(
                         icon = Icons.Rounded.QueryStats,
@@ -751,7 +850,7 @@ fun DashboardScreen(
                     PermissionSetupRow(
                         icon = Icons.Rounded.AccessibilityNew,
                         title = "Accessibility Guard",
-                        subtitle = "Anti-close, Force Stop, Clear Data & Shade",
+                        subtitle = "Zero-idle when off; strict anti-tamper during Focus",
                         granted = uiState.permissions.accessibilityGranted,
                         testTag = "dialog_perm_accessibility",
                         onClick = {
@@ -791,6 +890,7 @@ fun DashboardScreen(
                         granted = uiState.permissions.deviceAdminActive,
                         testTag = "dialog_perm_admin",
                         onClick = {
+                            PermissionHelper.markExternalNavigation()
                             try {
                                 adminLauncher.launch(PermissionHelper.deviceAdminIntent(context))
                             } catch (_: Exception) {
@@ -799,8 +899,8 @@ fun DashboardScreen(
                     )
                     PermissionSetupRow(
                         icon = Icons.Rounded.BatteryChargingFull,
-                        title = "Always Run in Background",
-                        subtitle = "Unrestricted background protection",
+                        title = "Battery Protection (Active Only)",
+                        subtitle = "Only active during Focus — 0% background usage when off",
                         granted = uiState.permissions.batteryUnrestricted,
                         testTag = "dialog_perm_battery",
                         onClick = {
@@ -819,6 +919,214 @@ fun DashboardScreen(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun HomeAppDrawerOverlay(
+    apps: List<InstalledAppInfo>,
+    isLoading: Boolean,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onClose: () -> Unit,
+    onLaunchApp: (String) -> Unit,
+    onLaunchDialer: () -> Unit
+) {
+    val filtered = remember(apps, query) {
+        if (query.isBlank()) apps
+        else apps.filter {
+            it.label.contains(query, ignoreCase = true) ||
+                it.packageName.contains(query, ignoreCase = true)
+        }
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = ObsidianCanvas.copy(alpha = 0.98f)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "All Apps",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = PearlInk
+                    )
+                    Text(
+                        text = "Focus is off — open any app freely",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MutedLavenderInk
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    IconButton(
+                        onClick = onLaunchDialer,
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PhoneInTalk,
+                            contentDescription = "Open Phone",
+                            tint = EmeraldShield
+                        )
+                    }
+                    IconButton(
+                        onClick = onClose,
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Close apps drawer",
+                            tint = PearlInk
+                        )
+                    }
+                }
+            }
+
+            OutlinedTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                placeholder = { Text("Search your apps...") },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = MutedLavenderInk
+                    )
+                },
+                trailingIcon = {
+                    if (query.isNotEmpty()) {
+                        IconButton(onClick = { onQueryChange("") }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Clear search",
+                                tint = MutedLavenderInk
+                            )
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(18.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = RoyalViolet,
+                    unfocusedBorderColor = SoftIndigoBorder,
+                    focusedContainerColor = ElevatedIndigoCard.copy(alpha = 0.70f),
+                    unfocusedContainerColor = ElevatedIndigoCard.copy(alpha = 0.55f),
+                    focusedTextColor = PearlInk,
+                    unfocusedTextColor = PearlInk
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            if (isLoading) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(color = RoyalViolet)
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(bottom = 16.dp)
+                ) {
+                    items(filtered, key = { it.packageName }) { app ->
+                        HomeDrawerAppRow(
+                            app = app,
+                            onClick = { onLaunchApp(app.packageName) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeDrawerAppRow(
+    app: InstalledAppInfo,
+    onClick: () -> Unit
+) {
+    val context = LocalContext.current
+    val iconBitmap: ImageBitmap? by produceState(
+        initialValue = AppIconCache.getCached(app.packageName),
+        key1 = app.packageName
+    ) {
+        if (value == null) {
+            value = AppIconCache.loadIcon(context, app.packageName)
+        }
+    }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(16.dp),
+        color = ElevatedIndigoCard.copy(alpha = 0.85f),
+        border = BorderStroke(1.dp, SoftIndigoBorder)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (iconBitmap != null) {
+                Image(
+                    bitmap = iconBitmap!!,
+                    contentDescription = "${app.label} icon",
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(RoyalViolet.copy(alpha = 0.18f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Apps,
+                        contentDescription = null,
+                        tint = RoyalViolet,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = app.label,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = PearlInk,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (app.isAllowed) "Allowed during Focus" else app.category,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (app.isAllowed) EmeraldShield else MutedLavenderInk,
+                    maxLines = 1
+                )
+            }
+        }
     }
 }
 

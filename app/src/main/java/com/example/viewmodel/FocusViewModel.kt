@@ -32,6 +32,12 @@ enum class MainTab {
     APPS
 }
 
+enum class AppStatusFilter {
+    ALL,
+    ALLOWED,
+    BLOCKED
+}
+
 enum class UnlockStage {
     PEER_FACE_SCAN,
     SIX_DIGIT_CODE
@@ -76,17 +82,29 @@ data class FocusUiState(
     // Re-enroll face modal (only available when NOT locked)
     val isReEnrollFaceOpen: Boolean = false,
 
-    // App blocking & Shield preferences
+    // Allow-Only App Shield (ALL apps blocked by default; only manually enabled apps allowed)
     val installedApps: List<InstalledAppInfo> = emptyList(),
     val isLoadingApps: Boolean = false,
     val appSearchQuery: String = "",
     val selectedAppCategory: String = "All",
-    val strictBlockAllMode: Boolean = false,
+    val appStatusFilter: AppStatusFilter = AppStatusFilter.ALL,
     val lockInsideFocusApp: Boolean = true,
-    val suppressNotifications: Boolean = true
+    val suppressNotifications: Boolean = true,
+
+    // Default Home Launcher App Drawer (available when Focus mode is OFF)
+    val isHomeDrawerOpen: Boolean = false,
+    val homeDrawerApps: List<InstalledAppInfo> = emptyList(),
+    val isLoadingHomeDrawer: Boolean = false,
+    val homeDrawerQuery: String = ""
 ) {
     val totalSelectedMinutes: Int
         get() = selectedHours * 60 + selectedMinutes
+
+    val allowedApps: List<InstalledAppInfo>
+        get() = installedApps.filter { it.isAllowed }
+
+    val allowedAppsCount: Int
+        get() = installedApps.count { it.isAllowed }
 
     val blockedAppsCount: Int
         get() = installedApps.count { it.isBlocked }
@@ -128,13 +146,11 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
 
         _uiState.value = FocusUiState(
             isOnboardingComplete = store.isOnboardingComplete && hasV2Face,
-            // Never jump straight to camera step unless onboarding already had permissions done & only needs face upgrade
             onboardingStep = if (store.isOnboardingComplete && !hasV2Face && initialPerms.cameraGranted) 1 else 0,
             hasOwnerFaceEnrolled = hasV2Face,
             permissions = initialPerms,
             activeSession = initialActive,
             pomodoroPhase = initialActive?.let { computePomodoroPhase(it) },
-            strictBlockAllMode = store.strictBlockAllMode,
             lockInsideFocusApp = store.lockInsideFocusApp,
             suppressNotifications = store.suppressNotifications
         )
@@ -143,6 +159,10 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
             FocusMonitorService.start(appContext)
             FocusWatchdogReceiver.scheduleNext(appContext)
             startActiveSessionTicker()
+        } else {
+            // Ensure zero background services or alarms linger when Focus is OFF
+            FocusWatchdogReceiver.cancel(appContext)
+            FocusMonitorService.stopIfInactive(appContext)
         }
 
         loadInstalledApps()
@@ -156,11 +176,16 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
             state.copy(
                 permissions = perms,
                 hasOwnerFaceEnrolled = hasFace,
-                activeSession = activeSnapshot ?: state.activeSession?.takeIf { it.isActive && false }
+                activeSession = activeSnapshot
             )
         }
         if (activeSnapshot != null) {
             startActiveSessionTicker()
+        } else {
+            sessionTickerJob?.cancel()
+            sessionTickerJob = null
+            FocusWatchdogReceiver.cancel(appContext)
+            FocusMonitorService.stopIfInactive(appContext)
         }
     }
 
@@ -185,6 +210,9 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
     fun selectTab(tab: MainTab) {
         if (_uiState.value.activeSession?.isActive == true) return
         _uiState.update { it.copy(selectedTab = tab) }
+        if (tab == MainTab.APPS && _uiState.value.installedApps.isEmpty()) {
+            loadInstalledApps()
+        }
     }
 
     fun setSelectedHours(hours: Int) {
@@ -254,10 +282,38 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
                 activeSession = snapshot,
                 pomodoroPhase = computePomodoroPhase(snapshot),
                 showCompletionBanner = false,
-                isEmergencyUnlockOpen = false
+                isEmergencyUnlockOpen = false,
+                isHomeDrawerOpen = false
             )
         }
         startActiveSessionTicker()
+    }
+
+    // --- Default Home Launcher App Drawer (Only when Focus mode is OFF) ---
+
+    fun openHomeDrawer() {
+        if (_uiState.value.activeSession?.isActive == true) return
+        _uiState.update { it.copy(isHomeDrawerOpen = true, homeDrawerQuery = "") }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingHomeDrawer = true) }
+            val apps = repository.appsProvider.loadHomeDrawerApps(
+                allowedPackages = repository.lockStore.getAllowedPackages()
+            )
+            _uiState.update {
+                it.copy(
+                    homeDrawerApps = apps,
+                    isLoadingHomeDrawer = false
+                )
+            }
+        }
+    }
+
+    fun closeHomeDrawer() {
+        _uiState.update { it.copy(isHomeDrawerOpen = false, homeDrawerQuery = "") }
+    }
+
+    fun setHomeDrawerQuery(query: String) {
+        _uiState.update { it.copy(homeDrawerQuery = query) }
     }
 
     // --- Emergency Unlock: Strictly Other Person Live Face + 6-Digit Screen Code ---
@@ -384,12 +440,19 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // --- Tasks CRUD ---
+    // --- Simple, Fast Tasks CRUD ---
 
-    fun addTask(title: String, subject: String, estimatedPomodoros: Int, priority: Int) {
+    fun addTask(title: String, subject: String = "General", estimatedPomodoros: Int = 1, priority: Int = 1) {
         if (title.isBlank()) return
         viewModelScope.launch {
             repository.addTask(title, subject, estimatedPomodoros, priority)
+        }
+    }
+
+    fun updateTask(task: StudyTask) {
+        if (task.title.isBlank()) return
+        viewModelScope.launch {
+            repository.updateTask(task)
         }
     }
 
@@ -408,6 +471,12 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun clearCompletedTasks() {
+        viewModelScope.launch {
+            repository.deleteCompletedTasks()
+        }
+    }
+
     fun launchFocusForTask(task: StudyTask) {
         _uiState.update {
             it.copy(
@@ -417,94 +486,65 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // --- Installed Apps & Shield Controls ---
+    // --- Allow-Only Shield Controls (All Apps Blocked Unless Manually Enabled) ---
 
     fun loadInstalledApps() {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoadingApps = true) }
-            val store = repository.lockStore
-            val initialApps = repository.appsProvider.loadLaunchableApps(
-                blockedPackages = store.getBlockedPackages(),
-                whitelistedPackages = store.getWhitelistedPackages()
-            )
-            repository.syncDefaultDistractionsIfEmpty(initialApps)
-            val syncedApps = repository.appsProvider.loadLaunchableApps(
-                blockedPackages = store.getBlockedPackages(),
-                whitelistedPackages = store.getWhitelistedPackages()
+            val apps = repository.appsProvider.loadShieldApps(
+                allowedPackages = repository.lockStore.getAllowedPackages()
             )
             _uiState.update {
                 it.copy(
-                    installedApps = syncedApps,
+                    installedApps = apps,
                     isLoadingApps = false
                 )
             }
         }
     }
 
-    fun toggleAppBlocked(app: InstalledAppInfo) {
+    fun toggleAppAllowed(app: InstalledAppInfo) {
         if (_uiState.value.activeSession?.isActive == true) return
+        val nextAllowed = !app.isAllowed
+        // Optimistic instant UI update (no list jank) + immediate durable persistence
+        _uiState.update { state ->
+            state.copy(
+                installedApps = state.installedApps.map {
+                    if (it.packageName == app.packageName) it.copy(isAllowed = nextAllowed) else it
+                }
+            )
+        }
         viewModelScope.launch {
-            val nextBlocked = !app.isBlocked
-            repository.setAppBlocked(app, nextBlocked)
-            _uiState.update { state ->
-                state.copy(
-                    installedApps = state.installedApps.map {
-                        if (it.packageName == app.packageName) {
-                            it.copy(
-                                isBlocked = nextBlocked,
-                                isWhitelistedForStudy = if (nextBlocked) false else it.isWhitelistedForStudy
-                            )
-                        } else it
-                    }
-                )
-            }
+            repository.setAppAllowed(app, nextAllowed)
         }
     }
 
-    fun toggleAppWhitelisted(app: InstalledAppInfo) {
+    fun setCategoryAllowed(category: String, allowed: Boolean) {
         if (_uiState.value.activeSession?.isActive == true) return
+        val currentApps = _uiState.value.installedApps
+        _uiState.update { state ->
+            state.copy(
+                installedApps = state.installedApps.map {
+                    if (it.category == category) it.copy(isAllowed = allowed) else it
+                }
+            )
+        }
         viewModelScope.launch {
-            val nextWhite = !app.isWhitelistedForStudy
-            repository.setAppWhitelisted(app, nextWhite)
-            _uiState.update { state ->
-                state.copy(
-                    installedApps = state.installedApps.map {
-                        if (it.packageName == app.packageName) {
-                            it.copy(
-                                isWhitelistedForStudy = nextWhite,
-                                isBlocked = if (nextWhite) false else it.isBlocked
-                            )
-                        } else it
-                    }
-                )
-            }
+            repository.setCategoryAllowed(currentApps, category, allowed)
         }
     }
 
-    fun toggleCategoryBlocked(category: String, block: Boolean) {
+    fun blockAllApps() {
         if (_uiState.value.activeSession?.isActive == true) return
-        viewModelScope.launch {
-            val currentApps = _uiState.value.installedApps
-            repository.blockCategory(currentApps, category, block)
-            _uiState.update { state ->
-                state.copy(
-                    installedApps = state.installedApps.map {
-                        if (it.category == category) {
-                            it.copy(
-                                isBlocked = block,
-                                isWhitelistedForStudy = if (block) false else it.isWhitelistedForStudy
-                            )
-                        } else it
-                    }
-                )
-            }
+        val currentApps = _uiState.value.installedApps
+        _uiState.update { state ->
+            state.copy(
+                installedApps = state.installedApps.map { it.copy(isAllowed = false) }
+            )
         }
-    }
-
-    fun setStrictBlockAllMode(enabled: Boolean) {
-        if (_uiState.value.activeSession?.isActive == true) return
-        repository.lockStore.strictBlockAllMode = enabled
-        _uiState.update { it.copy(strictBlockAllMode = enabled) }
+        viewModelScope.launch {
+            repository.blockAllApps(currentApps)
+        }
     }
 
     fun setLockInsideFocusApp(enabled: Boolean) {
@@ -527,6 +567,10 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(selectedAppCategory = category) }
     }
 
+    fun setAppStatusFilter(filter: AppStatusFilter) {
+        _uiState.update { it.copy(appStatusFilter = filter) }
+    }
+
     fun setReEnrollFaceOpen(open: Boolean) {
         if (_uiState.value.activeSession?.isActive == true) return
         _uiState.update { it.copy(isReEnrollFaceOpen = open) }
@@ -547,7 +591,7 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
                             pomodoroPhase = computePomodoroPhase(snapshot)
                         )
                     }
-                    delay(500L)
+                    delay(1_000L)
                 } else {
                     if (wasActive) {
                         val completedMin = (_uiState.value.activeSession?.totalDurationMs ?: 0L)
@@ -562,6 +606,8 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
                             )
                         }
                     }
+                    FocusWatchdogReceiver.cancel(appContext)
+                    FocusMonitorService.stopIfInactive(appContext)
                     break
                 }
             }

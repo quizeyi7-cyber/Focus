@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,13 +23,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.FaceRetouchingNatural
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PhoneInTalk
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
@@ -37,9 +43,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -49,8 +59,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.ActiveSessionSnapshot
+import com.example.data.AppIconCache
+import com.example.data.InstalledAppInfo
 import com.example.data.StudyTask
 import com.example.system.FocusMonitorService
+import com.example.system.PermissionHelper
 import com.example.ui.components.FocusAtmosphereBackground
 import com.example.ui.components.FocusProgressRing
 import com.example.ui.components.GlassObsidianCard
@@ -72,6 +85,8 @@ fun ActiveFocusScreen(
     session: ActiveSessionSnapshot,
     pomodoroPhase: PomodoroPhaseInfo?,
     tasks: List<StudyTask>,
+    allowedApps: List<InstalledAppInfo>,
+    isDefaultHomeLauncher: Boolean,
     onToggleTaskComplete: (StudyTask) -> Unit,
     onOpenEmergencyUnlock: () -> Unit
 ) {
@@ -80,6 +95,7 @@ fun ActiveFocusScreen(
         // Locked — user must wait for completion or complete Peer Live Face + 6-Digit Emergency Unlock
     }
 
+    val context = LocalContext.current
     val fontScale = LocalDensity.current.fontScale
     val isBreak = pomodoroPhase?.isBreak == true
     val ringProgress = if (session.totalDurationMs > 0L) {
@@ -101,12 +117,11 @@ fun ActiveFocusScreen(
                     .fillMaxSize()
                     .widthIn(max = 600.dp)
             ) {
-                // Viewport-aware progress ring diameter for Display Zoom, compact phones, and tablets
-                val ringDiameter = minOf(maxWidth * 0.72f, maxHeight * 0.38f).coerceIn(204.dp, 286.dp)
+                val ringDiameter = minOf(maxWidth * 0.70f, maxHeight * 0.36f).coerceIn(196.dp, 276.dp)
                 val isHoursFormat = session.remainingMs >= 3600_000L
                 val timerSp = when {
                     fontScale >= 1.45f -> if (isHoursFormat) 24.sp else 30.sp
-                    ringDiameter < 235.dp -> if (isHoursFormat) 28.sp else 36.sp
+                    ringDiameter < 230.dp -> if (isHoursFormat) 28.sp else 36.sp
                     else -> if (isHoursFormat) 36.sp else 46.sp
                 }
 
@@ -116,7 +131,7 @@ fun ActiveFocusScreen(
                         .padding(horizontal = 20.dp, vertical = 14.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    // Top Lock Status & Blocked Counter Pills (zoom-safe FlowRow)
+                    // Top Lock Status & Blocked Counter Pills
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -135,14 +150,18 @@ fun ActiveFocusScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Lock,
+                                    imageVector = if (isDefaultHomeLauncher) Icons.Rounded.Home else Icons.Rounded.Lock,
                                     contentDescription = "Strict focus lock active",
                                     tint = if (isBreak) EmeraldShield else CoralFocus,
                                     modifier = Modifier.size(15.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = if (isBreak) "BREAK • LOCKED" else "STRICT LOCK ACTIVE",
+                                    text = when {
+                                        isBreak -> "BREAK • LOCKED"
+                                        isDefaultHomeLauncher -> "HOME LOCK ACTIVE"
+                                        else -> "STRICT LOCK ACTIVE"
+                                    },
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = PearlInk,
@@ -185,7 +204,7 @@ fun ActiveFocusScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
-                        Spacer(modifier = Modifier.height(14.dp))
+                        Spacer(modifier = Modifier.height(12.dp))
 
                         Text(
                             text = session.activeTaskTitle,
@@ -210,7 +229,7 @@ fun ActiveFocusScreen(
                             )
                         }
 
-                        Spacer(modifier = Modifier.height(22.dp))
+                        Spacer(modifier = Modifier.height(18.dp))
 
                         // Viewport-Aware Glowing Countdown Ring
                         FocusProgressRing(
@@ -259,18 +278,85 @@ fun ActiveFocusScreen(
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(22.dp))
+                        Spacer(modifier = Modifier.height(18.dp))
+
+                        // Allowed Apps & Call-Safe Quick Launch Dock (disallowed apps remain completely locked out)
+                        GlassObsidianCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            cornerRadius = 22.dp,
+                            containerColor = ElevatedIndigoCard
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = if (allowedApps.isEmpty()) {
+                                        "ALLOWED TOOLS • ALL OTHER APPS LOCKED"
+                                    } else {
+                                        "ALLOWED APPS (${allowedApps.size}) • DISALLOWED LOCKED"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MutedLavenderInk,
+                                    letterSpacing = 1.sp,
+                                    modifier = Modifier.padding(horizontal = 14.dp)
+                                )
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = 14.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    item(key = "phone_quick_chip") {
+                                        Surface(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .clickable { PermissionHelper.launchDialer(context) }
+                                                .testTag("active_phone_shortcut"),
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = EmeraldContainer.copy(alpha = 0.75f),
+                                            border = BorderStroke(1.dp, EmeraldShield.copy(alpha = 0.50f))
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.PhoneInTalk,
+                                                    contentDescription = "Open Phone",
+                                                    tint = EmeraldShield,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(
+                                                    text = "Phone",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = PearlInk
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    items(allowedApps, key = { it.packageName }) { app ->
+                                        AllowedAppQuickChip(
+                                            app = app,
+                                            onClick = { PermissionHelper.launchAppPackage(context, app.packageName) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
 
                         // Inline Study Checklist
                         if (activeTaskList.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(12.dp))
                             GlassObsidianCard(
                                 modifier = Modifier.fillMaxWidth(),
                                 cornerRadius = 22.dp,
                                 containerColor = ElevatedIndigoCard
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Text(
                                         text = "STUDY CHECKLIST",
@@ -284,7 +370,7 @@ fun ActiveFocusScreen(
                                                 .fillMaxWidth()
                                                 .clip(RoundedCornerShape(12.dp))
                                                 .clickable { onToggleTaskComplete(task) }
-                                                .padding(vertical = 8.dp, horizontal = 4.dp),
+                                                .padding(vertical = 7.dp, horizontal = 4.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Icon(
@@ -295,7 +381,7 @@ fun ActiveFocusScreen(
                                                 },
                                                 contentDescription = "Toggle task completion",
                                                 tint = if (task.isCompleted) EmeraldShield else RoyalViolet,
-                                                modifier = Modifier.size(22.dp)
+                                                modifier = Modifier.size(21.dp)
                                             )
                                             Spacer(modifier = Modifier.width(10.dp))
                                             Text(
@@ -313,7 +399,7 @@ fun ActiveFocusScreen(
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(16.dp))
+                        Spacer(modifier = Modifier.height(14.dp))
                     }
 
                     // Sole Exit Mechanism: Live Peer Anti-Spoof Face Scan + 6-Digit Screen Code
@@ -366,6 +452,63 @@ fun ActiveFocusScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun AllowedAppQuickChip(
+    app: InstalledAppInfo,
+    onClick: () -> Unit
+) {
+    val context = LocalContext.current
+    val iconBitmap: ImageBitmap? by produceState(
+        initialValue = AppIconCache.getCached(app.packageName),
+        key1 = app.packageName
+    ) {
+        if (value == null) {
+            value = AppIconCache.loadIcon(context, app.packageName)
+        }
+    }
+
+    Surface(
+        modifier = Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(14.dp),
+        color = ElevatedIndigoCard,
+        border = BorderStroke(1.dp, SoftIndigoBorder)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (iconBitmap != null) {
+                Image(
+                    bitmap = iconBitmap!!,
+                    contentDescription = "${app.label} icon",
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.Apps,
+                    contentDescription = null,
+                    tint = RoyalViolet,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(7.dp))
+            Text(
+                text = app.label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Medium,
+                color = PearlInk,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 120.dp)
+            )
         }
     }
 }

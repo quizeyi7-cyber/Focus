@@ -24,9 +24,9 @@ class FocusRepository(context: Context) {
 
     suspend fun addTask(
         title: String,
-        subject: String,
-        estimatedPomodoros: Int,
-        priority: Int
+        subject: String = "General",
+        estimatedPomodoros: Int = 1,
+        priority: Int = 1
     ) {
         taskDao.insertTask(
             StudyTask(
@@ -36,6 +36,10 @@ class FocusRepository(context: Context) {
                 priority = priority.coerceIn(0, 2)
             )
         )
+    }
+
+    suspend fun updateTask(task: StudyTask) {
+        taskDao.updateTask(task)
     }
 
     suspend fun toggleTaskComplete(task: StudyTask) {
@@ -52,70 +56,68 @@ class FocusRepository(context: Context) {
         taskDao.deleteTask(taskId)
     }
 
+    suspend fun deleteCompletedTasks() {
+        taskDao.deleteCompletedTasks()
+    }
+
     suspend fun logSession(log: FocusSessionLog) {
         sessionLogDao.insertSessionLog(log)
     }
 
-    suspend fun setAppBlocked(app: InstalledAppInfo, blocked: Boolean) {
+    /**
+     * Single source of truth for Allow / Block state:
+     * allowed = true  -> app manually enabled for use during Focus
+     * allowed = false -> app blocked during Focus (default for all apps)
+     */
+    suspend fun setAppAllowed(app: InstalledAppInfo, allowed: Boolean) {
+        val currentAllowed = lockStore.getAllowedPackages().toMutableSet()
+        if (allowed) {
+            currentAllowed.add(app.packageName)
+        } else {
+            currentAllowed.remove(app.packageName)
+        }
+        lockStore.setAllowedPackages(currentAllowed)
         blockedAppDao.upsertApp(
             BlockedAppEntity(
                 packageName = app.packageName,
                 appName = app.label,
-                isBlocked = blocked,
-                isWhitelistedForStudy = if (blocked) false else app.isWhitelistedForStudy
+                isBlocked = !allowed,
+                isWhitelistedForStudy = allowed
             )
         )
-        val current = lockStore.getBlockedPackages().toMutableSet()
-        if (blocked) current.add(app.packageName) else current.remove(app.packageName)
-        lockStore.setBlockedPackages(current)
     }
 
-    suspend fun setAppWhitelisted(app: InstalledAppInfo, whitelisted: Boolean) {
-        blockedAppDao.upsertApp(
-            BlockedAppEntity(
-                packageName = app.packageName,
-                appName = app.label,
-                isBlocked = if (whitelisted) false else app.isBlocked,
-                isWhitelistedForStudy = whitelisted
-            )
-        )
-        val currentWhite = lockStore.getWhitelistedPackages().toMutableSet()
-        if (whitelisted) currentWhite.add(app.packageName) else currentWhite.remove(app.packageName)
-        lockStore.setWhitelistedPackages(currentWhite)
-    }
-
-    suspend fun blockCategory(apps: List<InstalledAppInfo>, category: String, blocked: Boolean) {
+    suspend fun setCategoryAllowed(apps: List<InstalledAppInfo>, category: String, allowed: Boolean) {
         val matching = apps.filter { it.category == category }
-        val current = lockStore.getBlockedPackages().toMutableSet()
+        if (matching.isEmpty()) return
+        val currentAllowed = lockStore.getAllowedPackages().toMutableSet()
         val entities = matching.map { app ->
-            if (blocked) current.add(app.packageName) else current.remove(app.packageName)
+            if (allowed) currentAllowed.add(app.packageName) else currentAllowed.remove(app.packageName)
             BlockedAppEntity(
                 packageName = app.packageName,
                 appName = app.label,
-                isBlocked = blocked,
-                isWhitelistedForStudy = if (blocked) false else app.isWhitelistedForStudy
+                isBlocked = !allowed,
+                isWhitelistedForStudy = allowed
             )
         }
+        lockStore.setAllowedPackages(currentAllowed)
         blockedAppDao.upsertAll(entities)
-        lockStore.setBlockedPackages(current)
     }
 
-    suspend fun syncDefaultDistractionsIfEmpty(apps: List<InstalledAppInfo>) {
-        if (lockStore.getBlockedPackages().isNotEmpty()) return
-        val defaults = apps.filter { appsProvider.isCommonDistraction(it.packageName, it.label) }
-        if (defaults.isEmpty()) return
-        val pkgSet = defaults.map { it.packageName }.toSet()
-        lockStore.setBlockedPackages(pkgSet)
-        blockedAppDao.upsertAll(
-            defaults.map {
-                BlockedAppEntity(
-                    packageName = it.packageName,
-                    appName = it.label,
-                    isBlocked = true,
-                    isWhitelistedForStudy = false
-                )
-            }
-        )
+    suspend fun blockAllApps(apps: List<InstalledAppInfo>) {
+        lockStore.setAllowedPackages(emptySet())
+        if (apps.isNotEmpty()) {
+            blockedAppDao.upsertAll(
+                apps.map { app ->
+                    BlockedAppEntity(
+                        packageName = app.packageName,
+                        appName = app.label,
+                        isBlocked = true,
+                        isWhitelistedForStudy = false
+                    )
+                }
+            )
+        }
     }
 
     private fun startOfTodayMillis(): Long {

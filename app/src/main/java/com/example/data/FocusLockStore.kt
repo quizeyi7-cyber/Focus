@@ -23,7 +23,11 @@ data class ActiveSessionSnapshot(
 
 /**
  * Direct-Boot-aware persistent store for active strict focus lock state, multi-pose Owner
- * biometric profile, DND restoration state, and fast synchronous blocked-package lookup.
+ * biometric profile, DND restoration state, and allow-only app shield lookups.
+ *
+ * Security model: ALL apps are blocked by default during an active Focus session.
+ * Only apps explicitly enabled (allowed) by the user — plus phone calls, keyboards, and Focus —
+ * can open during Focus.
  */
 class FocusLockStore(context: Context) {
 
@@ -33,12 +37,21 @@ class FocusLockStore(context: Context) {
         deviceCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     }
 
+    fun registerSessionListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+    }
+
+    fun unregisterSessionListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
+        prefs.unregisterOnSharedPreferenceChangeListener(listener)
+    }
+
     var isOnboardingComplete: Boolean
         get() = prefs.getBoolean(KEY_ONBOARDING_COMPLETE, false)
         set(value) = prefs.edit().putBoolean(KEY_ONBOARDING_COMPLETE, value).apply()
 
+    // Always allow-only by default: every app is blocked unless manually enabled by the user
     var strictBlockAllMode: Boolean
-        get() = prefs.getBoolean(KEY_STRICT_BLOCK_ALL, false)
+        get() = prefs.getBoolean(KEY_STRICT_BLOCK_ALL, true)
         set(value) = prefs.edit().putBoolean(KEY_STRICT_BLOCK_ALL, value).apply()
 
     var lockInsideFocusApp: Boolean
@@ -116,25 +129,29 @@ class FocusLockStore(context: Context) {
 
     fun hasOwnerFaceEnrolled(): Boolean = getOwnerFaceProfile() != null
 
-    fun hasLegacyV1FaceOnly(): Boolean {
-        return getOwnerFaceProfile() == null && !prefs.getString(KEY_OWNER_FACE_SIGNATURE_V1, null).isNullOrBlank()
+    /**
+     * Single source of truth for manually allowed apps during Focus.
+     * Always stores a fresh HashSet copy via commit() to avoid SharedPreferences StringSet mutation bugs.
+     */
+    fun setAllowedPackages(packages: Set<String>) {
+        prefs.edit()
+            .putStringSet(KEY_WHITELISTED_PACKAGES, HashSet(packages))
+            .commit()
     }
 
-    fun setBlockedPackages(packages: Set<String>) {
-        prefs.edit().putStringSet(KEY_BLOCKED_PACKAGES, packages.toSet()).apply()
+    fun getAllowedPackages(): Set<String> {
+        val stored = prefs.getStringSet(KEY_WHITELISTED_PACKAGES, null) ?: return emptySet()
+        return HashSet(stored)
     }
 
-    fun getBlockedPackages(): Set<String> {
-        return prefs.getStringSet(KEY_BLOCKED_PACKAGES, emptySet())?.toSet() ?: emptySet()
+    fun isPackageAllowed(packageName: String): Boolean {
+        if (packageName.isBlank()) return false
+        return getAllowedPackages().contains(packageName)
     }
 
-    fun setWhitelistedPackages(packages: Set<String>) {
-        prefs.edit().putStringSet(KEY_WHITELISTED_PACKAGES, packages.toSet()).apply()
-    }
-
-    fun getWhitelistedPackages(): Set<String> {
-        return prefs.getStringSet(KEY_WHITELISTED_PACKAGES, emptySet())?.toSet() ?: emptySet()
-    }
+    // Legacy compatibility aliases delegating cleanly to allowed packages
+    fun setWhitelistedPackages(packages: Set<String>) = setAllowedPackages(packages)
+    fun getWhitelistedPackages(): Set<String> = getAllowedPackages()
 
     fun startFocusSession(
         durationMs: Long,
@@ -170,6 +187,8 @@ class FocusLockStore(context: Context) {
             .putLong(KEY_SESSION_END_WALL, 0L)
             .commit()
     }
+
+    fun isSessionActiveFast(): Boolean = prefs.getBoolean(KEY_SESSION_ACTIVE, false)
 
     fun isSessionActive(): Boolean {
         if (!prefs.getBoolean(KEY_SESSION_ACTIVE, false)) return false
@@ -241,24 +260,25 @@ class FocusLockStore(context: Context) {
         return next
     }
 
+    /**
+     * Allow-Only Enforcement:
+     * Every app is BLOCKED during an active Focus session UNLESS:
+     *  - It is Focus itself
+     *  - It is an active phone/dialer/emergency/keyboard/system-UI component
+     *  - The user manually enabled (allowed) it in Shield
+     */
     fun shouldBlockPackage(packageName: String, ownPackageName: String): Boolean {
         if (!isSessionActive()) return false
         if (packageName.isBlank() || packageName == ownPackageName) return false
         if (isCallOrKeyboardPackage(packageName)) return false
-        if (isAlwaysAllowedSystemPackage(packageName)) return false
-
-        return if (strictBlockAllMode) {
-            val whitelisted = getWhitelistedPackages()
-            !whitelisted.contains(packageName)
-        } else {
-            getBlockedPackages().contains(packageName)
-        }
+        if (isCoreSystemUiOrEssential(packageName)) return false
+        return !getAllowedPackages().contains(packageName)
     }
 
     companion object {
         private const val PREFS_NAME = "focus_strict_lock_store"
+        const val KEY_SESSION_ACTIVE = "session_active"
         private const val KEY_ONBOARDING_COMPLETE = "onboarding_complete"
-        private const val KEY_OWNER_FACE_SIGNATURE_V1 = "owner_face_sig_v1"
         private const val KEY_OWNER_FACE_PROFILE_V2 = "owner_face_profile_v2"
         private const val KEY_OWNER_FACE_VERSION = "owner_face_version"
         private const val KEY_OWNER_FACE_ENROLLED_AT = "owner_face_enrolled_at"
@@ -271,9 +291,7 @@ class FocusLockStore(context: Context) {
         private const val KEY_PREV_DND_CALL_SENDERS = "previous_dnd_call_senders"
         private const val KEY_PREV_DND_MSG_SENDERS = "previous_dnd_msg_senders"
         private const val KEY_PREV_DND_SUPPRESSED = "previous_dnd_suppressed"
-        private const val KEY_BLOCKED_PACKAGES = "blocked_packages"
         private const val KEY_WHITELISTED_PACKAGES = "whitelisted_packages"
-        private const val KEY_SESSION_ACTIVE = "session_active"
         private const val KEY_SESSION_START_WALL = "session_start_wall"
         private const val KEY_SESSION_END_WALL = "session_end_wall"
         private const val KEY_SESSION_TOTAL_MS = "session_total_ms"
@@ -336,9 +354,13 @@ class FocusLockStore(context: Context) {
                 lower.contains("honeyboard")
         }
 
-        fun isAlwaysAllowedSystemPackage(pkg: String): Boolean {
+        fun isCoreSystemUiOrEssential(pkg: String): Boolean {
             if (isCallOrKeyboardPackage(pkg)) return true
-            if (ESSENTIAL_SYSTEM_PACKAGES.contains(pkg)) return true
+            return ESSENTIAL_SYSTEM_PACKAGES.contains(pkg)
+        }
+
+        fun isAlwaysAllowedSystemPackage(pkg: String): Boolean {
+            if (isCoreSystemUiOrEssential(pkg)) return true
             if (pkg.lowercase().contains("launcher")) return true
             return false
         }

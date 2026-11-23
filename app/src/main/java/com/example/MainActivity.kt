@@ -39,8 +39,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.AppIconCache
 import com.example.system.FocusMonitorService
 import com.example.system.FocusOverlayController
+import com.example.system.FocusWatchdogReceiver
 import com.example.system.PermissionHelper
 import com.example.ui.components.FocusAtmosphereBackground
 import com.example.ui.screens.ActiveFocusScreen
@@ -69,14 +71,44 @@ class MainActivity : ComponentActivity() {
         )
         setContent {
             FocusTheme(darkTheme = true) {
-                FocusAppRoot(viewModel = viewModel)
+                FocusAppRoot(
+                    viewModel = viewModel,
+                    onExitWhenIdle = {
+                        if (!viewModel.repository.lockStore.isSessionActive() &&
+                            !PermissionHelper.isDefaultHomeLauncher(this)
+                        ) {
+                            finishAndRemoveTask()
+                        }
+                    }
+                )
             }
         }
     }
 
     override fun onResume() {
         super.onResume()
+        PermissionHelper.clearExternalNavigationFlag()
         viewModel.refreshPermissions()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        val store = viewModel.repository.lockStore
+        if (!store.isSessionActive()) {
+            // Zero background footprint when Focus mode is OFF
+            FocusWatchdogReceiver.cancel(applicationContext)
+            FocusMonitorService.stopIfInactive(applicationContext)
+            AppIconCache.trim()
+
+            // Auto-close cleanly when leaving Focus while Focus mode is NOT enabled
+            // (skipped if rotating, returning from Settings/Permissions, or serving as Default Home Launcher)
+            if (!isChangingConfigurations &&
+                !PermissionHelper.isReturningFromExternalNavigation() &&
+                !PermissionHelper.isDefaultHomeLauncher(applicationContext)
+            ) {
+                finishAndRemoveTask()
+            }
+        }
     }
 
     override fun onUserLeaveHint() {
@@ -84,13 +116,15 @@ class MainActivity : ComponentActivity() {
         val store = viewModel.repository.lockStore
         if (store.isSessionActive()) {
             FocusMonitorService.start(applicationContext)
-            // CALL-SAFE GUARANTEE: Never intercept if leaving Focus to answer/handle a phone call
-            if (store.lockInsideFocusApp && !PermissionHelper.isPhoneCallActiveOrRinging(applicationContext)) {
+            // Respect active phone calls AND intentional launches of manually allowed study apps
+            val isOpeningAllowedAppOrCall = PermissionHelper.isPhoneCallActiveOrRinging(applicationContext) ||
+                PermissionHelper.isReturningFromExternalNavigation(windowMs = 3_500L)
+            if (store.lockInsideFocusApp && !isOpeningAllowedAppOrCall) {
                 FocusOverlayController.showBlockedShield(
                     context = applicationContext,
                     title = "Focus Cannot Be Closed",
                     subtitle = "Strict Lock keeps Focus open until your study timer ends.",
-                    autoHideMs = 2000L
+                    autoHideMs = 1900L
                 )
                 FocusOverlayController.bringFocusToFront(applicationContext)
             }
@@ -99,7 +133,10 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun FocusAppRoot(viewModel: FocusViewModel) {
+private fun FocusAppRoot(
+    viewModel: FocusViewModel,
+    onExitWhenIdle: () -> Unit
+) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val tasks by viewModel.tasks.collectAsStateWithLifecycle()
     val todayMinutes by viewModel.todayFocusMinutes.collectAsStateWithLifecycle()
@@ -107,7 +144,7 @@ private fun FocusAppRoot(viewModel: FocusViewModel) {
 
     val activeSession = uiState.activeSession
 
-    // 1. Active Strict Focus Mode (highest priority — immediately resumes even after reboot!)
+    // 1. Active Strict Focus Mode (highest priority — immediately resumes even after reboot or Home press)
     if (activeSession != null && activeSession.isActive) {
         if (uiState.isEmergencyUnlockOpen) {
             EmergencyUnlockOverlay(
@@ -126,6 +163,8 @@ private fun FocusAppRoot(viewModel: FocusViewModel) {
                 session = activeSession,
                 pomodoroPhase = uiState.pomodoroPhase,
                 tasks = tasks,
+                allowedApps = uiState.allowedApps,
+                isDefaultHomeLauncher = uiState.permissions.isDefaultHomeLauncher,
                 onToggleTaskComplete = viewModel::toggleTaskComplete,
                 onOpenEmergencyUnlock = viewModel::openEmergencyUnlock
             )
@@ -145,11 +184,13 @@ private fun FocusAppRoot(viewModel: FocusViewModel) {
         return
     }
 
-    // Return to Focus Dashboard on Back press from secondary tabs
-    if (uiState.selectedTab != MainTab.FOCUS && !uiState.isReEnrollFaceOpen) {
-        BackHandler(enabled = true) {
-            viewModel.selectTab(MainTab.FOCUS)
-        }
+    // Back press handling when Focus is NOT active
+    if (uiState.isHomeDrawerOpen) {
+        BackHandler(enabled = true) { viewModel.closeHomeDrawer() }
+    } else if (uiState.selectedTab != MainTab.FOCUS && !uiState.isReEnrollFaceOpen) {
+        BackHandler(enabled = true) { viewModel.selectTab(MainTab.FOCUS) }
+    } else if (uiState.selectedTab == MainTab.FOCUS && !uiState.permissions.isDefaultHomeLauncher) {
+        BackHandler(enabled = true) { onExitWhenIdle() }
     }
 
     // 3. Main Adaptive Study Workspace (NavigationBar on handheld, NavigationRail on tablets/foldables)
@@ -285,28 +326,34 @@ private fun MainTabContent(
             onDismissCompletion = viewModel::dismissCompletionBanner,
             onRefreshPermissions = viewModel::refreshPermissions,
             onOpenTasksTab = { viewModel.selectTab(MainTab.TASKS) },
-            onOpenAppsTab = { viewModel.selectTab(MainTab.APPS) }
+            onOpenAppsTab = { viewModel.selectTab(MainTab.APPS) },
+            onOpenHomeDrawer = viewModel::openHomeDrawer,
+            onCloseHomeDrawer = viewModel::closeHomeDrawer,
+            onHomeDrawerQueryChange = viewModel::setHomeDrawerQuery
         )
 
         MainTab.TASKS -> TasksScreen(
             tasks = tasks,
             selectedTaskId = uiState.selectedTaskId,
             onAddTask = viewModel::addTask,
+            onUpdateTask = viewModel::updateTask,
             onToggleComplete = viewModel::toggleTaskComplete,
             onDeleteTask = viewModel::deleteTask,
+            onClearCompleted = viewModel::clearCompletedTasks,
             onFocusTask = viewModel::launchFocusForTask
         )
 
         MainTab.APPS -> BlockedAppsScreen(
             uiState = uiState,
-            onToggleAppBlocked = viewModel::toggleAppBlocked,
-            onToggleAppWhitelisted = viewModel::toggleAppWhitelisted,
-            onToggleCategoryBlocked = viewModel::toggleCategoryBlocked,
-            onSetStrictBlockAllMode = viewModel::setStrictBlockAllMode,
+            onToggleAppAllowed = viewModel::toggleAppAllowed,
+            onSetCategoryAllowed = viewModel::setCategoryAllowed,
+            onBlockAllApps = viewModel::blockAllApps,
             onSetLockInsideFocusApp = viewModel::setLockInsideFocusApp,
             onSetSuppressNotifications = viewModel::setSuppressNotifications,
             onSearchQueryChange = viewModel::setAppSearchQuery,
             onCategoryFilterChange = viewModel::setAppCategoryFilter,
+            onStatusFilterChange = viewModel::setAppStatusFilter,
+            onRefreshPermissions = viewModel::refreshPermissions,
             onOpenReEnrollFace = { viewModel.setReEnrollFaceOpen(true) },
             onCloseReEnrollFace = { viewModel.setReEnrollFaceOpen(false) },
             onOwnerFaceReEnrolled = viewModel::onOwnerFaceEnrolled

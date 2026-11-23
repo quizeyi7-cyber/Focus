@@ -26,6 +26,9 @@ interface StudyTaskDao {
 
     @Query("DELETE FROM study_tasks WHERE id = :id")
     suspend fun deleteTask(id: Long)
+
+    @Query("DELETE FROM study_tasks WHERE isCompleted = 1")
+    suspend fun deleteCompletedTasks()
 }
 
 @Dao

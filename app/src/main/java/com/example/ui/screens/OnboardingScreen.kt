@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.CameraFront
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.NotificationsPaused
@@ -106,6 +107,10 @@ fun OnboardingScreen(
     ) { onRefreshPermissions() }
 
     val adminLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { onRefreshPermissions() }
+
+    val homeRoleLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { onRefreshPermissions() }
 
@@ -204,9 +209,13 @@ fun OnboardingScreen(
                     if (uiState.onboardingStep == 0) {
                         PermissionsSetupStep(
                             permissions = uiState.permissions,
-                            onRequestCamera = { cameraLauncher.launch(Manifest.permission.CAMERA) },
+                            onRequestCamera = {
+                                PermissionHelper.markExternalNavigation()
+                                cameraLauncher.launch(Manifest.permission.CAMERA)
+                            },
                             onRequestPostNotifications = {
                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    PermissionHelper.markExternalNavigation()
                                     notificationsLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                                 }
                             },
@@ -243,6 +252,7 @@ fun OnboardingScreen(
                                 )
                             },
                             onOpenDeviceAdmin = {
+                                PermissionHelper.markExternalNavigation()
                                 try {
                                     adminLauncher.launch(PermissionHelper.deviceAdminIntent(context))
                                 } catch (_: Exception) {
@@ -254,6 +264,19 @@ fun OnboardingScreen(
                                     PermissionHelper.batteryOptimizationIntent(context),
                                     Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS
                                 )
+                            },
+                            onSetDefaultHome = {
+                                PermissionHelper.markExternalNavigation()
+                                try {
+                                    homeRoleLauncher.launch(
+                                        PermissionHelper.requestDefaultHomeLauncherIntent(context)
+                                    )
+                                } catch (_: Exception) {
+                                    PermissionHelper.launchSafe(
+                                        context,
+                                        PermissionHelper.homeSettingsIntent()
+                                    )
+                                }
                             },
                             onContinueToFaceScan = onNextStep
                         )
@@ -282,6 +305,7 @@ private fun PermissionsSetupStep(
     onOpenDndShield: () -> Unit,
     onOpenDeviceAdmin: () -> Unit,
     onOpenBatteryUnrestricted: () -> Unit,
+    onSetDefaultHome: () -> Unit,
     onContinueToFaceScan: () -> Unit
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
@@ -379,11 +403,20 @@ private fun PermissionsSetupStep(
 
             PermissionSetupRow(
                 icon = Icons.Rounded.BatteryChargingFull,
-                title = "Always Run in Background",
-                subtitle = "Unrestricted battery so Android never stops Focus protection",
+                title = "Battery Protection (Active Only)",
+                subtitle = "Only active during Focus sessions — 0% background usage when Focus is off",
                 granted = permissions.batteryUnrestricted,
                 testTag = "perm_battery_card",
                 onClick = onOpenBatteryUnrestricted
+            )
+
+            PermissionSetupRow(
+                icon = Icons.Rounded.Home,
+                title = "Default Home Launcher",
+                subtitle = "Optional • Keeps your Home screen locked to Focus so disallowed apps cannot open",
+                granted = permissions.isDefaultHomeLauncher,
+                testTag = "perm_home_launcher_card",
+                onClick = onSetDefaultHome
             )
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !permissions.postNotificationsGranted) {
