@@ -1,0 +1,237 @@
+package com.example.data
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+private val Context.launcherDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "focus_ios_launcher_prefs"
+)
+
+enum class LauncherWallpaperStyle(
+    val id: String,
+    val title: String,
+    val subtitle: String
+) {
+    IOS_CUPERTINO("ios_cupertino", "iOS 18 Cupertino", "Deep indigo & dynamic aurora silk"),
+    REALME_UI_6("realme_ui_6", "Realme Aquamorphic", "Electric cyan & obsidian glass"),
+    AURORA_MESH("aurora_mesh", "Sonoma Sunset", "Warm violet & rose gold mesh"),
+    EMERALD_SILK("emerald_silk", "Emerald Horizon", "Bioluminescent mint & forest slate"),
+    FROSTED_PEARL("frosted_pearl", "Arctic Pearl", "Clean daylight frosted porcelain");
+
+    companion object {
+        fun fromId(id: String?): LauncherWallpaperStyle =
+            entries.firstOrNull { it.id == id } ?: IOS_CUPERTINO
+    }
+}
+
+enum class LauncherIconPack(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val cornerPercent: Int
+) {
+    IOS_SQUIRCLE("ios_squircle", "iOS Squircle", "Apple continuous 26% corners", 26),
+    REALME_ROUND("realme_round", "Realme Aquamorphic", "Soft 36% pebble cushion", 36),
+    FROSTED_GLASS("frosted_glass", "Frosted Glass", "Translucent specular rim", 28),
+    MINIMAL_MONO("minimal_mono", "Minimal Mono", "Tinted monochrome glyph badge", 26);
+
+    companion object {
+        fun fromId(id: String?): LauncherIconPack =
+            entries.firstOrNull { it.id == id } ?: IOS_SQUIRCLE
+    }
+}
+
+enum class LauncherIconSize(
+    val id: String,
+    val title: String,
+    val sizeDp: Int
+) {
+    COMPACT("compact", "Compact", 52),
+    STANDARD("standard", "Standard", 58),
+    LARGE("large", "Large", 64);
+
+    companion object {
+        fun fromId(id: String?): LauncherIconSize =
+            entries.firstOrNull { it.id == id } ?: STANDARD
+    }
+}
+
+enum class LauncherWidgetSize(
+    val id: String,
+    val title: String
+) {
+    COMPACT("compact", "Compact"),
+    EXPANDED("expanded", "Expanded");
+
+    companion object {
+        fun fromId(id: String?): LauncherWidgetSize =
+            entries.firstOrNull { it.id == id } ?: EXPANDED
+    }
+}
+
+enum class BuiltInWidgetType(
+    val id: String,
+    val title: String
+) {
+    CLOCK("clock", "Clock"),
+    WEATHER("weather", "Weather"),
+    CALENDAR("calendar", "Calendar"),
+    BATTERY("battery", "Battery"),
+    SCREEN_TIME("screen_time", "Screen Time"),
+    MUSIC("music", "Music Player")
+}
+
+data class LauncherPreferences(
+    val wallpaperStyle: LauncherWallpaperStyle = LauncherWallpaperStyle.IOS_CUPERTINO,
+    val iconPack: LauncherIconPack = LauncherIconPack.IOS_SQUIRCLE,
+    val iconSize: LauncherIconSize = LauncherIconSize.STANDARD,
+    val gridColumns: Int = 4, // 4 or 5
+    val showAppLabels: Boolean = true,
+    val widgetSize: LauncherWidgetSize = LauncherWidgetSize.EXPANDED,
+    val enabledWidgets: Set<String> = BuiltInWidgetType.entries.map { it.id }.toSet(),
+    val dockPackages: List<String> = emptyList(),
+    val customAppOrder: List<String> = emptyList(),
+    val recentPackages: List<String> = emptyList(),
+    val activeAppWidgetId: Int = -1
+)
+
+/**
+ * Reactive Jetpack DataStore backing all iOS + Realme UI 6.0 launcher customizations:
+ * wallpapers, icon packs, icon size, grid columns, app label visibility, widget sizes,
+ * floating 4-icon dock favorites, drag/swap custom icon positions, and recent apps.
+ */
+class LauncherPreferencesDataStore(private val context: Context) {
+
+    val preferencesFlow: Flow<LauncherPreferences> = context.launcherDataStore.data.map { prefs ->
+        val rawWidgets = prefs[KEY_ENABLED_WIDGETS]
+        val enabledSet = if (rawWidgets.isNullOrBlank()) {
+            BuiltInWidgetType.entries.map { it.id }.toSet()
+        } else {
+            rawWidgets.split(",").filter { it.isNotBlank() }.toSet()
+        }
+
+        LauncherPreferences(
+            wallpaperStyle = LauncherWallpaperStyle.fromId(prefs[KEY_WALLPAPER_STYLE]),
+            iconPack = LauncherIconPack.fromId(prefs[KEY_ICON_PACK]),
+            iconSize = LauncherIconSize.fromId(prefs[KEY_ICON_SIZE]),
+            gridColumns = (prefs[KEY_GRID_COLUMNS] ?: 4).coerceIn(4, 5),
+            showAppLabels = prefs[KEY_SHOW_APP_LABELS] ?: true,
+            widgetSize = LauncherWidgetSize.fromId(prefs[KEY_WIDGET_SIZE]),
+            enabledWidgets = enabledSet,
+            dockPackages = parseList(prefs[KEY_DOCK_PACKAGES]),
+            customAppOrder = parseList(prefs[KEY_CUSTOM_APP_ORDER]),
+            recentPackages = parseList(prefs[KEY_RECENT_PACKAGES]),
+            activeAppWidgetId = prefs[KEY_ACTIVE_APP_WIDGET_ID] ?: -1
+        )
+    }
+
+    suspend fun setWallpaperStyle(style: LauncherWallpaperStyle) {
+        context.launcherDataStore.edit { it[KEY_WALLPAPER_STYLE] = style.id }
+    }
+
+    suspend fun setIconPack(pack: LauncherIconPack) {
+        context.launcherDataStore.edit { it[KEY_ICON_PACK] = pack.id }
+    }
+
+    suspend fun setIconSize(size: LauncherIconSize) {
+        context.launcherDataStore.edit { it[KEY_ICON_SIZE] = size.id }
+    }
+
+    suspend fun setGridColumns(columns: Int) {
+        context.launcherDataStore.edit { it[KEY_GRID_COLUMNS] = columns.coerceIn(4, 5) }
+    }
+
+    suspend fun setShowAppLabels(show: Boolean) {
+        context.launcherDataStore.edit { it[KEY_SHOW_APP_LABELS] = show }
+    }
+
+    suspend fun setWidgetSize(size: LauncherWidgetSize) {
+        context.launcherDataStore.edit { it[KEY_WIDGET_SIZE] = size.id }
+    }
+
+    suspend fun toggleBuiltInWidget(widget: BuiltInWidgetType) {
+        context.launcherDataStore.edit { prefs ->
+            val currentRaw = prefs[KEY_ENABLED_WIDGETS]
+            val current = if (currentRaw.isNullOrBlank()) {
+                BuiltInWidgetType.entries.map { it.id }.toMutableSet()
+            } else {
+                currentRaw.split(",").filter { it.isNotBlank() }.toMutableSet()
+            }
+            if (current.contains(widget.id)) {
+                if (current.size > 1) current.remove(widget.id)
+            } else {
+                current.add(widget.id)
+            }
+            prefs[KEY_ENABLED_WIDGETS] = current.joinToString(",")
+        }
+    }
+
+    suspend fun setDockPackages(packages: List<String>) {
+        context.launcherDataStore.edit { prefs ->
+            prefs[KEY_DOCK_PACKAGES] = packages.distinct().take(4).joinToString(",")
+        }
+    }
+
+    suspend fun togglePinToDock(packageName: String, currentDock: List<String>) {
+        val mutable = currentDock.toMutableList()
+        if (mutable.contains(packageName)) {
+            mutable.remove(packageName)
+        } else {
+            if (mutable.size >= 4) {
+                mutable.removeAt(mutable.lastIndex)
+            }
+            mutable.add(packageName)
+        }
+        setDockPackages(mutable)
+    }
+
+    suspend fun setCustomAppOrder(order: List<String>) {
+        context.launcherDataStore.edit { prefs ->
+            prefs[KEY_CUSTOM_APP_ORDER] = order.distinct().joinToString(",")
+        }
+    }
+
+    suspend fun recordRecentLaunch(packageName: String) {
+        context.launcherDataStore.edit { prefs ->
+            val existing = parseList(prefs[KEY_RECENT_PACKAGES]).toMutableList()
+            existing.remove(packageName)
+            existing.add(0, packageName)
+            prefs[KEY_RECENT_PACKAGES] = existing.take(8).joinToString(",")
+        }
+    }
+
+    suspend fun setActiveAppWidgetId(appWidgetId: Int) {
+        context.launcherDataStore.edit { prefs ->
+            prefs[KEY_ACTIVE_APP_WIDGET_ID] = appWidgetId
+        }
+    }
+
+    private fun parseList(raw: String?): List<String> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return raw.split(",").filter { it.isNotBlank() }
+    }
+
+    companion object {
+        val FOCUS_HUB_VIRTUAL_PACKAGE = "focus.launcher.internal.hub"
+
+        private val KEY_WALLPAPER_STYLE = stringPreferencesKey("wallpaper_style")
+        private val KEY_ICON_PACK = stringPreferencesKey("icon_pack")
+        private val KEY_ICON_SIZE = stringPreferencesKey("icon_size")
+        private val KEY_GRID_COLUMNS = intPreferencesKey("grid_columns")
+        private val KEY_SHOW_APP_LABELS = booleanPreferencesKey("show_app_labels")
+        private val KEY_WIDGET_SIZE = stringPreferencesKey("widget_size")
+        private val KEY_ENABLED_WIDGETS = stringPreferencesKey("enabled_widgets")
+        private val KEY_DOCK_PACKAGES = stringPreferencesKey("dock_packages")
+        private val KEY_CUSTOM_APP_ORDER = stringPreferencesKey("custom_app_order")
+        private val KEY_RECENT_PACKAGES = stringPreferencesKey("recent_packages")
+        private val KEY_ACTIVE_APP_WIDGET_ID = intPreferencesKey("active_app_widget_id")
+    }
+}

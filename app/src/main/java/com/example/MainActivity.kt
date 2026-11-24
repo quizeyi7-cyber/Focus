@@ -255,7 +255,21 @@ private fun FocusAppRoot(
     }
 
     // Back press handling when Focus is NOT active
-    if (uiState.selectedTab != MainTab.FOCUS && !uiState.isReEnrollFaceOpen) {
+    val hasHomeOverlayOrEditMode = uiState.isFocusHubOpen ||
+        uiState.isSmartSearchOpen ||
+        uiState.isAppLibraryOpen ||
+        uiState.isLauncherEditMode
+
+    if (uiState.selectedTab == MainTab.FOCUS && hasHomeOverlayOrEditMode) {
+        BackHandler(enabled = true) {
+            when {
+                uiState.isFocusHubOpen -> viewModel.setFocusHubOpen(false)
+                uiState.isSmartSearchOpen -> viewModel.setSmartSearchOpen(false)
+                uiState.isAppLibraryOpen -> viewModel.setAppLibraryOpen(false)
+                uiState.isLauncherEditMode -> viewModel.setLauncherEditMode(false)
+            }
+        }
+    } else if (uiState.selectedTab != MainTab.FOCUS && !uiState.isReEnrollFaceOpen) {
         BackHandler(enabled = true) { viewModel.selectTab(MainTab.FOCUS) }
     } else if (uiState.selectedTab == MainTab.FOCUS && !uiState.permissions.isDefaultHomeLauncher) {
         BackHandler(enabled = true) { onExitWhenIdle() }
@@ -402,6 +416,16 @@ private fun MainTabContent(
     todaySessions: Int,
     viewModel: FocusViewModel
 ) {
+    val dockPackages = androidx.compose.runtime.remember(
+        uiState.homeDrawerApps,
+        uiState.launcherPrefs.dockPackages
+    ) {
+        viewModel.resolveDockPackages(
+            allApps = uiState.homeDrawerApps,
+            savedDock = uiState.launcherPrefs.dockPackages
+        )
+    }
+
     Crossfade(
         targetState = uiState.selectedTab,
         animationSpec = tween(durationMillis = 200),
@@ -413,6 +437,7 @@ private fun MainTabContent(
                 tasks = tasks,
                 todayMinutes = todayMinutes,
                 todaySessions = todaySessions,
+                dockPackages = dockPackages,
                 onSetHours = viewModel::setSelectedHours,
                 onSetMinutes = viewModel::setSelectedMinutes,
                 onApplyPreset = viewModel::applyDurationPreset,
@@ -424,7 +449,25 @@ private fun MainTabContent(
                 onOpenAppsTab = { viewModel.selectTab(MainTab.APPS) },
                 onOpenSettingsTab = { viewModel.selectTab(MainTab.SETTINGS) },
                 onHomeDrawerQueryChange = viewModel::setHomeDrawerQuery,
-                onHomeCategoryFilterChange = viewModel::setHomeCategoryFilter
+                onHomeCategoryFilterChange = viewModel::setHomeCategoryFilter,
+                onSetFocusHubOpen = viewModel::setFocusHubOpen,
+                onSetSmartSearchOpen = viewModel::setSmartSearchOpen,
+                onSetAppLibraryOpen = viewModel::setAppLibraryOpen,
+                onSetLauncherEditMode = viewModel::setLauncherEditMode,
+                onToggleAppAllowed = viewModel::toggleAppAllowed,
+                onTogglePinToDock = viewModel::togglePinToDock,
+                onSwapHomeAppOrder = viewModel::swapHomeAppOrder,
+                onMoveHomeAppStep = viewModel::moveHomeAppStep,
+                onRecordAppLaunched = viewModel::recordAppLaunched,
+                onSetWallpaperStyle = viewModel::setWallpaperStyle,
+                onSetIconPack = viewModel::setIconPack,
+                onSetIconSize = viewModel::setIconSize,
+                onSetGridColumns = viewModel::setGridColumns,
+                onSetShowAppLabels = viewModel::setShowAppLabels,
+                onSetWidgetSize = viewModel::setWidgetSize,
+                onToggleBuiltInWidget = viewModel::toggleBuiltInWidget,
+                onSelectTheme = viewModel::selectTheme,
+                onSetActiveAppWidgetId = viewModel::setActiveAppWidgetId
             )
 
             MainTab.TASKS -> TasksScreen(
@@ -443,20 +486,21 @@ private fun MainTabContent(
                 onToggleAppAllowed = viewModel::toggleAppAllowed,
                 onSetCategoryAllowed = viewModel::setCategoryAllowed,
                 onBlockAllApps = viewModel::blockAllApps,
-                onSetLockInsideFocusApp = viewModel::setLockInsideFocusApp,
-                onSetSuppressNotifications = viewModel::setSuppressNotifications,
                 onSearchQueryChange = viewModel::setAppSearchQuery,
                 onCategoryFilterChange = viewModel::setAppCategoryFilter,
                 onStatusFilterChange = viewModel::setAppStatusFilter,
-                onRefreshPermissions = viewModel::refreshPermissions,
-                onOpenReEnrollFace = { viewModel.setReEnrollFaceOpen(true) },
-                onCloseReEnrollFace = { viewModel.setReEnrollFaceOpen(false) },
-                onOwnerFaceReEnrolled = viewModel::onOwnerFaceEnrolled
+                onOpenSettingsTab = { viewModel.selectTab(MainTab.SETTINGS) }
             )
 
             MainTab.SETTINGS -> SettingsScreen(
                 uiState = uiState,
                 onSelectTheme = viewModel::selectTheme,
+                onSetWallpaperStyle = viewModel::setWallpaperStyle,
+                onSetIconPack = viewModel::setIconPack,
+                onSetIconSize = viewModel::setIconSize,
+                onSetGridColumns = viewModel::setGridColumns,
+                onSetShowAppLabels = viewModel::setShowAppLabels,
+                onSetWidgetSize = viewModel::setWidgetSize,
                 onSetLockInsideFocusApp = viewModel::setLockInsideFocusApp,
                 onSetSuppressNotifications = viewModel::setSuppressNotifications,
                 onRefreshPermissions = viewModel::refreshPermissions,

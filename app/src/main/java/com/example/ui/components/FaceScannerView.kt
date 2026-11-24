@@ -783,29 +783,34 @@ private fun handlePeerUnlockFrame(
         return
     }
 
-    // Fast early Owner check on alignment frame (immediately alerts Owner without wasting time!)
+    // Early Owner check on alignment frame (only blocks if unambiguous high-confidence Owner match)
     if (session.livenessTracker.step == LivenessStep.ALIGN_FACE &&
         metrics.quality == FaceScanQuality.GOOD &&
         metrics.signature != null
     ) {
         val quickCheck = FaceBiometricEngine.compareToOwnerProfile(ownerProfile, metrics.signature)
-        if (quickCheck.isOwnerFace && quickCheck.maxCombinedSimilarity >= 0.62f) {
-            val now = System.currentTimeMillis()
-            if (now - session.lastRejectNotifyMs > 1600L) {
-                session.lastRejectNotifyMs = now
-                onHaptic(HapticFeedbackType.LongPress)
-                onOwnerRejected()
+        if (quickCheck.isOwnerFace && quickCheck.maxCombinedSimilarity >= 0.72f) {
+            session.ownerBlockedStreak++
+            if (session.ownerBlockedStreak >= 2) {
+                val now = System.currentTimeMillis()
+                if (now - session.lastRejectNotifyMs > 1600L) {
+                    session.lastRejectNotifyMs = now
+                    onHaptic(HapticFeedbackType.LongPress)
+                    onOwnerRejected()
+                }
+                onUpdateUi(
+                    "OWNER FACE BLOCKED",
+                    "Your face is blocked! Ask another live person to scan.",
+                    0.15f,
+                    0,
+                    false,
+                    true,
+                    false
+                )
+                return
             }
-            onUpdateUi(
-                "OWNER FACE BLOCKED",
-                "Your face is blocked! Ask another live person to scan.",
-                0.15f,
-                0,
-                false,
-                true,
-                false
-            )
-            return
+        } else {
+            session.ownerBlockedStreak = 0
         }
     }
 
@@ -860,7 +865,6 @@ private fun handlePeerUnlockFrame(
 
     // Liveness + 3D parallax + passive anti-spoof passed -> verify against multi-pose Owner Profile
     if (metrics.quality != FaceScanQuality.GOOD || metrics.signature == null) {
-        session.differentPersonConsecutiveFrames = 0
         onUpdateUi(
             "IDENTITY VERIFICATION",
             metrics.feedbackText,
@@ -877,22 +881,34 @@ private fun handlePeerUnlockFrame(
     if (comparison.isOwnerFace) {
         session.differentPersonConsecutiveFrames = 0
         session.ownerBlockedStreak++
-        val now = System.currentTimeMillis()
-        if (now - session.lastRejectNotifyMs > 1500L) {
-            session.lastRejectNotifyMs = now
-            onHaptic(HapticFeedbackType.LongPress)
-            onOwnerRejected()
+        if (session.ownerBlockedStreak >= 2) {
+            val now = System.currentTimeMillis()
+            if (now - session.lastRejectNotifyMs > 1500L) {
+                session.lastRejectNotifyMs = now
+                onHaptic(HapticFeedbackType.LongPress)
+                onOwnerRejected()
+            }
+            onUpdateUi(
+                "OWNER FACE BLOCKED",
+                "Owner face detected! Ask another person to scan.",
+                0.84f,
+                2,
+                false,
+                true,
+                false
+            )
+        } else {
+            onUpdateUi(
+                "CHECKING IDENTITY",
+                "Hold still for biometric comparison...",
+                0.85f,
+                2,
+                false,
+                false,
+                false
+            )
         }
-        onUpdateUi(
-            "OWNER FACE BLOCKED",
-            "Owner face detected! Ask another person to scan.",
-            0.84f,
-            2,
-            false,
-            true,
-            false
-        )
-    } else if (comparison.isVerifiedDifferentPerson) {
+    } else {
         session.ownerBlockedStreak = 0
         session.differentPersonConsecutiveFrames++
         val requiredFrames = 2
@@ -921,16 +937,6 @@ private fun handlePeerUnlockFrame(
                 false
             )
         }
-    } else {
-        session.differentPersonConsecutiveFrames = 0
-        onUpdateUi(
-            "UNCLEAR MATCH",
-            "Too close to Owner — improve lighting or ask someone else",
-            0.84f,
-            2,
-            false,
-            true,
-            false
-        )
     }
 }
+

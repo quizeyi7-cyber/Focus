@@ -1,9 +1,5 @@
 package com.example.ui.screens
 
-import android.provider.Settings
-import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -17,30 +13,22 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.FaceRetouchingNatural
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.NotificationsPaused
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -61,7 +49,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -72,10 +59,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.AppIconCache
 import com.example.data.InstalledAppInfo
-import com.example.face.OwnerFaceProfile
-import com.example.system.PermissionHelper
-import com.example.ui.components.FaceScanMode
-import com.example.ui.components.FaceScannerView
 import com.example.ui.components.GlassObsidianCard
 import com.example.ui.components.iosSpringClick
 import com.example.ui.theme.LocalFocusPalette
@@ -84,29 +67,25 @@ import com.example.viewmodel.FocusUiState
 
 private val APP_CATEGORIES = listOf("All", "Study", "Social", "Video", "Games", "Browser", "Apps")
 
+/**
+ * Clean, Focused App Shield Screen (Zero duplicate Settings cards!):
+ * Dedicated strictly to managing which applications are Allowed vs. Blocked during Focus Mode.
+ * System-level settings (Default Home Launcher, Anti-Tamper Lock, Call-Safe DND, Face Auth,
+ * Permissions, and Themes/Customization) live exclusively in the Settings tab.
+ */
 @Composable
 fun BlockedAppsScreen(
     uiState: FocusUiState,
     onToggleAppAllowed: (InstalledAppInfo) -> Unit,
     onSetCategoryAllowed: (String, Boolean) -> Unit,
     onBlockAllApps: () -> Unit,
-    onSetLockInsideFocusApp: (Boolean) -> Unit,
-    onSetSuppressNotifications: (Boolean) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onCategoryFilterChange: (String) -> Unit,
     onStatusFilterChange: (AppStatusFilter) -> Unit,
-    onRefreshPermissions: () -> Unit,
-    onOpenReEnrollFace: () -> Unit,
-    onCloseReEnrollFace: () -> Unit,
-    onOwnerFaceReEnrolled: (OwnerFaceProfile) -> Unit
+    onOpenSettingsTab: () -> Unit
 ) {
     val palette = LocalFocusPalette.current
-    val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
-
-    val homeRoleLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { onRefreshPermissions() }
 
     val filteredApps = remember(
         uiState.installedApps,
@@ -140,228 +119,61 @@ fun BlockedAppsScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             contentPadding = PaddingValues(top = 14.dp, bottom = 24.dp)
         ) {
-            // Header
+            // Header + Quick Link to Settings
             item(key = "shield_header") {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = "App Shield",
-                        style = MaterialTheme.typography.headlineLarge,
-                        color = palette.inkPrimary
-                    )
-                    Text(
-                        text = if (uiState.allowedAppsCount == 0) {
-                            "All ${uiState.installedApps.size} apps blocked by default • Turn ON an app to allow it"
-                        } else {
-                            "${uiState.blockedAppsCount} blocked • ${uiState.allowedAppsCount} manually allowed • Calls always allowed"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = palette.inkSecondary
-                    )
-                }
-            }
-
-            // Default Home Launcher Card (Locks Home screen so disallowed apps can't open)
-            item(key = "home_launcher_card") {
-                val isHome = uiState.permissions.isDefaultHomeLauncher
-                GlassObsidianCard(
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    cornerRadius = 22.dp,
-                    accentBorderColor = if (isHome) palette.emerald else palette.accent
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (isHome) palette.emerald.copy(alpha = 0.16f)
-                                    else palette.accent.copy(alpha = 0.18f)
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Home,
-                                contentDescription = null,
-                                tint = if (isHome) palette.emerald else palette.accent,
-                                modifier = Modifier.size(21.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (isHome) "Default Home Launcher Active" else "Set as Default Home Launcher",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = palette.inkPrimary
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = if (isHome) {
-                                    "Disallowed apps stay locked out & auto-closed during Focus"
-                                } else {
-                                    "Locks your Home screen during Focus so disallowed apps cannot open"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = palette.inkSecondary
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Surface(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(14.dp))
-                                .iosSpringClick {
-                                    PermissionHelper.markExternalNavigation()
-                                    if (isHome) {
-                                        PermissionHelper.launchSafe(context, PermissionHelper.homeSettingsIntent())
-                                    } else {
-                                        try {
-                                            homeRoleLauncher.launch(
-                                                PermissionHelper.requestDefaultHomeLauncherIntent(context)
-                                            )
-                                        } catch (_: Exception) {
-                                            PermissionHelper.launchSafe(context, PermissionHelper.homeSettingsIntent())
-                                        }
-                                    }
-                                }
-                                .testTag("shield_default_home_button"),
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (isHome) palette.emeraldContainer else palette.accent,
-                            border = BorderStroke(
-                                1.dp,
-                                if (isHome) palette.emerald.copy(alpha = 0.55f) else palette.accent
-                            )
-                        ) {
-                            Text(
-                                text = if (isHome) "Switch" else "Set Home",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = if (isHome) palette.emerald else Color.White,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Protection Toggles & Quick Actions
-            item(key = "shield_controls_card") {
-                GlassObsidianCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    cornerRadius = 22.dp
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        ShieldToggleRow(
-                            icon = Icons.Rounded.Lock,
-                            iconTint = palette.coral,
-                            title = "Strict Anti-Tamper Lock",
-                            subtitle = "Auto-closes disallowed apps & blocks Settings, Force Stop, Clear Data & Shade",
-                            checked = uiState.lockInsideFocusApp,
-                            checkedColor = palette.coral,
-                            testTag = "lock_inside_focus_toggle",
-                            onCheckedChange = onSetLockInsideFocusApp
+                        Text(
+                            text = "App Shield",
+                            style = MaterialTheme.typography.headlineLarge,
+                            color = palette.inkPrimary
                         )
-
-                        ShieldToggleRow(
-                            icon = Icons.Rounded.NotificationsPaused,
-                            iconTint = palette.accent,
-                            title = "Call-Safe Do Not Disturb",
-                            subtitle = "Silences app alerts while always allowing incoming & active calls",
-                            checked = uiState.suppressNotifications,
-                            checkedColor = palette.accent,
-                            testTag = "suppress_notifications_toggle",
-                            onCheckedChange = onSetSuppressNotifications
+                        Text(
+                            text = if (uiState.allowedAppsCount == 0) {
+                                "All ${uiState.installedApps.size} apps blocked by default • Turn ON any app to allow it"
+                            } else {
+                                "${uiState.blockedAppsCount} blocked • ${uiState.allowedAppsCount} manually allowed • Calls always allowed"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.inkSecondary
                         )
+                    }
 
+                    Spacer(modifier = Modifier.width(10.dp))
+
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .iosSpringClick(onClick = onOpenSettingsTab)
+                            .testTag("shield_open_settings_chip"),
+                        shape = RoundedCornerShape(14.dp),
+                        color = palette.surface,
+                        border = BorderStroke(1.dp, palette.border)
+                    ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Surface(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .iosSpringClick(onClick = onOpenReEnrollFace)
-                                    .testTag("reenroll_owner_face_button"),
-                                shape = RoundedCornerShape(14.dp),
-                                color = palette.elevated,
-                                border = BorderStroke(1.dp, palette.border)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.FaceRetouchingNatural,
-                                        contentDescription = null,
-                                        tint = palette.accent,
-                                        modifier = Modifier.size(17.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = "Update Face",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = palette.inkPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-
-                            Surface(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .iosSpringClick {
-                                        PermissionHelper.launchSafe(
-                                            context,
-                                            PermissionHelper.batteryOptimizationIntent(context),
-                                            Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS
-                                        )
-                                    }
-                                    .testTag("battery_unrestricted_button"),
-                                shape = RoundedCornerShape(14.dp),
-                                color = palette.elevated,
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (uiState.permissions.batteryUnrestricted) {
-                                        palette.emerald.copy(alpha = 0.50f)
-                                    } else {
-                                        palette.border
-                                    }
-                                )
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.BatteryChargingFull,
-                                        contentDescription = null,
-                                        tint = if (uiState.permissions.batteryUnrestricted) palette.emerald else palette.inkSecondary,
-                                        modifier = Modifier.size(17.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = if (uiState.permissions.batteryUnrestricted) "Focus Ready" else "Allow Focus",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = palette.inkPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
+                            Icon(
+                                imageVector = Icons.Rounded.Settings,
+                                contentDescription = "Protection Settings",
+                                tint = palette.accent,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = "Guard Rules",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.inkPrimary
+                            )
                         }
                     }
                 }
@@ -626,60 +438,6 @@ fun BlockedAppsScreen(
             }
         }
     }
-
-    // Re-enroll Multi-Angle Owner Face Full-Screen Modal (strictly unmounted when closed!)
-    if (uiState.isReEnrollFaceOpen) {
-        BackHandler(enabled = true) { onCloseReEnrollFace() }
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = palette.canvas.copy(alpha = 0.98f)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
-                    .verticalScroll(rememberScrollState())
-                    .padding(20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Update Owner Face",
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = palette.inkPrimary
-                        )
-                        Text(
-                            text = "Fast 3-angle anti-spoof biometric refresh",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = palette.inkSecondary
-                        )
-                    }
-                    IconButton(
-                        onClick = onCloseReEnrollFace,
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Close face re-enrollment",
-                            tint = palette.inkPrimary
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(16.dp))
-                FaceScannerView(
-                    mode = FaceScanMode.ENROLL_OWNER,
-                    ownerProfile = null,
-                    onOwnerEnrolled = onOwnerFaceReEnrolled
-                )
-            }
-        }
-    }
 }
 
 @Composable
@@ -713,71 +471,6 @@ private fun StatusSegmentChip(
             },
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
-private fun ShieldToggleRow(
-    icon: ImageVector,
-    iconTint: Color,
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    checkedColor: Color,
-    testTag: String,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    val palette = LocalFocusPalette.current
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.weight(1f)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(iconTint.copy(alpha = 0.16f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = iconTint,
-                    modifier = Modifier.size(19.dp)
-                )
-            }
-            Spacer(modifier = Modifier.width(10.dp))
-            Column {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = palette.inkPrimary
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = palette.inkSecondary
-                )
-            }
-        }
-        Spacer(modifier = Modifier.width(8.dp))
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            modifier = Modifier.testTag(testTag),
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
-                checkedTrackColor = checkedColor,
-                uncheckedThumbColor = palette.inkSecondary,
-                uncheckedTrackColor = palette.elevated,
-                uncheckedBorderColor = palette.border
-            )
         )
     }
 }

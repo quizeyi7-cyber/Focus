@@ -18,14 +18,17 @@ data class InstalledAppInfo(
 ) {
     val isBlocked: Boolean
         get() = !isAllowed
+
+    val isFocusVirtualApp: Boolean
+        get() = packageName == LauncherPreferencesDataStore.FOCUS_HUB_VIRTUAL_PACKAGE
 }
 
 /**
- * Memory-safe, IO-decoded app icon cache so scrolling the Shield & Home App Drawer stays smooth
- * with zero UI-thread bitmap allocations and releases memory immediately when Focus closes.
+ * Memory-safe, IO-decoded app icon cache with a synchronous in-memory map for instant,
+ * lag-free recomposition while paging across Home screens, App Library, and Smart Search.
  */
 object AppIconCache {
-    private val cache = LruCache<String, ImageBitmap>(100)
+    private val cache = LruCache<String, ImageBitmap>(140)
 
     fun getCached(packageName: String): ImageBitmap? = cache.get(packageName)
 
@@ -34,11 +37,12 @@ object AppIconCache {
     }
 
     suspend fun loadIcon(context: Context, packageName: String): ImageBitmap? {
+        if (packageName == LauncherPreferencesDataStore.FOCUS_HUB_VIRTUAL_PACKAGE) return null
         cache.get(packageName)?.let { return it }
         return withContext(Dispatchers.IO) {
             try {
                 val drawable = context.packageManager.getApplicationIcon(packageName)
-                val bitmap = drawable.toBitmap(width = 84, height = 84).asImageBitmap()
+                val bitmap = drawable.toBitmap(width = 96, height = 96).asImageBitmap()
                 cache.put(packageName, bitmap)
                 bitmap
             } catch (_: Exception) {
@@ -97,8 +101,10 @@ class InstalledAppsProvider(private val context: Context) {
     }
 
     /**
-     * Loads ALL launchable apps (including Dialer/Contacts/Settings) for the Home Launcher
-     * App Drawer when Focus mode is OFF so Focus works seamlessly as a daily Default Home Launcher.
+     * Loads ALL launchable apps (including Dialer/Contacts/Settings AND the built-in Focus App icon)
+     * for the iOS / Realme Home Screen, Dock, App Library, and Smart Search.
+     * When the user taps the "Focus" app icon on the Home Screen, it opens the Focus Control Hub
+     * where Focus Mode can be configured and enabled.
      */
     suspend fun loadHomeDrawerApps(
         allowedPackages: Set<String>
@@ -111,7 +117,17 @@ class InstalledAppsProvider(private val context: Context) {
 
         val resolved = pm.queryIntentActivities(launcherIntent, PackageManager.MATCH_ALL)
         val seen = HashSet<String>()
-        val result = ArrayList<InstalledAppInfo>(resolved.size)
+        val result = ArrayList<InstalledAppInfo>(resolved.size + 1)
+
+        // Built-in Focus Sanctuary App Tile (always present on Home Launcher!)
+        result.add(
+            InstalledAppInfo(
+                packageName = LauncherPreferencesDataStore.FOCUS_HUB_VIRTUAL_PACKAGE,
+                label = "Focus",
+                category = "Study",
+                isAllowed = true
+            )
+        )
 
         for (info in resolved) {
             val pkg = info.activityInfo?.packageName ?: continue
@@ -135,7 +151,11 @@ class InstalledAppsProvider(private val context: Context) {
             )
         }
 
-        result.sortedBy { it.label.lowercase() }
+        // Keep Focus first, then alphabetical by label
+        result.sortedWith(
+            compareByDescending<InstalledAppInfo> { it.isFocusVirtualApp }
+                .thenBy { it.label.lowercase() }
+        )
     }
 
     private fun classifyPackage(pkg: String, label: String): String {
@@ -148,7 +168,7 @@ class InstalledAppsProvider(private val context: Context) {
 
             listOf(
                 "youtube", "netflix", "twitch", "hulu", "disney", "primevideo",
-                "hotstar", "spotify", "vimeo", "reels"
+                "hotstar", "spotify", "vimeo", "reels", "music"
             ).any { lower.contains(it) } -> "Video"
 
             listOf(

@@ -4,10 +4,17 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.ActiveSessionSnapshot
+import com.example.data.BuiltInWidgetType
 import com.example.data.FocusLockStore
 import com.example.data.FocusRepository
 import com.example.data.FocusSessionLog
 import com.example.data.InstalledAppInfo
+import com.example.data.LauncherIconPack
+import com.example.data.LauncherIconSize
+import com.example.data.LauncherPreferences
+import com.example.data.LauncherPreferencesDataStore
+import com.example.data.LauncherWallpaperStyle
+import com.example.data.LauncherWidgetSize
 import com.example.data.StudyTask
 import com.example.face.OwnerFaceProfile
 import com.example.system.FocusMonitorService
@@ -61,7 +68,13 @@ data class FocusUiState(
     val selectedTab: MainTab = MainTab.FOCUS,
     val selectedTheme: FocusAppTheme = FocusAppTheme.GLASS_OBSIDIAN,
 
-    // Dashboard / Home session configuration
+    // Focus Hub modal on the Home Launcher (opens when user taps the "Focus" app icon or widget)
+    val isFocusHubOpen: Boolean = false,
+    val isSmartSearchOpen: Boolean = false,
+    val isAppLibraryOpen: Boolean = false,
+    val isLauncherEditMode: Boolean = false,
+
+    // Dashboard / Focus Hub session configuration
     val selectedHours: Int = 0,
     val selectedMinutes: Int = 25,
     val pomodoroEnabled: Boolean = true,
@@ -95,11 +108,12 @@ data class FocusUiState(
     val lockInsideFocusApp: Boolean = true,
     val suppressNotifications: Boolean = true,
 
-    // iOS Home Launcher All-Apps Grid (always ready when Focus mode is OFF)
+    // iOS / Realme Home Launcher All-Apps Grid & Customization
     val homeDrawerApps: List<InstalledAppInfo> = emptyList(),
     val isLoadingHomeDrawer: Boolean = false,
     val homeDrawerQuery: String = "",
-    val homeSelectedCategory: String = "All"
+    val homeSelectedCategory: String = "All",
+    val launcherPrefs: LauncherPreferences = LauncherPreferences()
 ) {
     val totalSelectedMinutes: Int
         get() = selectedHours * 60 + selectedMinutes
@@ -118,6 +132,7 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
 
     private val appContext = application.applicationContext
     val repository = FocusRepository(appContext)
+    val launcherDataStore = LauncherPreferencesDataStore(appContext)
     private val secureRandom = SecureRandom()
     private var sessionTickerJob: Job? = null
 
@@ -161,6 +176,17 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
             suppressNotifications = store.suppressNotifications
         )
 
+        viewModelScope.launch {
+            launcherDataStore.preferencesFlow.collect { prefs ->
+                _uiState.update { state ->
+                    state.copy(
+                        launcherPrefs = prefs,
+                        homeDrawerApps = applyCustomOrder(state.homeDrawerApps, prefs.customAppOrder)
+                    )
+                }
+            }
+        }
+
         if (initialActive != null) {
             FocusMonitorService.start(appContext)
             FocusWatchdogReceiver.scheduleNext(appContext)
@@ -178,12 +204,172 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(selectedTheme = theme) }
     }
 
+    // --- iOS / Realme Home Launcher Overlays & Customization Actions ---
+
+    fun setFocusHubOpen(open: Boolean) {
+        _uiState.update {
+            it.copy(
+                isFocusHubOpen = open,
+                isSmartSearchOpen = if (open) false else it.isSmartSearchOpen,
+                isAppLibraryOpen = if (open) false else it.isAppLibraryOpen,
+                isLauncherEditMode = if (open) false else it.isLauncherEditMode
+            )
+        }
+    }
+
+    fun setSmartSearchOpen(open: Boolean) {
+        _uiState.update {
+            it.copy(
+                isSmartSearchOpen = open,
+                homeDrawerQuery = if (!open) "" else it.homeDrawerQuery
+            )
+        }
+    }
+
+    fun setAppLibraryOpen(open: Boolean) {
+        _uiState.update {
+            it.copy(
+                isAppLibraryOpen = open,
+                homeDrawerQuery = if (!open) "" else it.homeDrawerQuery
+            )
+        }
+    }
+
+    fun setLauncherEditMode(enabled: Boolean) {
+        _uiState.update { it.copy(isLauncherEditMode = enabled) }
+    }
+
+    fun setWallpaperStyle(style: LauncherWallpaperStyle) {
+        viewModelScope.launch { launcherDataStore.setWallpaperStyle(style) }
+    }
+
+    fun setIconPack(pack: LauncherIconPack) {
+        viewModelScope.launch { launcherDataStore.setIconPack(pack) }
+    }
+
+    fun setIconSize(size: LauncherIconSize) {
+        viewModelScope.launch { launcherDataStore.setIconSize(size) }
+    }
+
+    fun setGridColumns(columns: Int) {
+        viewModelScope.launch { launcherDataStore.setGridColumns(columns) }
+    }
+
+    fun setShowAppLabels(show: Boolean) {
+        viewModelScope.launch { launcherDataStore.setShowAppLabels(show) }
+    }
+
+    fun setWidgetSize(size: LauncherWidgetSize) {
+        viewModelScope.launch { launcherDataStore.setWidgetSize(size) }
+    }
+
+    fun toggleBuiltInWidget(widget: BuiltInWidgetType) {
+        viewModelScope.launch { launcherDataStore.toggleBuiltInWidget(widget) }
+    }
+
+    fun togglePinToDock(packageName: String) {
+        val currentDock = resolveDockPackages(_uiState.value.homeDrawerApps, _uiState.value.launcherPrefs.dockPackages)
+        viewModelScope.launch {
+            launcherDataStore.togglePinToDock(packageName, currentDock)
+        }
+    }
+
+    fun swapHomeAppOrder(fromPackage: String, toPackage: String) {
+        if (fromPackage == toPackage) return
+        val currentList = _uiState.value.homeDrawerApps.map { it.packageName }.toMutableList()
+        val idxA = currentList.indexOf(fromPackage)
+        val idxB = currentList.indexOf(toPackage)
+        if (idxA >= 0 && idxB >= 0) {
+            val tmp = currentList[idxA]
+            currentList[idxA] = currentList[idxB]
+            currentList[idxB] = tmp
+            _uiState.update { state ->
+                state.copy(homeDrawerApps = applyCustomOrder(state.homeDrawerApps, currentList))
+            }
+            viewModelScope.launch {
+                launcherDataStore.setCustomAppOrder(currentList)
+            }
+        }
+    }
+
+    fun moveHomeAppStep(packageName: String, delta: Int) {
+        val currentList = _uiState.value.homeDrawerApps.map { it.packageName }.toMutableList()
+        val idx = currentList.indexOf(packageName)
+        if (idx < 0) return
+        val target = (idx + delta).coerceIn(0, currentList.lastIndex)
+        if (target == idx) return
+        val item = currentList.removeAt(idx)
+        currentList.add(target, item)
+        _uiState.update { state ->
+            state.copy(homeDrawerApps = applyCustomOrder(state.homeDrawerApps, currentList))
+        }
+        viewModelScope.launch {
+            launcherDataStore.setCustomAppOrder(currentList)
+        }
+    }
+
+    fun recordAppLaunched(packageName: String) {
+        viewModelScope.launch {
+            launcherDataStore.recordRecentLaunch(packageName)
+        }
+    }
+
+    fun setActiveAppWidgetId(appWidgetId: Int) {
+        viewModelScope.launch {
+            launcherDataStore.setActiveAppWidgetId(appWidgetId)
+        }
+    }
+
+    fun resolveDockPackages(
+        allApps: List<InstalledAppInfo>,
+        savedDock: List<String>
+    ): List<String> {
+        val validSaved = savedDock.filter { pkg -> allApps.any { it.packageName == pkg } }
+        if (validSaved.isNotEmpty()) return validSaved.take(4)
+
+        val result = ArrayList<String>(4)
+        // 1. Always pin Focus App in the floating dock by default
+        result.add(LauncherPreferencesDataStore.FOCUS_HUB_VIRTUAL_PACKAGE)
+
+        // 2. Pick Phone/Dialer, Browser, and Study/Notes apps if installed
+        val candidates = allApps.filter { !it.isFocusVirtualApp }
+        candidates.firstOrNull {
+            it.packageName.contains("dialer", true) ||
+                it.packageName.contains("phone", true) ||
+                it.packageName.contains("contacts", true)
+        }?.let { result.add(it.packageName) }
+
+        candidates.firstOrNull {
+            !result.contains(it.packageName) && it.category == "Browser"
+        }?.let { result.add(it.packageName) }
+
+        for (app in candidates) {
+            if (result.size >= 4) break
+            if (!result.contains(app.packageName)) {
+                result.add(app.packageName)
+            }
+        }
+        return result.take(4)
+    }
+
+    private fun applyCustomOrder(
+        apps: List<InstalledAppInfo>,
+        customOrder: List<String>
+    ): List<InstalledAppInfo> {
+        if (apps.isEmpty() || customOrder.isEmpty()) return apps
+        val orderMap = customOrder.withIndex().associate { it.value to it.index }
+        return apps.sortedWith(
+            compareBy<InstalledAppInfo> { orderMap[it.packageName] ?: Int.MAX_VALUE }
+                .thenByDescending { it.isFocusVirtualApp }
+                .thenBy { it.label.lowercase() }
+        )
+    }
+
     fun refreshPermissions() {
         val perms = PermissionHelper.checkAll(appContext)
         val hasFace = repository.lockStore.hasOwnerFaceEnrolled()
         val activeSnapshot = repository.lockStore.getActiveSessionSnapshot().takeIf { it.isActive }
         _uiState.update { state ->
-            // If user revoked a required permission during onboarding Step 1, gently return to Step 0
             val safeOnboardingStep = if (state.onboardingStep == 1 && !perms.allRequiredGranted) {
                 0
             } else {
@@ -209,7 +395,6 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
     fun setOnboardingStep(step: Int) {
         val currentPerms = PermissionHelper.checkAll(appContext)
         _uiState.update { it.copy(permissions = currentPerms) }
-        // Strict gate: never allow proceeding to Face Scan until ALL required permissions are granted
         if (step == 1 && !currentPerms.allRequiredGranted) return
         _uiState.update { it.copy(onboardingStep = step.coerceIn(0, 1)) }
     }
@@ -230,7 +415,15 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectTab(tab: MainTab) {
         if (_uiState.value.activeSession?.isActive == true) return
-        _uiState.update { it.copy(selectedTab = tab) }
+        _uiState.update {
+            it.copy(
+                selectedTab = tab,
+                isFocusHubOpen = false,
+                isSmartSearchOpen = false,
+                isAppLibraryOpen = false,
+                isLauncherEditMode = false
+            )
+        }
         if ((tab == MainTab.APPS || tab == MainTab.FOCUS) && _uiState.value.installedApps.isEmpty()) {
             loadAllApps()
         }
@@ -303,7 +496,11 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
                 activeSession = snapshot,
                 pomodoroPhase = computePomodoroPhase(snapshot),
                 showCompletionBanner = false,
-                isEmergencyUnlockOpen = false
+                isEmergencyUnlockOpen = false,
+                isFocusHubOpen = false,
+                isSmartSearchOpen = false,
+                isAppLibraryOpen = false,
+                isLauncherEditMode = false
             )
         }
         startActiveSessionTicker()
@@ -484,7 +681,8 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update {
             it.copy(
                 selectedTaskId = task.id,
-                selectedTab = MainTab.FOCUS
+                selectedTab = MainTab.FOCUS,
+                isFocusHubOpen = true
             )
         }
     }
@@ -497,10 +695,10 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
             val allowed = repository.lockStore.getAllowedPackages()
             val shieldApps = repository.appsProvider.loadShieldApps(allowed)
             val homeApps = repository.appsProvider.loadHomeDrawerApps(allowed)
-            _uiState.update {
-                it.copy(
+            _uiState.update { state ->
+                state.copy(
                     installedApps = shieldApps,
-                    homeDrawerApps = homeApps,
+                    homeDrawerApps = applyCustomOrder(homeApps, state.launcherPrefs.customAppOrder),
                     isLoadingApps = false,
                     isLoadingHomeDrawer = false
                 )
@@ -510,6 +708,7 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleAppAllowed(app: InstalledAppInfo) {
         if (_uiState.value.activeSession?.isActive == true) return
+        if (app.isFocusVirtualApp) return
         val nextAllowed = !app.isAllowed
         _uiState.update { state ->
             state.copy(
@@ -535,7 +734,10 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
                     if (it.category == category) it.copy(isAllowed = allowed) else it
                 },
                 homeDrawerApps = state.homeDrawerApps.map {
-                    if (it.category == category && !FocusLockStore.isCallOrKeyboardPackage(it.packageName)) {
+                    if (it.category == category &&
+                        !it.isFocusVirtualApp &&
+                        !FocusLockStore.isCallOrKeyboardPackage(it.packageName)
+                    ) {
                         it.copy(isAllowed = allowed)
                     } else it
                 }
@@ -553,7 +755,9 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
             state.copy(
                 installedApps = state.installedApps.map { it.copy(isAllowed = false) },
                 homeDrawerApps = state.homeDrawerApps.map {
-                    it.copy(isAllowed = FocusLockStore.isCallOrKeyboardPackage(it.packageName))
+                    it.copy(
+                        isAllowed = it.isFocusVirtualApp || FocusLockStore.isCallOrKeyboardPackage(it.packageName)
+                    )
                 }
             )
         }

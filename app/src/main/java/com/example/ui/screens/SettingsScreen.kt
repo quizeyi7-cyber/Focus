@@ -68,6 +68,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.LauncherIconPack
+import com.example.data.LauncherIconSize
+import com.example.data.LauncherWallpaperStyle
+import com.example.data.LauncherWidgetSize
 import com.example.face.OwnerFaceProfile
 import com.example.system.PermissionHelper
 import com.example.ui.components.FaceScanMode
@@ -83,6 +87,12 @@ import com.example.viewmodel.FocusUiState
 fun SettingsScreen(
     uiState: FocusUiState,
     onSelectTheme: (FocusAppTheme) -> Unit,
+    onSetWallpaperStyle: (LauncherWallpaperStyle) -> Unit,
+    onSetIconPack: (LauncherIconPack) -> Unit,
+    onSetIconSize: (LauncherIconSize) -> Unit,
+    onSetGridColumns: (Int) -> Unit,
+    onSetShowAppLabels: (Boolean) -> Unit,
+    onSetWidgetSize: (LauncherWidgetSize) -> Unit,
     onSetLockInsideFocusApp: (Boolean) -> Unit,
     onSetSuppressNotifications: (Boolean) -> Unit,
     onRefreshPermissions: () -> Unit,
@@ -93,6 +103,7 @@ fun SettingsScreen(
     val palette = LocalFocusPalette.current
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
+    val prefs = uiState.launcherPrefs
 
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -196,6 +207,177 @@ fun SettingsScreen(
                                     }
                                 )
                             }
+                        }
+                    }
+                }
+            }
+
+            // 1B. Home Launcher Personalization (Wallpapers, Icon Packs, Grid Columns, Icon Size, App Labels)
+            item(key = "launcher_personalization_card") {
+                GlassObsidianCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    cornerRadius = 24.dp
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = "Home Screen & Icon Style",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.inkPrimary
+                        )
+
+                        Text(
+                            text = "Wallpapers",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = palette.inkSecondary
+                        )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(LauncherWallpaperStyle.entries) { wp ->
+                                val selected = prefs.wallpaperStyle == wp
+                                Surface(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .iosSpringClick { onSetWallpaperStyle(wp) },
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (selected) palette.accent else palette.elevated,
+                                    border = BorderStroke(1.dp, if (selected) palette.accent else palette.border)
+                                ) {
+                                    Text(
+                                        text = wp.title,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) Color.White else palette.inkPrimary,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        Text(
+                            text = "Icon Pack",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = palette.inkSecondary
+                        )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(LauncherIconPack.entries) { pack ->
+                                val selected = prefs.iconPack == pack
+                                Surface(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .iosSpringClick { onSetIconPack(pack) },
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (selected) palette.accent else palette.elevated,
+                                    border = BorderStroke(1.dp, if (selected) palette.accent else palette.border)
+                                ) {
+                                    Text(
+                                        text = pack.title,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) Color.White else palette.inkPrimary,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Grid Columns", style = MaterialTheme.typography.bodyMedium, color = palette.inkPrimary)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf(4, 5).forEach { cols ->
+                                    val selected = prefs.gridColumns == cols
+                                    Surface(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .clickable { onSetGridColumns(cols) },
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = if (selected) palette.accent else palette.elevated
+                                    ) {
+                                        Text(
+                                            text = "${cols}x4",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (selected) Color.White else palette.inkSecondary,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Icon Size", style = MaterialTheme.typography.bodyMedium, color = palette.inkPrimary)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                LauncherIconSize.entries.forEach { size ->
+                                    val selected = prefs.iconSize == size
+                                    Surface(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .clickable { onSetIconSize(size) },
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = if (selected) palette.accent else palette.elevated
+                                    ) {
+                                        Text(
+                                            text = size.title,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (selected) Color.White else palette.inkSecondary,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Widget Density", style = MaterialTheme.typography.bodyMedium, color = palette.inkPrimary)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                LauncherWidgetSize.entries.forEach { wSize ->
+                                    val selected = prefs.widgetSize == wSize
+                                    Surface(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .clickable { onSetWidgetSize(wSize) },
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = if (selected) palette.accent else palette.elevated
+                                    ) {
+                                        Text(
+                                            text = wSize.title,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (selected) Color.White else palette.inkSecondary,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Show Application Names", style = MaterialTheme.typography.bodyMedium, color = palette.inkPrimary)
+                            Switch(
+                                checked = prefs.showAppLabels,
+                                onCheckedChange = onSetShowAppLabels,
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Color.White,
+                                    checkedTrackColor = palette.accent
+                                )
+                            )
                         }
                     }
                 }

@@ -1,16 +1,130 @@
 package com.example
 
-import org.junit.Assert.*
+import com.example.face.FaceBiometricEngine
+import com.example.face.OwnerFaceProfile
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Random
 
-/**
- * Example local unit test, which will execute on the development machine (host).
- *
- * See [testing documentation](http://d.android.com/tools/testing).
- */
 class ExampleUnitTest {
-  @Test
-  fun addition_isCorrect() {
-    assertEquals(4, 2 + 2)
-  }
+
+    /**
+     * Generates a realistic 116-dim biometric signature for a person with [personSeed],
+     * optionally polluted by a large shared human anatomical row/column baseline (simulating legacy v2).
+     */
+    private fun buildPersonSignature(personSeed: Long, includeLegacyAnatomicalBaseline: Boolean = false): FloatArray {
+        val rng = Random(personSeed)
+        val vec = FloatArray(FaceBiometricEngine.TOTAL_DIM)
+        for (i in vec.indices) {
+            vec[i] = rng.nextGaussian().toFloat()
+        }
+
+        if (includeLegacyAnatomicalBaseline) {
+            // Simulates the strong shared human face layout in legacy v2 (eyes on row 1, mouth on row 3,
+            // inner face at col 1..2, positive DC offset across all cells)
+            val rowPrior = floatArrayOf(0.4f, 1.8f, 0.9f, 1.4f)
+            val colPrior = floatArrayOf(-0.6f, 1.1f, 1.1f, -0.6f)
+
+            val gradOffset = FaceBiometricEngine.GEOMETRY_DIM
+            for (cy in 0 until 4) {
+                for (cx in 0 until 4) {
+                    for (ch in 0 until 4) {
+                        val idx = gradOffset + (cy * 4 + cx) * 4 + ch
+                        vec[idx] = 2.5f + rowPrior[cy] + colPrior[cx] + 0.25f * vec[idx]
+                    }
+                }
+            }
+            val structOffset = FaceBiometricEngine.GEOMETRY_DIM + FaceBiometricEngine.GRADIENT_DIM
+            for (cy in 0 until 4) {
+                for (cx in 0 until 4) {
+                    for (ch in 0 until 2) {
+                        val idx = structOffset + (cy * 4 + cx) * 2 + ch
+                        vec[idx] = 2.0f + rowPrior[cy] + colPrior[cx] + 0.25f * vec[idx]
+                    }
+                }
+            }
+        }
+        return vec
+    }
+
+    @Test
+    fun ownerFace_isBlocked_whileOtherPeople_areVerifiedAsDifferentPerson() {
+        val ownerCenter = buildPersonSignature(personSeed = 1001L)
+        val noiseRng = Random(9999L)
+        val ownerLeft = FloatArray(FaceBiometricEngine.TOTAL_DIM) { i ->
+            ownerCenter[i] * 0.92f + 0.08f * noiseRng.nextGaussian().toFloat()
+        }
+        val ownerRight = FloatArray(FaceBiometricEngine.TOTAL_DIM) { i ->
+            ownerCenter[i] * 0.91f + 0.09f * noiseRng.nextGaussian().toFloat()
+        }
+
+        val profile = FaceBiometricEngine.buildOwnerProfile(
+            centerSamples = listOf(ownerCenter),
+            leftSamples = listOf(ownerLeft),
+            rightSamples = listOf(ownerRight)
+        )
+
+        // 1. Owner scanning again with natural expression/lighting variation -> MUST be blocked as Owner
+        val ownerLiveProbe = FloatArray(FaceBiometricEngine.TOTAL_DIM) { i ->
+            ownerCenter[i] * 0.88f + 0.12f * noiseRng.nextGaussian().toFloat()
+        }
+        val ownerResult = FaceBiometricEngine.compareToOwnerProfile(profile, ownerLiveProbe)
+        assertTrue(
+            "Owner face must be detected and blocked (sim=${ownerResult.maxCombinedSimilarity})",
+            ownerResult.isOwnerFace
+        )
+        assertFalse(
+            "Owner face must never be verified as different person",
+            ownerResult.isVerifiedDifferentPerson
+        )
+
+        // 2. Twenty distinct other people scanning -> NONE of them may be falsely flagged as Owner
+        for (peerId in 2001L..2020L) {
+            val peerProbe = buildPersonSignature(personSeed = peerId)
+            val peerResult = FaceBiometricEngine.compareToOwnerProfile(profile, peerProbe)
+            assertFalse(
+                "Different person (id=$peerId) must NOT be falsely flagged as Owner (sim=${peerResult.maxCombinedSimilarity})",
+                peerResult.isOwnerFace
+            )
+            assertTrue(
+                "Different person (id=$peerId) must be verified as a different person",
+                peerResult.isVerifiedDifferentPerson
+            )
+        }
+    }
+
+    @Test
+    fun legacyAnatomicalBaselineV2Profile_stillDistinguishesOtherPeople() {
+        val legacyOwner1 = buildPersonSignature(personSeed = 501L, includeLegacyAnatomicalBaseline = true)
+        val noiseRng = Random(777L)
+        val legacyOwner2 = FloatArray(FaceBiometricEngine.TOTAL_DIM) { i ->
+            legacyOwner1[i] + 0.03f * noiseRng.nextGaussian().toFloat()
+        }
+        val legacyProfile = OwnerFaceProfile(
+            version = 2,
+            templates = listOf(legacyOwner1, legacyOwner2)
+        )
+
+        // Owner with legacy baseline is still blocked
+        val ownerProbe = FloatArray(FaceBiometricEngine.TOTAL_DIM) { i ->
+            legacyOwner1[i] + 0.04f * noiseRng.nextGaussian().toFloat()
+        }
+        val ownerCheck = FaceBiometricEngine.compareToOwnerProfile(legacyProfile, ownerProbe)
+        assertTrue("Legacy Owner must still be blocked", ownerCheck.isOwnerFace)
+
+        // Other people with the exact same strong anatomical row/col human face baseline are NOT flagged as Owner
+        for (peerId in 601L..610L) {
+            val differentPersonLegacy = buildPersonSignature(
+                personSeed = peerId,
+                includeLegacyAnatomicalBaseline = true
+            )
+            val result = FaceBiometricEngine.compareToOwnerProfile(legacyProfile, differentPersonLegacy)
+            assertFalse(
+                "2D Double-Centering must prevent legacy v2 profile from saying person $peerId is Owner (sim=${result.maxCombinedSimilarity})",
+                result.isOwnerFace
+            )
+            assertTrue(result.isVerifiedDifferentPerson)
+        }
+    }
 }

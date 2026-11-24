@@ -111,6 +111,10 @@ class FocusLockStore(context: Context) {
     }
 
     fun getOwnerFaceProfile(): OwnerFaceProfile? {
+        val savedVersion = prefs.getInt(KEY_OWNER_FACE_VERSION, 2)
+        if (savedVersion < OwnerFaceProfile.PROFILE_VERSION && !isSessionActive()) {
+            return null
+        }
         val rawV2 = prefs.getString(KEY_OWNER_FACE_PROFILE_V2, null)
         if (!rawV2.isNullOrBlank()) {
             return try {
@@ -122,7 +126,7 @@ class FocusLockStore(context: Context) {
                     }
                     .filter { it.size == FaceBiometricEngine.TOTAL_DIM }
                 if (templates.isNotEmpty()) {
-                    OwnerFaceProfile(version = OwnerFaceProfile.PROFILE_VERSION, templates = templates)
+                    OwnerFaceProfile(version = savedVersion, templates = templates)
                 } else null
             } catch (_: Exception) {
                 null
