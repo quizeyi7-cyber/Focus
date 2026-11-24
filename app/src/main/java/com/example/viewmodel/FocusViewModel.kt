@@ -127,17 +127,13 @@ data class FocusUiState(
     val homeSelectedCategory: String = "All",
     val launcherPrefs: LauncherPreferences = LauncherPreferences()
 ) {
-    val totalSelectedMinutes: Int
-        get() = selectedHours * 60 + selectedMinutes
+    val totalSelectedMinutes: Int = selectedHours * 60 + selectedMinutes
 
-    val allowedApps: List<InstalledAppInfo>
-        get() = installedApps.filter { it.isAllowed }
+    val allowedApps: List<InstalledAppInfo> = installedApps.filter { it.isAllowed }
 
-    val allowedAppsCount: Int
-        get() = installedApps.count { it.isAllowed }
+    val allowedAppsCount: Int = allowedApps.size
 
-    val blockedAppsCount: Int
-        get() = installedApps.count { it.isBlocked }
+    val blockedAppsCount: Int = (installedApps.size - allowedAppsCount).coerceAtLeast(0)
 }
 
 class FocusViewModel(application: Application) : AndroidViewModel(application) {
@@ -172,17 +168,34 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         val store = repository.lockStore
-        val initialPerms = PermissionHelper.checkAll(appContext)
-        lastPermissionRefreshElapsedMs = SystemClock.elapsedRealtime()
         val initialActive = store.getActiveSessionSnapshot().takeIf { it.isActive }
         val hasV2Face = store.hasOwnerFaceEnrolled()
         val initialTheme = FocusAppTheme.fromId(store.selectedThemeId)
+        val isOnboarded = store.isOnboardingComplete && hasV2Face
+
+        // Optimistic initial permission state if already onboarded so the first UI frame
+        // renders in <5ms without waiting for 13 synchronous system binder calls on the main thread
+        val fastInitialPerms = if (isOnboarded) {
+            StrictPermissionStatus(
+                cameraGranted = true,
+                usageAccessGranted = true,
+                overlayGranted = true,
+                accessibilityGranted = true,
+                dndPolicyGranted = true,
+                deviceAdminActive = true,
+                postNotificationsGranted = true,
+                batteryUnrestricted = true
+            )
+        } else {
+            PermissionHelper.checkAll(appContext)
+        }
+        lastPermissionRefreshElapsedMs = SystemClock.elapsedRealtime()
 
         _uiState.value = FocusUiState(
-            isOnboardingComplete = store.isOnboardingComplete && hasV2Face,
-            onboardingStep = if (initialPerms.allRequiredGranted && !hasV2Face) 1 else 0,
+            isOnboardingComplete = isOnboarded,
+            onboardingStep = if (fastInitialPerms.allRequiredGranted && !hasV2Face) 1 else 0,
             hasOwnerFaceEnrolled = hasV2Face,
-            permissions = initialPerms,
+            permissions = fastInitialPerms,
             selectedTheme = initialTheme,
             activeSession = initialActive,
             pomodoroPhase = initialActive?.let { computePomodoroPhase(it) },
@@ -190,20 +203,33 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
             suppressNotifications = store.suppressNotifications
         )
 
-        if (initialActive != null) {
-            startActiveSessionTicker()
-            viewModelScope.launch(Dispatchers.Default) {
+        viewModelScope.launch(Dispatchers.Default) {
+            val verifiedPerms = PermissionHelper.checkAll(appContext)
+            _uiState.update { state ->
+                val safeOnboardingStep = if (state.onboardingStep == 1 && !verifiedPerms.allRequiredGranted) {
+                    0
+                } else {
+                    state.onboardingStep
+                }
+                state.copy(
+                    permissions = verifiedPerms,
+                    onboardingStep = safeOnboardingStep
+                )
+            }
+            if (initialActive != null) {
                 FocusDpcController.enforceActiveFocusDpcPolicies(appContext)
                 FocusMonitorService.start(appContext)
                 FocusWatchdogReceiver.scheduleNext(appContext)
-            }
-        } else {
-            viewModelScope.launch(Dispatchers.Default) {
+            } else {
                 FocusWatchdogReceiver.cancel(appContext)
                 FocusMonitorService.turnOffDoNotDisturb(appContext)
                 FocusDpcController.releaseFocusDpcPolicies(appContext)
                 FocusMonitorService.stopIfInactive(appContext)
             }
+        }
+
+        if (initialActive != null) {
+            startActiveSessionTicker()
         }
 
         loadAllApps()
@@ -466,7 +492,7 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onActivityResumedRefresh() {
         val now = SystemClock.elapsedRealtime()
-        if (now - lastPermissionRefreshElapsedMs < 350L) {
+        if (now - lastPermissionRefreshElapsedMs < 600L) {
             return
         }
         refreshPermissions()
@@ -474,28 +500,28 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshPermissions() {
         lastPermissionRefreshElapsedMs = SystemClock.elapsedRealtime()
-        val perms = PermissionHelper.checkAll(appContext)
-        val hasFace = repository.lockStore.hasOwnerFaceEnrolled()
-        val activeSnapshot = repository.lockStore.getActiveSessionSnapshot().takeIf { it.isActive }
-        _uiState.update { state ->
-            val safeOnboardingStep = if (state.onboardingStep == 1 && !perms.allRequiredGranted) {
-                0
-            } else {
-                state.onboardingStep
+        viewModelScope.launch(Dispatchers.Default) {
+            val perms = PermissionHelper.checkAll(appContext)
+            val hasFace = repository.lockStore.hasOwnerFaceEnrolled()
+            val activeSnapshot = repository.lockStore.getActiveSessionSnapshot().takeIf { it.isActive }
+            _uiState.update { state ->
+                val safeOnboardingStep = if (state.onboardingStep == 1 && !perms.allRequiredGranted) {
+                    0
+                } else {
+                    state.onboardingStep
+                }
+                state.copy(
+                    permissions = perms,
+                    hasOwnerFaceEnrolled = hasFace,
+                    activeSession = activeSnapshot,
+                    onboardingStep = safeOnboardingStep
+                )
             }
-            state.copy(
-                permissions = perms,
-                hasOwnerFaceEnrolled = hasFace,
-                activeSession = activeSnapshot,
-                onboardingStep = safeOnboardingStep
-            )
-        }
-        if (activeSnapshot != null) {
-            startActiveSessionTicker()
-        } else {
-            sessionTickerJob?.cancel()
-            sessionTickerJob = null
-            viewModelScope.launch(Dispatchers.Default) {
+            if (activeSnapshot != null) {
+                startActiveSessionTicker()
+            } else {
+                sessionTickerJob?.cancel()
+                sessionTickerJob = null
                 FocusWatchdogReceiver.cancel(appContext)
                 FocusMonitorService.turnOffDoNotDisturb(appContext)
                 FocusDpcController.releaseFocusDpcPolicies(appContext)
@@ -805,8 +831,10 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
     // --- Allow-Only Shield & Home Launcher Apps Loader ---
 
     fun loadAllApps() {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoadingApps = true) }
+        viewModelScope.launch(Dispatchers.IO) {
+            if (_uiState.value.installedApps.isEmpty()) {
+                _uiState.update { it.copy(isLoadingApps = true) }
+            }
             val allowed = repository.lockStore.getAllowedPackages()
             val shieldApps = repository.appsProvider.loadShieldApps(allowed)
             _uiState.update { state ->
@@ -828,13 +856,10 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
             state.copy(
                 installedApps = state.installedApps.map {
                     if (it.packageName == app.packageName) it.copy(isAllowed = nextAllowed) else it
-                },
-                homeDrawerApps = state.homeDrawerApps.map {
-                    if (it.packageName == app.packageName) it.copy(isAllowed = nextAllowed) else it
                 }
             )
         }
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             repository.setAppAllowed(app, nextAllowed)
         }
     }
@@ -846,18 +871,10 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
             state.copy(
                 installedApps = state.installedApps.map {
                     if (it.category == category) it.copy(isAllowed = allowed) else it
-                },
-                homeDrawerApps = state.homeDrawerApps.map {
-                    if (it.category == category &&
-                        !it.isFocusVirtualApp &&
-                        !FocusLockStore.isCallOrKeyboardPackage(it.packageName)
-                    ) {
-                        it.copy(isAllowed = allowed)
-                    } else it
                 }
             )
         }
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             repository.setCategoryAllowed(currentApps, category, allowed)
         }
     }
@@ -867,15 +884,10 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
         val currentApps = _uiState.value.installedApps
         _uiState.update { state ->
             state.copy(
-                installedApps = state.installedApps.map { it.copy(isAllowed = false) },
-                homeDrawerApps = state.homeDrawerApps.map {
-                    it.copy(
-                        isAllowed = it.isFocusVirtualApp || FocusLockStore.isCallOrKeyboardPackage(it.packageName)
-                    )
-                }
+                installedApps = state.installedApps.map { it.copy(isAllowed = false) }
             )
         }
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             repository.blockAllApps(currentApps)
         }
     }

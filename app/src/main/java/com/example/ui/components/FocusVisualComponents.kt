@@ -283,79 +283,92 @@ fun FocusProgressRing(
     val endColor = if (isBreak) palette.accent else palette.coral
 
     Box(
-        modifier = modifier.size(size),
-        contentAlignment = Alignment.Center
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val strokePx = (this.size.minDimension * 0.052f).coerceIn(10.dp.toPx(), 15.dp.toPx())
-            val inset = strokePx / 2f + 10.dp.toPx()
-            val arcSize = Size(this.size.width - inset * 2f, this.size.height - inset * 2f)
-            val topLeft = Offset(inset, inset)
-            val radius = arcSize.minDimension / 2f
+        modifier = modifier
+            .size(size)
+            .drawWithCache {
+                val strokePx = (this.size.minDimension * 0.052f).coerceIn(10.dp.toPx(), 15.dp.toPx())
+                val inset = strokePx / 2f + 10.dp.toPx()
+                val arcSize = Size(this.size.width - inset * 2f, this.size.height - inset * 2f)
+                val topLeft = Offset(inset, inset)
+                val radius = arcSize.minDimension / 2f
+                val innerCircleRadius = (radius - strokePx * 0.85f).coerceAtLeast(10f)
+                val glowRadius = this.size.minDimension * 0.54f
+                val ringCenter = Offset(this.size.width / 2f, this.size.height / 2f)
 
-            drawCircle(
-                brush = Brush.radialGradient(
+                val glowBrush = Brush.radialGradient(
                     colors = listOf(
-                        startColor.copy(alpha = pulseAlpha * 0.34f),
+                        startColor.copy(alpha = 0.28f),
                         Color.Transparent
                     ),
-                    center = center,
-                    radius = this.size.minDimension * 0.54f
-                ),
-                radius = this.size.minDimension * 0.54f,
-                center = center
-            )
-
-            drawCircle(
-                color = palette.surface.copy(alpha = if (palette.isLight) 0.92f else 0.74f),
-                radius = (radius - strokePx * 0.85f).coerceAtLeast(10f),
-                center = center
-            )
-            drawCircle(
-                color = palette.border.copy(alpha = 0.50f),
-                radius = (radius - strokePx * 0.85f).coerceAtLeast(10f),
-                center = center,
-                style = Stroke(width = 1.dp.toPx())
-            )
-
-            drawArc(
-                color = palette.border.copy(alpha = 0.35f),
-                startAngle = 0f,
-                sweepAngle = 360f,
-                useCenter = false,
-                topLeft = topLeft,
-                size = arcSize,
-                style = Stroke(width = strokePx, cap = StrokeCap.Round)
-            )
-
-            val clamped = progress.coerceIn(0f, 1f)
-            val sweep = clamped * 360f
-            if (sweep > 0.5f) {
-                drawArc(
-                    brush = Brush.sweepGradient(
-                        0.0f to startColor,
-                        0.5f to endColor,
-                        0.85f to palette.gold,
-                        1.0f to startColor
-                    ),
-                    startAngle = -90f,
-                    sweepAngle = sweep,
-                    useCenter = false,
-                    topLeft = topLeft,
-                    size = arcSize,
-                    style = Stroke(width = strokePx, cap = StrokeCap.Round)
+                    center = ringCenter,
+                    radius = glowRadius.coerceAtLeast(1f)
                 )
-
-                val tipAngleRad = (-90.0 + sweep) * PI / 180.0
-                val tipX = center.x + (radius * cos(tipAngleRad)).toFloat()
-                val tipY = center.y + (radius * sin(tipAngleRad)).toFloat()
-                drawCircle(
-                    color = Color.White,
-                    radius = strokePx * 0.28f,
-                    center = Offset(tipX, tipY)
+                val arcSweepBrush = Brush.sweepGradient(
+                    0.0f to startColor,
+                    0.5f to endColor,
+                    0.85f to palette.gold,
+                    1.0f to startColor
                 )
-            }
-        }
+                val innerFillColor = palette.surface.copy(alpha = if (palette.isLight) 0.92f else 0.74f)
+                val innerBorderColor = palette.border.copy(alpha = 0.50f)
+                val trackColor = palette.border.copy(alpha = 0.35f)
+                val innerStroke = Stroke(width = 1.dp.toPx())
+                val arcStroke = Stroke(width = strokePx, cap = StrokeCap.Round)
+
+                onDrawBehind {
+                    drawCircle(
+                        brush = glowBrush,
+                        radius = glowRadius,
+                        center = center,
+                        alpha = pulseAlpha
+                    )
+                    drawCircle(
+                        color = innerFillColor,
+                        radius = innerCircleRadius,
+                        center = center
+                    )
+                    drawCircle(
+                        color = innerBorderColor,
+                        radius = innerCircleRadius,
+                        center = center,
+                        style = innerStroke
+                    )
+                    drawArc(
+                        color = trackColor,
+                        startAngle = 0f,
+                        sweepAngle = 360f,
+                        useCenter = false,
+                        topLeft = topLeft,
+                        size = arcSize,
+                        style = arcStroke
+                    )
+
+                    val clamped = progress.coerceIn(0f, 1f)
+                    val sweep = clamped * 360f
+                    if (sweep > 0.5f) {
+                        drawArc(
+                            brush = arcSweepBrush,
+                            startAngle = -90f,
+                            sweepAngle = sweep,
+                            useCenter = false,
+                            topLeft = topLeft,
+                            size = arcSize,
+                            style = arcStroke
+                        )
+
+                        val tipAngleRad = (-90.0 + sweep) * PI / 180.0
+                        val tipX = center.x + (radius * cos(tipAngleRad)).toFloat()
+                        val tipY = center.y + (radius * sin(tipAngleRad)).toFloat()
+                        drawCircle(
+                            color = Color.White,
+                            radius = strokePx * 0.28f,
+                            center = Offset(tipX, tipY)
+                        )
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
 
         Box(
             modifier = Modifier.padding(horizontal = 24.dp),

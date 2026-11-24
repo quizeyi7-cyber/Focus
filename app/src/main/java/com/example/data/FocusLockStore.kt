@@ -154,19 +154,28 @@ class FocusLockStore(context: Context) {
 
     fun hasOwnerFaceEnrolled(): Boolean = getOwnerFaceProfile() != null
 
+    @Volatile
+    private var cachedAllowedPackages: Set<String>? = null
+
     /**
      * Single source of truth for manually allowed apps during Focus.
-     * Always stores a fresh HashSet copy via commit() to avoid SharedPreferences StringSet mutation bugs.
+     * Caches the immutable set in memory for O(1) zero-allocation lookups and writes via .apply()
+     * so toggling apps in the Shield list never stalls the main thread on flash storage I/O.
      */
     fun setAllowedPackages(packages: Set<String>) {
+        val copy = HashSet(packages)
+        cachedAllowedPackages = copy
         prefs.edit()
-            .putStringSet(KEY_WHITELISTED_PACKAGES, HashSet(packages))
-            .commit()
+            .putStringSet(KEY_WHITELISTED_PACKAGES, copy)
+            .apply()
     }
 
     fun getAllowedPackages(): Set<String> {
-        val stored = prefs.getStringSet(KEY_WHITELISTED_PACKAGES, null) ?: return emptySet()
-        return HashSet(stored)
+        cachedAllowedPackages?.let { return it }
+        val stored = prefs.getStringSet(KEY_WHITELISTED_PACKAGES, null)
+        val copy = if (stored != null) HashSet(stored) else emptySet()
+        cachedAllowedPackages = copy
+        return copy
     }
 
     fun isPackageAllowed(packageName: String): Boolean {

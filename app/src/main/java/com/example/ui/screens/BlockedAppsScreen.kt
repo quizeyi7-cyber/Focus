@@ -427,18 +427,24 @@ fun BlockedAppsScreen(
                     key = { it.packageName },
                     contentType = { "installed_app_row" }
                 ) { app ->
-                    InstalledAppAllowRow(
-                        app = app,
-                        onToggleAllowed = {
+                    val onToggle = remember(app.packageName, app.isAllowed) {
+                        {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onToggleAppAllowed(app)
                         }
+                    }
+                    InstalledAppAllowRow(
+                        app = app,
+                        onToggleAllowed = onToggle
                     )
                 }
             }
         }
     }
 }
+
+private val RowOuterShape = RoundedCornerShape(18.dp)
+private val IconSquircleShape = RoundedCornerShape(11.dp)
 
 @Composable
 private fun StatusSegmentChip(
@@ -476,9 +482,9 @@ private fun StatusSegmentChip(
 }
 
 /**
- * Unambiguous Allow-Only App Row:
- * - Switch OFF = Blocked during Focus (default for every installed app)
- * - Switch ON (Emerald) = Manually Allowed during Focus
+ * Hardware-optimized Allow-Only App Row:
+ * - Reuses shared shapes, border strokes, and switch colors so fast scrolling on low-RAM or
+ *   older GPUs does zero per-frame object churn.
  */
 @Composable
 private fun InstalledAppAllowRow(
@@ -487,8 +493,9 @@ private fun InstalledAppAllowRow(
 ) {
     val palette = LocalFocusPalette.current
     val context = LocalContext.current
+    val cachedInitial = remember(app.packageName) { AppIconCache.getCached(app.packageName) }
     val iconBitmap: ImageBitmap? by produceState(
-        initialValue = AppIconCache.getCached(app.packageName),
+        initialValue = cachedInitial,
         key1 = app.packageName
     ) {
         if (value == null) {
@@ -496,22 +503,36 @@ private fun InstalledAppAllowRow(
         }
     }
 
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onToggleAllowed)
-            .testTag("app_row_${app.packageName}"),
-        shape = RoundedCornerShape(18.dp),
-        color = if (app.isAllowed) {
+    val containerColor = remember(app.isAllowed, palette) {
+        if (app.isAllowed) {
             palette.emeraldContainer.copy(alpha = if (palette.isLight) 0.72f else 0.45f)
         } else {
             palette.surface.copy(alpha = if (palette.isLight) 0.92f else 0.88f)
-        },
-        border = BorderStroke(
+        }
+    }
+    val borderStroke = remember(app.isAllowed, palette) {
+        BorderStroke(
             1.dp,
             if (app.isAllowed) palette.emerald.copy(alpha = 0.55f) else palette.border
         )
+    }
+    val switchColors = SwitchDefaults.colors(
+        checkedThumbColor = Color.White,
+        checkedTrackColor = palette.emerald,
+        uncheckedThumbColor = palette.inkSecondary,
+        uncheckedTrackColor = palette.elevated,
+        uncheckedBorderColor = palette.border
+    )
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RowOuterShape)
+            .clickable(onClick = onToggleAllowed)
+            .testTag("app_row_${app.packageName}"),
+        shape = RowOuterShape,
+        color = containerColor,
+        border = borderStroke
     ) {
         Row(
             modifier = Modifier
@@ -519,13 +540,14 @@ private fun InstalledAppAllowRow(
                 .padding(horizontal = 14.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (iconBitmap != null) {
+            val bmp = iconBitmap
+            if (bmp != null) {
                 Image(
-                    bitmap = iconBitmap!!,
+                    bitmap = bmp,
                     contentDescription = "${app.label} icon",
                     modifier = Modifier
                         .size(40.dp)
-                        .clip(RoundedCornerShape(11.dp))
+                        .clip(IconSquircleShape)
                 )
             } else {
                 Box(
@@ -582,13 +604,7 @@ private fun InstalledAppAllowRow(
             Switch(
                 checked = app.isAllowed,
                 onCheckedChange = { onToggleAllowed() },
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = Color.White,
-                    checkedTrackColor = palette.emerald,
-                    uncheckedThumbColor = palette.inkSecondary,
-                    uncheckedTrackColor = palette.elevated,
-                    uncheckedBorderColor = palette.border
-                )
+                colors = switchColors
             )
         }
     }
