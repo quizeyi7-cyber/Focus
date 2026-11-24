@@ -28,7 +28,7 @@ data class InstalledAppInfo(
  * lag-free recomposition while paging across Home screens, App Library, and Smart Search.
  */
 object AppIconCache {
-    private val cache = LruCache<String, ImageBitmap>(140)
+    private val cache = LruCache<String, ImageBitmap>(260)
 
     fun getCached(packageName: String): ImageBitmap? = cache.get(packageName)
 
@@ -57,6 +57,7 @@ class InstalledAppsProvider(private val context: Context) {
     /**
      * Loads all launchable apps for the Shield Allow/Block list.
      * Excludes Focus itself, Settings, other Home launchers, and phone/keyboard packages.
+     * Pre-warms AppIconCache on Dispatchers.IO so Shield list scrolling is 120 FPS lag-free.
      */
     suspend fun loadShieldApps(
         allowedPackages: Set<String>
@@ -95,10 +96,19 @@ class InstalledAppsProvider(private val context: Context) {
             )
         }
 
-        result.sortedWith(
+        val sorted = result.sortedWith(
             compareByDescending<InstalledAppInfo> { it.isAllowed }
                 .thenBy { it.label.lowercase() }
         )
+
+        // Pre-warm icons on IO thread so BlockedAppsScreen LazyColumn scrolling never decodes mid-scroll
+        for (app in sorted.take(120)) {
+            if (!app.isFocusVirtualApp && AppIconCache.getCached(app.packageName) == null) {
+                AppIconCache.loadIcon(context, app.packageName)
+            }
+        }
+
+        sorted
     }
 
     /**
@@ -166,8 +176,8 @@ class InstalledAppsProvider(private val context: Context) {
                 .thenBy { it.label.lowercase() }
         )
 
-        // Pre-warm icons for the first 36 apps on IO thread so HorizontalPager swiping is 120 FPS
-        for (app in sorted.take(36)) {
+        // Pre-warm icons on IO thread so HorizontalPager & App Library swiping/scrolling is 120 FPS
+        for (app in sorted.take(120)) {
             if (!app.isFocusVirtualApp && AppIconCache.getCached(app.packageName) == null) {
                 AppIconCache.loadIcon(context, app.packageName)
             }

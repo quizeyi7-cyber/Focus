@@ -188,6 +188,12 @@ private val STUDY_PRESETS = listOf(
 private val HOME_APP_CATEGORIES = listOf("All", "Study", "Social", "Video", "Games", "Browser", "Apps")
 private const val LAUNCHER_APPWIDGET_HOST_ID = 2048
 
+private class RootCoordinateHolder(
+    var origin: Offset = Offset.Zero,
+    var bounds: Rect? = null,
+    var widthPx: Float = 1080f
+)
+
 data class LauncherFolderGroup(
     val name: String,
     val apps: List<InstalledAppInfo>,
@@ -265,11 +271,10 @@ fun DashboardScreen(
     var newFolderTitle by remember { mutableStateOf("") }
     var assignFolderTargetApp by remember { mutableStateOf<InstalledAppInfo?>(null) }
 
-    // Hold-and-Move (Long-Press & Drag) Real Launcher State
-    val tileBoundsInRoot = remember { mutableStateMapOf<String, Rect>() }
-    val folderBoundsInRoot = remember { mutableStateMapOf<String, Rect>() }
-    var dockBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
-    var rootBoundsWidthPx by remember { mutableFloatStateOf(1080f) }
+    // Hold-and-Move (Long-Press & Drag) Non-Reactive Layout Maps (Zero recomposition on page swipe!)
+    val tileBoundsInRoot = remember { HashMap<String, Rect>(48) }
+    val folderBoundsInRoot = remember { HashMap<String, Rect>(12) }
+    val rootHolder = remember { RootCoordinateHolder() }
 
     var draggingApp by remember { mutableStateOf<InstalledAppInfo?>(null) }
     var dragFingerInRoot by remember { mutableStateOf(Offset.Zero) }
@@ -431,7 +436,7 @@ fun DashboardScreen(
         }
 
         // 2. Check if hovering over the Floating Glass Dock
-        val overDock = dockBoundsInRoot?.contains(fingerRootPos) == true
+        val overDock = rootHolder.bounds?.contains(fingerRootPos) == true
         if (overDock != isDockHovered) {
             isDockHovered = overDock
             if (overDock) {
@@ -448,7 +453,7 @@ fun DashboardScreen(
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 scope.launch { pagerState.animateScrollToPage(prevPage) }
                 return
-            } else if (fingerRootPos.x > (rootBoundsWidthPx - edgeThresholdPx) &&
+            } else if (fingerRootPos.x > (rootHolder.widthPx - edgeThresholdPx) &&
                 pagerState.currentPage < totalPages - 1
             ) {
                 lastEdgePageFlipAtMs = now
@@ -516,7 +521,7 @@ fun DashboardScreen(
         modifier = Modifier
             .fillMaxSize()
             .onGloballyPositioned { coords ->
-                rootBoundsWidthPx = coords.size.width.toFloat().coerceAtLeast(360f)
+                rootHolder.widthPx = coords.size.width.toFloat().coerceAtLeast(360f)
             }
             .combinedClickable(
                 interactionSource = null,
@@ -533,11 +538,11 @@ fun DashboardScreen(
             ),
         contentAlignment = Alignment.TopCenter
     ) {
-        // Multi-layered Android / Realme / iOS Live Mesh Wallpaper with Page-Swipe Parallax
+        // Multi-layered Android / Realme / iOS Live Mesh Wallpaper with Draw-Phase Page-Swipe Parallax
         LauncherWallpaperBackdrop(
             style = prefs.wallpaperStyle,
             isLight = palette.isLight,
-            pageOffset = pagerState.currentPage + pagerState.currentPageOffsetFraction,
+            pageOffsetProvider = { pagerState.currentPage + pagerState.currentPageOffsetFraction },
             modifier = Modifier.fillMaxSize()
         )
 
@@ -971,7 +976,7 @@ fun DashboardScreen(
                 prefs = prefs,
                 isDropTargetHighlighted = isDockHovered,
                 onAppClick = { handleAppClick(it) },
-                onPositionedInRoot = { rect -> dockBoundsInRoot = rect },
+                onPositionedInRoot = { rect -> rootHolder.bounds = rect },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 8.dp)
@@ -1232,13 +1237,15 @@ fun DashboardScreen(
 }
 
 /**
- * Multi-layered GPU Wallpaper Canvas with smooth horizontal page-swipe parallax
+ * Multi-layered GPU Wallpaper Canvas with smooth horizontal page-swipe parallax.
+ * Reads pageOffsetProvider inside drawBehind so page swiping stays 100% in the draw phase
+ * with zero DashboardScreen recompositions.
  */
 @Composable
 private fun LauncherWallpaperBackdrop(
     style: LauncherWallpaperStyle,
     isLight: Boolean,
-    pageOffset: Float,
+    pageOffsetProvider: () -> Float,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalFocusPalette.current
@@ -1274,6 +1281,7 @@ private fun LauncherWallpaperBackdrop(
         modifier = modifier
             .background(baseBrush)
             .drawBehind {
+                val pageOffset = pageOffsetProvider()
                 val parallaxShiftX = -pageOffset * size.width * 0.12f
                 val orb1Center = Offset(
                     x = size.width * 0.22f + parallaxShiftX,
@@ -1969,7 +1977,7 @@ private fun LauncherAppIconTile(
         onDismissQuickMenu?.invoke()
     }
 
-    var tileOriginInRoot by remember { mutableStateOf(Offset.Zero) }
+    val tileCoordHolder = remember { RootCoordinateHolder() }
     val currentOnHoldDragStart by rememberUpdatedState(onHoldDragStart)
     val currentOnHoldDragMove by rememberUpdatedState(onHoldDragMove)
     val currentOnHoldDragEnd by rememberUpdatedState(onHoldDragEnd)
@@ -2000,7 +2008,9 @@ private fun LauncherAppIconTile(
     )
 
     val iconBoxDp = prefs.iconSize.sizeDp.dp
-    val cornerShape = RoundedCornerShape(percent = prefs.iconPack.cornerPercent)
+    val cornerShape = remember(prefs.iconPack.cornerPercent) {
+        RoundedCornerShape(percent = prefs.iconPack.cornerPercent)
+    }
     val monoColorFilter = remember(prefs.iconPack) {
         if (prefs.iconPack == LauncherIconPack.MINIMAL_MONO) {
             ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
@@ -2008,11 +2018,14 @@ private fun LauncherAppIconTile(
     }
 
     Box(
-        modifier = modifier
-            .onGloballyPositioned { coords ->
-                tileOriginInRoot = coords.positionInRoot()
+        modifier = if (onPositionedInRoot != null || onHoldDragStart != null) {
+            modifier.onGloballyPositioned { coords ->
+                tileCoordHolder.origin = coords.positionInRoot()
                 onPositionedInRoot?.invoke(coords.boundsInRoot())
-            },
+            }
+        } else {
+            modifier
+        },
         contentAlignment = Alignment.TopCenter
     ) {
         val gestureModifier = if (onHoldDragStart != null && onHoldDragMove != null && onHoldDragEnd != null) {
@@ -2025,13 +2038,13 @@ private fun LauncherAppIconTile(
                         onDragStart = { startOffset ->
                             currentFingerLocal = startOffset
                             accumulatedDistancePx = 0f
-                            currentOnHoldDragStart?.invoke(tileOriginInRoot + startOffset)
+                            currentOnHoldDragStart?.invoke(tileCoordHolder.origin + startOffset)
                         },
                         onDrag = { change, dragAmount ->
                             change.consume()
                             currentFingerLocal += dragAmount
                             accumulatedDistancePx += dragAmount.getDistance()
-                            currentOnHoldDragMove?.invoke(tileOriginInRoot + currentFingerLocal)
+                            currentOnHoldDragMove?.invoke(tileCoordHolder.origin + currentFingerLocal)
                         },
                         onDragEnd = {
                             currentOnHoldDragEnd?.invoke(accumulatedDistancePx)
@@ -2157,157 +2170,159 @@ private fun LauncherAppIconTile(
             }
         }
 
-        DropdownMenu(
-            expanded = isMenuExpanded,
-            onDismissRequest = { closeMenu() },
-            modifier = Modifier.background(palette.surface)
-        ) {
-            DropdownMenuItem(
-                text = {
-                    Text(
-                        text = if (app.isFocusVirtualApp) "Open Focus App" else "Open ${app.label}",
-                        color = palette.inkPrimary,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = if (app.isFocusVirtualApp) Icons.Rounded.Lock else Icons.Rounded.Apps,
-                        contentDescription = null,
-                        tint = palette.accent
-                    )
-                },
-                onClick = {
-                    closeMenu()
-                    onClick()
-                }
-            )
-
-            if (!app.isFocusVirtualApp) {
+        if (isMenuExpanded) {
+            DropdownMenu(
+                expanded = true,
+                onDismissRequest = { closeMenu() },
+                modifier = Modifier.background(palette.surface)
+            ) {
                 DropdownMenuItem(
                     text = {
                         Text(
-                            text = if (app.isAllowed) "Block during Focus Mode" else "Allow during Focus Mode",
-                            color = if (app.isAllowed) palette.coral else palette.emerald
+                            text = if (app.isFocusVirtualApp) "Open Focus App" else "Open ${app.label}",
+                            color = palette.inkPrimary,
+                            fontWeight = FontWeight.SemiBold
                         )
                     },
                     leadingIcon = {
                         Icon(
-                            imageVector = Icons.Rounded.Shield,
-                            contentDescription = null,
-                            tint = if (app.isAllowed) palette.coral else palette.emerald
-                        )
-                    },
-                    onClick = {
-                        closeMenu()
-                        onToggleAllowed()
-                    }
-                )
-
-                DropdownMenuItem(
-                    text = { Text("Move to Folder...", color = palette.inkPrimary) },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Rounded.Folder,
+                            imageVector = if (app.isFocusVirtualApp) Icons.Rounded.Lock else Icons.Rounded.Apps,
                             contentDescription = null,
                             tint = palette.accent
                         )
                     },
                     onClick = {
                         closeMenu()
-                        onAssignFolder()
+                        onClick()
                     }
                 )
-            }
 
-            DropdownMenuItem(
-                text = {
-                    Text(
-                        text = if (isPinnedInDock) "Remove from Floating Dock" else "Pin to Floating Dock",
-                        color = palette.inkPrimary
+                if (!app.isFocusVirtualApp) {
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = if (app.isAllowed) "Block during Focus Mode" else "Allow during Focus Mode",
+                                color = if (app.isAllowed) palette.coral else palette.emerald
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Shield,
+                                contentDescription = null,
+                                tint = if (app.isAllowed) palette.coral else palette.emerald
+                            )
+                        },
+                        onClick = {
+                            closeMenu()
+                            onToggleAllowed()
+                        }
                     )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Rounded.PushPin,
-                        contentDescription = null,
-                        tint = palette.accent
+
+                    DropdownMenuItem(
+                        text = { Text("Move to Folder...", color = palette.inkPrimary) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Folder,
+                                contentDescription = null,
+                                tint = palette.accent
+                            )
+                        },
+                        onClick = {
+                            closeMenu()
+                            onAssignFolder()
+                        }
                     )
-                },
-                onClick = {
-                    closeMenu()
-                    onTogglePinDock()
                 }
-            )
 
-            DropdownMenuItem(
-                text = { Text("Edit Home / Move Across Pages", color = palette.inkPrimary) },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Rounded.SwapHoriz,
-                        contentDescription = null,
-                        tint = palette.gold
-                    )
-                },
-                onClick = {
-                    closeMenu()
-                    onStartSwap()
-                }
-            )
-
-            DropdownMenuItem(
-                text = { Text("Move Left in Grid", color = palette.inkPrimary) },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = null,
-                        tint = palette.inkSecondary
-                    )
-                },
-                onClick = {
-                    closeMenu()
-                    onMoveStep(-1)
-                }
-            )
-
-            DropdownMenuItem(
-                text = { Text("Move Right in Grid", color = palette.inkPrimary) },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                        contentDescription = null,
-                        tint = palette.inkSecondary
-                    )
-                },
-                onClick = {
-                    closeMenu()
-                    onMoveStep(1)
-                }
-            )
-
-            if (!app.isFocusVirtualApp) {
                 DropdownMenuItem(
-                    text = { Text("System App Info", color = palette.inkSecondary) },
+                    text = {
+                        Text(
+                            text = if (isPinnedInDock) "Remove from Floating Dock" else "Pin to Floating Dock",
+                            color = palette.inkPrimary
+                        )
+                    },
                     leadingIcon = {
                         Icon(
-                            imageVector = Icons.Rounded.Info,
+                            imageVector = Icons.Rounded.PushPin,
+                            contentDescription = null,
+                            tint = palette.accent
+                        )
+                    },
+                    onClick = {
+                        closeMenu()
+                        onTogglePinDock()
+                    }
+                )
+
+                DropdownMenuItem(
+                    text = { Text("Edit Home / Move Across Pages", color = palette.inkPrimary) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.SwapHoriz,
+                            contentDescription = null,
+                            tint = palette.gold
+                        )
+                    },
+                    onClick = {
+                        closeMenu()
+                        onStartSwap()
+                    }
+                )
+
+                DropdownMenuItem(
+                    text = { Text("Move Left in Grid", color = palette.inkPrimary) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = null,
                             tint = palette.inkSecondary
                         )
                     },
                     onClick = {
                         closeMenu()
-                        try {
-                            PermissionHelper.markExternalNavigation()
-                            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                                data = Uri.fromParts("package", app.packageName, null)
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            }
-                            context.startActivity(intent)
-                        } catch (_: Exception) {
-                        }
+                        onMoveStep(-1)
                     }
                 )
+
+                DropdownMenuItem(
+                    text = { Text("Move Right in Grid", color = palette.inkPrimary) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                            contentDescription = null,
+                            tint = palette.inkSecondary
+                        )
+                    },
+                    onClick = {
+                        closeMenu()
+                        onMoveStep(1)
+                    }
+                )
+
+                if (!app.isFocusVirtualApp) {
+                    DropdownMenuItem(
+                        text = { Text("System App Info", color = palette.inkSecondary) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Info,
+                                contentDescription = null,
+                                tint = palette.inkSecondary
+                            )
+                        },
+                        onClick = {
+                            closeMenu()
+                            try {
+                                PermissionHelper.markExternalNavigation()
+                                val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                    data = Uri.fromParts("package", app.packageName, null)
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                                context.startActivity(intent)
+                            } catch (_: Exception) {
+                            }
+                        }
+                    )
+                }
             }
         }
     }

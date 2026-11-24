@@ -654,196 +654,137 @@ fun SettingsScreen(
                 }
             }
 
-            item(key = "settings_permissions_list") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PermissionSetupRow(
-                        icon = Icons.Rounded.CameraFront,
-                        title = "Camera",
-                        subtitle = "Fast anti-spoof Face Lock",
-                        granted = uiState.permissions.cameraGranted,
-                        testTag = "settings_perm_camera",
-                        onClick = {
-                            PermissionHelper.markExternalNavigation()
-                            cameraLauncher.launch(Manifest.permission.CAMERA)
-                        }
-                    )
-                    PermissionSetupRow(
-                        icon = Icons.Rounded.QueryStats,
-                        title = "Usage Access",
-                        subtitle = "Auto-closes disallowed apps & Settings",
-                        granted = uiState.permissions.usageAccessGranted,
-                        testTag = "settings_perm_usage",
-                        onClick = {
-                            PermissionHelper.launchSafe(
-                                context,
-                                PermissionHelper.usageAccessIntent(context),
-                                Settings.ACTION_USAGE_ACCESS_SETTINGS
-                            )
-                        }
-                    )
-                    PermissionSetupRow(
-                        icon = Icons.Rounded.Layers,
-                        title = "Display Over Other Apps",
-                        subtitle = "Smooth Focus Shield overlay",
-                        granted = uiState.permissions.overlayGranted,
-                        testTag = "settings_perm_overlay",
-                        onClick = {
-                            PermissionHelper.launchSafe(
-                                context,
-                                PermissionHelper.overlaySettingsIntent(context),
-                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION
-                            )
-                        }
-                    )
-                    PermissionSetupRow(
-                        icon = Icons.Rounded.AccessibilityNew,
-                        title = "Accessibility Guard",
-                        subtitle = "0% idle when off • Strict anti-tamper during Focus",
-                        granted = uiState.permissions.accessibilityGranted,
-                        testTag = "settings_perm_accessibility",
-                        onClick = {
-                            PermissionHelper.launchSafe(context, PermissionHelper.accessibilitySettingsIntent())
-                        }
-                    )
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !uiState.permissions.accessibilityGranted) {
-                        RestrictedSettingsGuideCard(
-                            onOpenAppInfo = {
-                                PermissionHelper.launchSafe(context, PermissionHelper.appInfoSettingsIntent(context))
-                            }
+            item(key = "settings_perm_camera", contentType = "permission_row") {
+                PermissionSetupRow(
+                    icon = Icons.Rounded.CameraFront,
+                    title = "Camera",
+                    subtitle = "Fast anti-spoof Face Lock",
+                    granted = uiState.permissions.cameraGranted,
+                    testTag = "settings_perm_camera",
+                    onClick = {
+                        PermissionHelper.markExternalNavigation()
+                        cameraLauncher.launch(Manifest.permission.CAMERA)
+                    }
+                )
+            }
+
+            item(key = "settings_perm_usage", contentType = "permission_row") {
+                PermissionSetupRow(
+                    icon = Icons.Rounded.QueryStats,
+                    title = "Usage Access",
+                    subtitle = "Auto-closes disallowed apps & Settings",
+                    granted = uiState.permissions.usageAccessGranted,
+                    testTag = "settings_perm_usage",
+                    onClick = {
+                        PermissionHelper.launchSafe(
+                            context,
+                            PermissionHelper.usageAccessIntent(context),
+                            Settings.ACTION_USAGE_ACCESS_SETTINGS
                         )
                     }
-                    PermissionSetupRow(
-                        icon = Icons.Rounded.NotificationsPaused,
-                        title = "Call-Safe Do Not Disturb",
-                        subtitle = "Silences app notifications while keeping calls",
-                        granted = uiState.permissions.dndPolicyGranted,
-                        testTag = "settings_perm_dnd",
-                        onClick = {
-                            PermissionHelper.launchSafe(context, PermissionHelper.dndPolicySettingsIntent())
-                        }
-                    )
-                    PermissionSetupRow(
-                        icon = Icons.Rounded.AdminPanelSettings,
-                        title = "Device Admin",
-                        subtitle = "Prevents uninstalling Focus during sessions",
-                        granted = uiState.permissions.deviceAdminActive,
-                        testTag = "settings_perm_admin",
-                        onClick = {
-                            PermissionHelper.markExternalNavigation()
-                            try {
-                                adminLauncher.launch(PermissionHelper.deviceAdminIntent(context))
-                            } catch (_: Exception) {
-                            }
-                        }
-                    )
-                    PermissionSetupRow(
-                        icon = Icons.Rounded.BatteryChargingFull,
-                        title = "Battery Protection (Active Only)",
-                        subtitle = "Zero background activity when Focus is OFF",
-                        granted = uiState.permissions.batteryUnrestricted,
-                        testTag = "settings_perm_battery",
-                        onClick = {
-                            PermissionHelper.launchSafe(
-                                context,
-                                PermissionHelper.batteryOptimizationIntent(context),
-                                Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS
-                            )
-                        }
-                    )
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        PermissionSetupRow(
-                            icon = Icons.Rounded.Security,
-                            title = "Timer Status Notification",
-                            subtitle = "Shows live countdown while locked",
-                            granted = uiState.permissions.postNotificationsGranted,
-                            testTag = "settings_perm_notif",
-                            onClick = {
-                                PermissionHelper.markExternalNavigation()
-                                notificationsLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                            }
+                )
+            }
+
+            item(key = "settings_perm_overlay", contentType = "permission_row") {
+                PermissionSetupRow(
+                    icon = Icons.Rounded.Layers,
+                    title = "Display Over Other Apps",
+                    subtitle = "Smooth Focus Shield overlay",
+                    granted = uiState.permissions.overlayGranted,
+                    testTag = "settings_perm_overlay",
+                    onClick = {
+                        PermissionHelper.launchSafe(
+                            context,
+                            PermissionHelper.overlaySettingsIntent(context),
+                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION
                         )
                     }
+                )
+            }
+
+            item(key = "settings_perm_accessibility", contentType = "permission_row") {
+                PermissionSetupRow(
+                    icon = Icons.Rounded.AccessibilityNew,
+                    title = "Accessibility Guard",
+                    subtitle = "0% idle when off • Strict anti-tamper during Focus",
+                    granted = uiState.permissions.accessibilityGranted,
+                    testTag = "settings_perm_accessibility",
+                    onClick = {
+                        PermissionHelper.launchSafe(context, PermissionHelper.accessibilitySettingsIntent())
+                    }
+                )
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !uiState.permissions.accessibilityGranted) {
+                item(key = "settings_restricted_guide", contentType = "restricted_guide") {
+                    RestrictedSettingsGuideCard(
+                        onOpenAppInfo = {
+                            PermissionHelper.launchSafe(context, PermissionHelper.appInfoSettingsIntent(context))
+                        }
+                    )
                 }
             }
 
-            // 5. Offline Privacy, Zero-Background Battery Guarantee & Clean Update Unlocker
-            item(key = "settings_privacy_footer") {
-                GlassObsidianCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    cornerRadius = 20.dp
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.VerifiedUser,
-                                contentDescription = null,
-                                tint = palette.emerald,
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column {
-                                Text(
-                                    text = "100% Offline & Zero-Idle Battery Saver",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = palette.inkPrimary
-                                )
-                                Text(
-                                    text = "No internet permission, no cloud tracking, and zero background services when Focus mode is off.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = palette.inkSecondary
-                                )
-                            }
-                        }
+            item(key = "settings_perm_dnd", contentType = "permission_row") {
+                PermissionSetupRow(
+                    icon = Icons.Rounded.NotificationsPaused,
+                    title = "Call-Safe Do Not Disturb",
+                    subtitle = "Silences app notifications while keeping calls",
+                    granted = uiState.permissions.dndPolicyGranted,
+                    testTag = "settings_perm_dnd",
+                    onClick = {
+                        PermissionHelper.launchSafe(context, PermissionHelper.dndPolicySettingsIntent())
+                    }
+                )
+            }
 
-                        if (uiState.activeSession == null && uiState.permissions.deviceAdminActive) {
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .iosSpringClick {
-                                        PermissionHelper.deactivateDeviceAdmin(context)
-                                        onRefreshPermissions()
-                                    }
-                                    .testTag("settings_unlock_admin_for_update"),
-                                shape = RoundedCornerShape(14.dp),
-                                color = palette.elevated,
-                                border = BorderStroke(1.dp, palette.border)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "Pause Device Admin for Clean APK Update",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.Bold,
-                                            color = palette.inkPrimary
-                                        )
-                                        Text(
-                                            text = "Temporarily releases Device Admin if replacing an older APK build",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = palette.inkSecondary
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = "Unlock",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = palette.accent
-                                    )
-                                }
-                            }
+            item(key = "settings_perm_admin", contentType = "permission_row") {
+                PermissionSetupRow(
+                    icon = Icons.Rounded.AdminPanelSettings,
+                    title = "Device Admin",
+                    subtitle = "Prevents uninstalling Focus during sessions",
+                    granted = uiState.permissions.deviceAdminActive,
+                    testTag = "settings_perm_admin",
+                    onClick = {
+                        PermissionHelper.markExternalNavigation()
+                        try {
+                            adminLauncher.launch(PermissionHelper.deviceAdminIntent(context))
+                        } catch (_: Exception) {
                         }
                     }
+                )
+            }
+
+            item(key = "settings_perm_battery", contentType = "permission_row") {
+                PermissionSetupRow(
+                    icon = Icons.Rounded.BatteryChargingFull,
+                    title = "Battery Protection (Active Only)",
+                    subtitle = "Zero background activity when Focus is OFF",
+                    granted = uiState.permissions.batteryUnrestricted,
+                    testTag = "settings_perm_battery",
+                    onClick = {
+                        PermissionHelper.launchSafe(
+                            context,
+                            PermissionHelper.batteryOptimizationIntent(context),
+                            Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS
+                        )
+                    }
+                )
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                item(key = "settings_perm_notif", contentType = "permission_row") {
+                    PermissionSetupRow(
+                        icon = Icons.Rounded.Security,
+                        title = "Timer Status Notification",
+                        subtitle = "Shows live countdown while locked",
+                        granted = uiState.permissions.postNotificationsGranted,
+                        testTag = "settings_perm_notif",
+                        onClick = {
+                            PermissionHelper.markExternalNavigation()
+                            notificationsLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    )
                 }
             }
         }

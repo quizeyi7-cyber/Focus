@@ -49,7 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -108,7 +108,8 @@ fun Modifier.iosSpringClick(
 
 /**
  * Multi-theme ambient atmospheric glass canvas that adapts smoothly across all 5 Focus themes
- * (including Arctic Frost light glass).
+ * (including Arctic Frost light glass). Uses drawWithCache so native RadialGradient shaders are
+ * allocated once per layout/theme change instead of on every scroll frame.
  */
 @Composable
 fun FocusAtmosphereBackground(
@@ -119,36 +120,42 @@ fun FocusAtmosphereBackground(
     val palette = LocalFocusPalette.current
     val topGlowAlpha = if (palette.isLight) 0.16f else 0.22f
     val bottomGlowAlpha = if (palette.isLight) 0.10f else 0.13f
+    val topColor = (if (isLockedMode) palette.coral else palette.accent).copy(alpha = topGlowAlpha)
+    val bottomColor = (if (isLockedMode) palette.accent else palette.coral).copy(alpha = bottomGlowAlpha)
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(palette.canvas)
-            .drawBehind {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            (if (isLockedMode) palette.coral else palette.accent).copy(alpha = topGlowAlpha),
-                            Color.Transparent
-                        ),
-                        center = Offset(size.width * 0.5f, size.height * 0.08f),
-                        radius = size.maxDimension * 0.65f
-                    ),
-                    radius = size.maxDimension * 0.65f,
-                    center = Offset(size.width * 0.5f, size.height * 0.08f)
+            .drawWithCache {
+                val topCenter = Offset(size.width * 0.5f, size.height * 0.08f)
+                val topRadius = (size.maxDimension * 0.65f).coerceAtLeast(1f)
+                val topBrush = Brush.radialGradient(
+                    colors = listOf(topColor, Color.Transparent),
+                    center = topCenter,
+                    radius = topRadius
                 )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            (if (isLockedMode) palette.accent else palette.coral).copy(alpha = bottomGlowAlpha),
-                            Color.Transparent
-                        ),
-                        center = Offset(size.width * 0.88f, size.height * 0.88f),
-                        radius = size.maxDimension * 0.52f
-                    ),
-                    radius = size.maxDimension * 0.52f,
-                    center = Offset(size.width * 0.88f, size.height * 0.88f)
+
+                val bottomCenter = Offset(size.width * 0.88f, size.height * 0.88f)
+                val bottomRadius = (size.maxDimension * 0.52f).coerceAtLeast(1f)
+                val bottomBrush = Brush.radialGradient(
+                    colors = listOf(bottomColor, Color.Transparent),
+                    center = bottomCenter,
+                    radius = bottomRadius
                 )
+
+                onDrawBehind {
+                    drawCircle(
+                        brush = topBrush,
+                        radius = topRadius,
+                        center = topCenter
+                    )
+                    drawCircle(
+                        brush = bottomBrush,
+                        radius = bottomRadius,
+                        center = bottomCenter
+                    )
+                }
             }
     ) {
         content()
@@ -157,6 +164,7 @@ fun FocusAtmosphereBackground(
 
 /**
  * Theme-adaptive iOS Frosted Glass card container with subtle specular top edge and crisp depth.
+ * Caches shape and gradient brushes via remember() for zero allocations during fast LazyColumn scrolling.
  */
 @Composable
 fun GlassObsidianCard(
@@ -168,38 +176,42 @@ fun GlassObsidianCard(
 ) {
     val palette = LocalFocusPalette.current
     val baseColor = containerColor ?: palette.surface
-    val shape = RoundedCornerShape(cornerRadius)
-    val borderBrush = if (accentBorderColor != null) {
-        Brush.verticalGradient(
-            listOf(
-                accentBorderColor.copy(alpha = 0.68f),
-                accentBorderColor.copy(alpha = 0.22f)
+    val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
+    val borderBrush = remember(accentBorderColor, palette) {
+        if (accentBorderColor != null) {
+            Brush.verticalGradient(
+                listOf(
+                    accentBorderColor.copy(alpha = 0.68f),
+                    accentBorderColor.copy(alpha = 0.22f)
+                )
             )
-        )
-    } else {
-        Brush.verticalGradient(
-            listOf(
-                palette.specularBorder,
-                palette.border.copy(alpha = if (palette.isLight) 0.85f else 0.55f),
-                palette.border.copy(alpha = if (palette.isLight) 0.45f else 0.24f)
+        } else {
+            Brush.verticalGradient(
+                listOf(
+                    palette.specularBorder,
+                    palette.border.copy(alpha = if (palette.isLight) 0.85f else 0.55f),
+                    palette.border.copy(alpha = if (palette.isLight) 0.45f else 0.24f)
+                )
             )
-        )
+        }
     }
 
-    val fillBrush = if (palette.isLight) {
-        Brush.verticalGradient(
-            listOf(
-                baseColor.copy(alpha = 0.96f),
-                baseColor.copy(alpha = 0.86f)
+    val fillBrush = remember(baseColor, palette) {
+        if (palette.isLight) {
+            Brush.verticalGradient(
+                listOf(
+                    baseColor.copy(alpha = 0.96f),
+                    baseColor.copy(alpha = 0.86f)
+                )
             )
-        )
-    } else {
-        Brush.verticalGradient(
-            listOf(
-                palette.glassHighlight.copy(alpha = 0.52f),
-                baseColor.copy(alpha = 0.92f)
+        } else {
+            Brush.verticalGradient(
+                listOf(
+                    palette.glassHighlight.copy(alpha = 0.52f),
+                    baseColor.copy(alpha = 0.92f)
+                )
             )
-        )
+        }
     }
 
     Column(
