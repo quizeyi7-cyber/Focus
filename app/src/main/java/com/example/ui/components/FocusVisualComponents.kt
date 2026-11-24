@@ -355,7 +355,8 @@ fun FocusProgressRing(
 }
 
 /**
- * Display-Zoom & Large-Font-Scale resilient Hours / Minutes stepper card.
+ * Display-Zoom & Small-Screen resilient Hours / Minutes stepper card.
+ * Prevents overlapping minus, number, and plus controls across all screen widths and font scales.
  */
 @Composable
 fun DurationStepperUnit(
@@ -373,19 +374,23 @@ fun DurationStepperUnit(
 
     GlassObsidianCard(
         modifier = modifier,
-        cornerRadius = 22.dp,
+        cornerRadius = 20.dp,
         containerColor = palette.elevated
     ) {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 14.dp)
+                .padding(horizontal = 10.dp, vertical = 12.dp)
         ) {
-            val isCompactSlot = maxWidth < 168.dp || fontScale >= 1.35f
+            val isVeryCompact = maxWidth < 142.dp || fontScale >= 1.35f
+            val isCompactSlot = maxWidth < 168.dp || fontScale >= 1.2f
+            val buttonSize = if (isVeryCompact) 34.dp else 38.dp
+            val iconSize = if (isVeryCompact) 17.dp else 19.dp
             val digitSize = when {
-                fontScale >= 1.5f -> 24.sp
-                isCompactSlot -> 26.sp
-                else -> 32.sp
+                fontScale >= 1.45f -> 20.sp
+                isVeryCompact -> 22.sp
+                isCompactSlot -> 24.sp
+                else -> 28.sp
             }
 
             Column(
@@ -396,11 +401,11 @@ fun DurationStepperUnit(
                     text = label.uppercase(),
                     style = MaterialTheme.typography.labelSmall,
                     color = palette.inkSecondary,
-                    letterSpacing = 1.2.sp,
+                    letterSpacing = 1.1.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -408,9 +413,9 @@ fun DurationStepperUnit(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(buttonSize)
                             .clip(CircleShape)
-                            .background(palette.surface.copy(alpha = 0.8f))
+                            .background(palette.surface.copy(alpha = 0.85f))
                             .border(1.dp, palette.border, CircleShape)
                             .clickable {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -423,30 +428,34 @@ fun DurationStepperUnit(
                             imageVector = Icons.Rounded.Remove,
                             contentDescription = "Decrease $label",
                             tint = palette.inkPrimary,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(iconSize)
                         )
                     }
 
-                    Text(
-                        text = String.format(java.util.Locale.US, "%02d", value),
-                        fontFamily = JetBrainsMonoFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = digitSize,
-                        color = palette.inkPrimary,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        softWrap = false,
+                    Box(
                         modifier = Modifier
                             .weight(1f)
-                            .padding(horizontal = 4.dp)
-                    )
+                            .padding(horizontal = 4.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = String.format(java.util.Locale.US, "%02d", value),
+                            fontFamily = JetBrainsMonoFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = digitSize,
+                            color = palette.inkPrimary,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
 
                     Box(
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(buttonSize)
                             .clip(CircleShape)
-                            .background(palette.accent.copy(alpha = 0.20f))
-                            .border(1.dp, palette.accent.copy(alpha = 0.55f), CircleShape)
+                            .background(palette.accent.copy(alpha = 0.22f))
+                            .border(1.dp, palette.accent.copy(alpha = 0.60f), CircleShape)
                             .clickable {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onIncrement()
@@ -458,7 +467,7 @@ fun DurationStepperUnit(
                             imageVector = Icons.Rounded.Add,
                             contentDescription = "Increase $label",
                             tint = palette.inkPrimary,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(iconSize)
                         )
                     }
                 }

@@ -379,17 +379,27 @@ class FocusMonitorService : Service() {
             if (lockStore.previousDndFilter == -1) {
                 lockStore.previousDndFilter = nm.currentInterruptionFilter
                 val prevPolicy = nm.notificationPolicy
-                lockStore.savePreviousDndPolicy(
-                    categories = prevPolicy.priorityCategories,
-                    callSenders = prevPolicy.priorityCallSenders,
-                    messageSenders = prevPolicy.priorityMessageSenders,
-                    suppressedEffects = prevPolicy.suppressedVisualEffects
-                )
+                if (prevPolicy != null) {
+                    lockStore.savePreviousDndPolicy(
+                        categories = prevPolicy.priorityCategories,
+                        callSenders = prevPolicy.priorityCallSenders,
+                        messageSenders = prevPolicy.priorityMessageSenders,
+                        suppressedEffects = prevPolicy.suppressedVisualEffects
+                    )
+                }
+            }
+            var categories = NotificationManager.Policy.PRIORITY_CATEGORY_CALLS or
+                NotificationManager.Policy.PRIORITY_CATEGORY_REPEAT_CALLERS or
+                NotificationManager.Policy.PRIORITY_CATEGORY_ALARMS
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                // Critical: Keep MEDIA and SYSTEM audio categories enabled so physical volume buttons
+                // can freely increase/decrease volume while DND silences app notification chimes!
+                categories = categories or
+                    NotificationManager.Policy.PRIORITY_CATEGORY_MEDIA or
+                    NotificationManager.Policy.PRIORITY_CATEGORY_SYSTEM
             }
             val callSafePolicy = NotificationManager.Policy(
-                NotificationManager.Policy.PRIORITY_CATEGORY_CALLS or
-                    NotificationManager.Policy.PRIORITY_CATEGORY_REPEAT_CALLERS or
-                    NotificationManager.Policy.PRIORITY_CATEGORY_ALARMS,
+                categories,
                 NotificationManager.Policy.PRIORITY_SENDERS_ANY,
                 NotificationManager.Policy.PRIORITY_SENDERS_STARRED
             )
@@ -400,11 +410,12 @@ class FocusMonitorService : Service() {
     }
 
     private fun enforceCallSafeDndStillActive() {
+        if (!lockStore.suppressNotifications) return
         if (!PermissionHelper.hasDndPolicyAccess(this)) return
         try {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
             if (nm.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_ALL) {
-                nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
+                enableCallSafePriorityDnd()
                 lockStore.incrementBlockedNotifications()
             }
         } catch (_: Exception) {
@@ -413,22 +424,44 @@ class FocusMonitorService : Service() {
 
     private fun restoreDoNotDisturb() {
         if (!PermissionHelper.hasDndPolicyAccess(this)) return
-        val prev = lockStore.previousDndFilter
-        if (prev != -1) {
-            try {
-                val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-                val savedPolicy = lockStore.getPreviousDndPolicy()
-                if (nm != null && savedPolicy != null) {
+        try {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            val prev = lockStore.previousDndFilter
+            val savedPolicy = lockStore.getPreviousDndPolicy()
+            if (savedPolicy != null) {
+                var restoredCategories = savedPolicy[0]
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    restoredCategories = restoredCategories or
+                        NotificationManager.Policy.PRIORITY_CATEGORY_MEDIA or
+                        NotificationManager.Policy.PRIORITY_CATEGORY_SYSTEM
+                }
+                nm.notificationPolicy = NotificationManager.Policy(
+                    restoredCategories,
+                    savedPolicy[1],
+                    savedPolicy[2],
+                    savedPolicy[3]
+                )
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val currentPolicy = nm.notificationPolicy
+                if (currentPolicy != null) {
+                    val fixedCategories = currentPolicy.priorityCategories or
+                        NotificationManager.Policy.PRIORITY_CATEGORY_MEDIA or
+                        NotificationManager.Policy.PRIORITY_CATEGORY_SYSTEM
                     nm.notificationPolicy = NotificationManager.Policy(
-                        savedPolicy[0],
-                        savedPolicy[1],
-                        savedPolicy[2],
-                        savedPolicy[3]
+                        fixedCategories,
+                        currentPolicy.priorityCallSenders,
+                        currentPolicy.priorityMessageSenders,
+                        currentPolicy.suppressedVisualEffects
                     )
                 }
-                nm?.setInterruptionFilter(prev)
-            } catch (_: Exception) {
             }
+            if (prev != -1) {
+                nm.setInterruptionFilter(prev)
+            } else if (nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL) {
+                nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
+            }
+        } catch (_: Exception) {
+        } finally {
             lockStore.previousDndFilter = -1
             lockStore.clearPreviousDndPolicy()
         }
@@ -532,7 +565,28 @@ class FocusMonitorService : Service() {
 
         fun stopIfInactive(context: Context) {
             if (!FocusLockStore(context).isSessionActiveFast()) {
+                ensureVolumeCategoriesUnlocked(context)
                 stop(context)
+            }
+        }
+
+        fun ensureVolumeCategoriesUnlocked(context: Context) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
+            if (!PermissionHelper.hasDndPolicyAccess(context)) return
+            try {
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+                val currentPolicy = nm.notificationPolicy ?: return
+                val required = NotificationManager.Policy.PRIORITY_CATEGORY_MEDIA or
+                    NotificationManager.Policy.PRIORITY_CATEGORY_SYSTEM
+                if ((currentPolicy.priorityCategories and required) != required) {
+                    nm.notificationPolicy = NotificationManager.Policy(
+                        currentPolicy.priorityCategories or required,
+                        currentPolicy.priorityCallSenders,
+                        currentPolicy.priorityMessageSenders,
+                        currentPolicy.suppressedVisualEffects
+                    )
+                }
+            } catch (_: Exception) {
             }
         }
 
