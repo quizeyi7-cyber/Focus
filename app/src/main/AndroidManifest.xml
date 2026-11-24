@@ -9,9 +9,12 @@
         android:name="android.hardware.camera.front"
         android:required="false" />
 
-    <!-- Strictly offline: remove any transitive INTERNET permission from SDK libraries -->
+    <!-- Strictly offline: remove any transitive INTERNET or network permissions from SDK libraries -->
     <uses-permission
         android:name="android.permission.INTERNET"
+        tools:node="remove" />
+    <uses-permission
+        android:name="android.permission.ACCESS_NETWORK_STATE"
         tools:node="remove" />
 
     <!-- Maximum strict focus, anti-tamper & always-on background permissions -->

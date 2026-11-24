@@ -389,7 +389,10 @@ private fun FocusAppRoot(
                         onCreateCustomFolder = viewModel::createCustomFolder,
                         onDeleteCustomFolder = viewModel::deleteCustomFolder,
                         onAssignAppToFolder = viewModel::assignAppToFolder,
-                        onResetToSmartLauncherOrder = viewModel::resetToSmartLauncherOrder
+                        onResetToSmartLauncherOrder = viewModel::resetToSmartLauncherOrder,
+                        onSetDrawerStyle = viewModel::setDrawerStyle,
+                        onToggleHiddenApp = viewModel::toggleHiddenApp,
+                        onSetShowHiddenApps = viewModel::setShowHiddenApps
                     )
                 }
             }

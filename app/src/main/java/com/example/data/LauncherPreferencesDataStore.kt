@@ -89,6 +89,20 @@ enum class BuiltInWidgetType(
     MUSIC("music", "Music Player")
 }
 
+enum class SupernovaDrawerStyle(
+    val id: String,
+    val title: String
+) {
+    GRID("grid", "Vertical Grid"),
+    LIST("list", "A-Z List"),
+    PAGES("pages", "Horizontal Pages");
+
+    companion object {
+        fun fromId(id: String?): SupernovaDrawerStyle =
+            entries.firstOrNull { it.id == id } ?: GRID
+    }
+}
+
 data class LauncherPreferences(
     val wallpaperStyle: LauncherWallpaperStyle = LauncherWallpaperStyle.IOS_CUPERTINO,
     val iconPack: LauncherIconPack = LauncherIconPack.IOS_SQUIRCLE,
@@ -103,14 +117,17 @@ data class LauncherPreferences(
     val activeAppWidgetId: Int = -1,
     val showSmartFolders: Boolean = true,
     val customFolderNames: List<String> = emptyList(),
-    val appFolderAssignments: Map<String, String> = emptyMap()
+    val appFolderAssignments: Map<String, String> = emptyMap(),
+    val drawerStyle: SupernovaDrawerStyle = SupernovaDrawerStyle.GRID,
+    val hiddenPackages: Set<String> = emptySet(),
+    val showHiddenAppsInDrawer: Boolean = false
 )
 
 /**
- * Reactive Jetpack DataStore backing all iOS + Realme UI 6.0 launcher customizations:
- * wallpapers, icon packs, icon size, grid columns, app label visibility, widget sizes,
- * floating 4-icon dock favorites, drag/swap custom icon positions, recent apps,
- * Android AppWidget IDs, and Smart / Custom Folders.
+ * Reactive Jetpack DataStore backing Supernova Launcher + Focus customizations:
+ * wallpapers, icon packs, icon size, grid columns, app label visibility, drawer layout style
+ * (Vertical Grid / A-Z List / Horizontal Pages), hidden apps, multi-page dock favorites,
+ * drag/swap custom icon positions, recent apps, Android AppWidget IDs, and Smart / Custom Folders.
  */
 class LauncherPreferencesDataStore(private val context: Context) {
 
@@ -136,8 +153,32 @@ class LauncherPreferencesDataStore(private val context: Context) {
             activeAppWidgetId = prefs[KEY_ACTIVE_APP_WIDGET_ID] ?: -1,
             showSmartFolders = prefs[KEY_SHOW_SMART_FOLDERS] ?: true,
             customFolderNames = parseList(prefs[KEY_CUSTOM_FOLDER_NAMES]),
-            appFolderAssignments = parseMap(prefs[KEY_APP_FOLDER_ASSIGNMENTS])
+            appFolderAssignments = parseMap(prefs[KEY_APP_FOLDER_ASSIGNMENTS]),
+            drawerStyle = SupernovaDrawerStyle.fromId(prefs[KEY_DRAWER_STYLE]),
+            hiddenPackages = parseList(prefs[KEY_HIDDEN_PACKAGES]).toSet(),
+            showHiddenAppsInDrawer = prefs[KEY_SHOW_HIDDEN_APPS] ?: false
         )
+    }
+
+    suspend fun setDrawerStyle(style: SupernovaDrawerStyle) {
+        context.launcherDataStore.edit { it[KEY_DRAWER_STYLE] = style.id }
+    }
+
+    suspend fun toggleHiddenApp(packageName: String) {
+        if (packageName == FOCUS_HUB_VIRTUAL_PACKAGE) return
+        context.launcherDataStore.edit { prefs ->
+            val current = parseList(prefs[KEY_HIDDEN_PACKAGES]).toMutableSet()
+            if (current.contains(packageName)) {
+                current.remove(packageName)
+            } else {
+                current.add(packageName)
+            }
+            prefs[KEY_HIDDEN_PACKAGES] = current.joinToString(",")
+        }
+    }
+
+    suspend fun setShowHiddenApps(show: Boolean) {
+        context.launcherDataStore.edit { it[KEY_SHOW_HIDDEN_APPS] = show }
     }
 
     suspend fun setWallpaperStyle(style: LauncherWallpaperStyle) {
@@ -183,7 +224,7 @@ class LauncherPreferencesDataStore(private val context: Context) {
 
     suspend fun setDockPackages(packages: List<String>) {
         context.launcherDataStore.edit { prefs ->
-            prefs[KEY_DOCK_PACKAGES] = packages.distinct().take(4).joinToString(",")
+            prefs[KEY_DOCK_PACKAGES] = packages.distinct().take(8).joinToString(",")
         }
     }
 
@@ -192,7 +233,7 @@ class LauncherPreferencesDataStore(private val context: Context) {
         if (mutable.contains(packageName)) {
             mutable.remove(packageName)
         } else {
-            if (mutable.size >= 4) {
+            if (mutable.size >= 8) {
                 mutable.removeAt(mutable.lastIndex)
             }
             mutable.add(packageName)
@@ -312,5 +353,8 @@ class LauncherPreferencesDataStore(private val context: Context) {
         private val KEY_SHOW_SMART_FOLDERS = booleanPreferencesKey("show_smart_folders")
         private val KEY_CUSTOM_FOLDER_NAMES = stringPreferencesKey("custom_folder_names")
         private val KEY_APP_FOLDER_ASSIGNMENTS = stringPreferencesKey("app_folder_assignments")
+        private val KEY_DRAWER_STYLE = stringPreferencesKey("supernova_drawer_style")
+        private val KEY_HIDDEN_PACKAGES = stringPreferencesKey("supernova_hidden_packages")
+        private val KEY_SHOW_HIDDEN_APPS = booleanPreferencesKey("supernova_show_hidden_apps")
     }
 }

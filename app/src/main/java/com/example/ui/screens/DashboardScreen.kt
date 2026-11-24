@@ -148,6 +148,13 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.rounded.Calculate
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.ViewCarousel
+import androidx.compose.material.icons.rounded.ViewList
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import com.example.data.AppIconCache
 import com.example.data.BuiltInWidgetType
 import com.example.data.InstalledAppInfo
@@ -157,6 +164,7 @@ import com.example.data.LauncherPreferences
 import com.example.data.LauncherWallpaperStyle
 import com.example.data.LauncherWidgetSize
 import com.example.data.StudyTask
+import com.example.data.SupernovaDrawerStyle
 import com.example.system.PermissionHelper
 import com.example.ui.components.CompactTopWeatherPill
 import com.example.ui.components.DurationStepperUnit
@@ -258,7 +266,10 @@ fun DashboardScreen(
     onCreateCustomFolder: (String) -> Unit,
     onDeleteCustomFolder: (String) -> Unit,
     onAssignAppToFolder: (String, String?) -> Unit,
-    onResetToSmartLauncherOrder: () -> Unit
+    onResetToSmartLauncherOrder: () -> Unit,
+    onSetDrawerStyle: (SupernovaDrawerStyle) -> Unit = {},
+    onToggleHiddenApp: (String) -> Unit = {},
+    onSetShowHiddenApps: (Boolean) -> Unit = {}
 ) {
     val palette = LocalFocusPalette.current
     val context = LocalContext.current
@@ -366,14 +377,25 @@ fun DashboardScreen(
         SimpleDateFormat("EEEE, MMMM d", Locale.getDefault()).format(Date(currentTimeMs))
     }
 
+    // Visible Home Workspace apps (filters out user-hidden packages from the main Home Grid; Focus app stays pinned)
+    val visibleHomeApps = remember(uiState.homeDrawerApps, prefs.hiddenPackages) {
+        if (prefs.hiddenPackages.isEmpty()) {
+            uiState.homeDrawerApps
+        } else {
+            uiState.homeDrawerApps.filter { app ->
+                app.isFocusVirtualApp || !prefs.hiddenPackages.contains(app.packageName)
+            }
+        }
+    }
+
     // Build Smart + Custom Folders
     val folderGroups = remember(
-        uiState.homeDrawerApps,
+        visibleHomeApps,
         prefs.customFolderNames,
         prefs.appFolderAssignments
     ) {
         buildLauncherFolders(
-            allApps = uiState.homeDrawerApps,
+            allApps = visibleHomeApps,
             customFolders = prefs.customFolderNames,
             assignments = prefs.appFolderAssignments
         )
@@ -384,11 +406,11 @@ fun DashboardScreen(
     val firstPageCapacity = columns * firstPageRowsCount
     val appsPerPage = columns * 4
 
-    val firstPageApps = remember(uiState.homeDrawerApps, firstPageCapacity) {
-        uiState.homeDrawerApps.take(firstPageCapacity)
+    val firstPageApps = remember(visibleHomeApps, firstPageCapacity) {
+        visibleHomeApps.take(firstPageCapacity)
     }
-    val remainingAppPages = remember(uiState.homeDrawerApps, firstPageCapacity, appsPerPage) {
-        val rest = uiState.homeDrawerApps.drop(firstPageCapacity)
+    val remainingAppPages = remember(visibleHomeApps, firstPageCapacity, appsPerPage) {
+        val rest = visibleHomeApps.drop(firstPageCapacity)
         if (rest.isEmpty()) emptyList() else rest.chunked(appsPerPage)
     }
     val totalPages = 1 + remainingAppPages.size
@@ -833,6 +855,8 @@ fun DashboardScreen(
                                     },
                                     onMoveStep = { delta -> onMoveHomeAppStep(app.packageName, delta) },
                                     onAssignFolder = { assignFolderTargetApp = app },
+                                    isHiddenInLauncher = prefs.hiddenPackages.contains(app.packageName),
+                                    onToggleHidden = { onToggleHiddenApp(app.packageName) },
                                     modifier = Modifier.weight(1f)
                                 )
                             }
@@ -996,8 +1020,8 @@ fun DashboardScreen(
                 }
             }
 
-            // Floating Translucent Pill Dock (4 customizable favorite apps; accepts dragged apps!)
-            FloatingIosGlassDock(
+            // Supernova Multi-Page Dock (up to 2 pages of 4 favorite apps; accepts dragged apps!)
+            SupernovaMultiPageDock(
                 dockApps = dockApps,
                 prefs = prefs,
                 isDropTargetHighlighted = isDockHovered,
@@ -1208,7 +1232,7 @@ fun DashboardScreen(
         )
     }
 
-    // --- Spring-Animated Smart Search Full-Screen Overlay ---
+    // --- Spring-Animated Supernova Search + Offline Math Calculator Overlay ---
     AnimatedVisibility(
         visible = uiState.isSmartSearchOpen,
         enter = slideInVertically(
@@ -1220,7 +1244,7 @@ fun DashboardScreen(
             animationSpec = tween(150)
         ) + fadeOut(tween(140))
     ) {
-        SmartSearchOverlay(
+        SupernovaSearchOverlay(
             uiState = uiState,
             prefs = prefs,
             onQueryChange = onHomeDrawerQueryChange,
@@ -1232,7 +1256,7 @@ fun DashboardScreen(
         )
     }
 
-    // --- Spring-Animated App Library Full-Screen Drawer ---
+    // --- Spring-Animated Supernova 3-Mode App Drawer (Grid / A-Z List / Horizontal Pages) ---
     AnimatedVisibility(
         visible = uiState.isAppLibraryOpen,
         enter = slideInVertically(
@@ -1244,12 +1268,15 @@ fun DashboardScreen(
             animationSpec = tween(160)
         ) + fadeOut(tween(150))
     ) {
-        AppLibraryDrawerOverlay(
+        SupernovaAppDrawerOverlay(
             uiState = uiState,
             prefs = prefs,
             dockPackages = dockPackages,
             onQueryChange = onHomeDrawerQueryChange,
             onCategoryChange = onHomeCategoryFilterChange,
+            onSetDrawerStyle = onSetDrawerStyle,
+            onToggleHiddenApp = onToggleHiddenApp,
+            onSetShowHiddenApps = onSetShowHiddenApps,
             onDismiss = { onSetAppLibraryOpen(false) },
             onAppClick = { app ->
                 onSetAppLibraryOpen(false)
@@ -2011,6 +2038,8 @@ private fun LauncherAppIconTile(
     onStartSwap: () -> Unit,
     onMoveStep: (Int) -> Unit,
     onAssignFolder: () -> Unit,
+    isHiddenInLauncher: Boolean = false,
+    onToggleHidden: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalFocusPalette.current
@@ -2359,6 +2388,28 @@ private fun LauncherAppIconTile(
                 )
 
                 if (!app.isFocusVirtualApp) {
+                    if (onToggleHidden != null) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = if (isHiddenInLauncher) "Unhide App in Launcher" else "Hide App from Home Grid",
+                                    color = palette.inkPrimary
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = if (isHiddenInLauncher) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                                    contentDescription = null,
+                                    tint = palette.accent
+                                )
+                            },
+                            onClick = {
+                                closeMenu()
+                                onToggleHidden()
+                            }
+                        )
+                    }
+
                     DropdownMenuItem(
                         text = { Text("System App Info", color = palette.inkSecondary) },
                         leadingIcon = {
@@ -2388,10 +2439,11 @@ private fun LauncherAppIconTile(
 }
 
 /**
- * Premium Floating Pill-Shaped Frosted Glass Dock (4 customizable favorite apps; accepts dragged apps)
+ * Supernova Multi-Page Floating Dock (Supports up to 2 swipeable pages of 4 favorite apps = 8 dock slots total)
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun FloatingIosGlassDock(
+private fun SupernovaMultiPageDock(
     dockApps: List<InstalledAppInfo>,
     prefs: LauncherPreferences,
     isDropTargetHighlighted: Boolean = false,
@@ -2401,7 +2453,14 @@ private fun FloatingIosGlassDock(
 ) {
     val palette = LocalFocusPalette.current
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val cornerShape = RoundedCornerShape(percent = prefs.iconPack.cornerPercent)
+    val dockPages = remember(dockApps) {
+        val pages = dockApps.take(8).chunked(4)
+        if (pages.isEmpty()) listOf(emptyList()) else pages
+    }
+    val dockPagerState = rememberPagerState(initialPage = 0, pageCount = { dockPages.size })
+
     val dockScale by animateFloatAsState(
         targetValue = if (isDropTargetHighlighted) 1.03f else 1f,
         animationSpec = spring(dampingRatio = 0.74f, stiffness = 460f),
@@ -2434,72 +2493,107 @@ private fun FloatingIosGlassDock(
             color = if (isDropTargetHighlighted) palette.gold else palette.specularBorder
         )
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            dockApps.take(4).forEach { app ->
-                var iconBitmap by remember(app.packageName) {
-                    mutableStateOf(AppIconCache.getCached(app.packageName))
-                }
-                LaunchedEffect(app.packageName) {
-                    if (iconBitmap == null && !app.isFocusVirtualApp) {
-                        iconBitmap = AppIconCache.loadIcon(context, app.packageName)
-                    }
-                }
-
-                Box(
-                    modifier = Modifier
-                        .size(52.dp)
-                        .iosSpringClick { onAppClick(app) }
-                        .testTag("dock_app_${app.packageName}"),
-                    contentAlignment = Alignment.Center
+            HorizontalPager(
+                state = dockPagerState,
+                modifier = Modifier.fillMaxWidth()
+            ) { pageIdx ->
+                val pageDockApps = dockPages.getOrNull(pageIdx).orEmpty()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Surface(
-                        modifier = Modifier.fillMaxSize(),
-                        shape = cornerShape,
-                        color = if (app.isFocusVirtualApp) Color.Transparent else palette.elevated,
-                        border = BorderStroke(1.dp, palette.specularBorder)
-                    ) {
-                        if (app.isFocusVirtualApp) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(
-                                        Brush.linearGradient(
-                                            listOf(palette.accent, palette.accentDeep, palette.coral)
-                                        )
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Lock,
-                                    contentDescription = "Open Focus App",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                        } else if (iconBitmap != null) {
-                            Image(
-                                bitmap = iconBitmap!!,
-                                contentDescription = app.label,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .clip(cornerShape)
-                            )
-                        } else {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Apps,
-                                    contentDescription = app.label,
-                                    tint = palette.accent,
-                                    modifier = Modifier.size(22.dp)
-                                )
+                    pageDockApps.forEach { app ->
+                        var iconBitmap by remember(app.packageName) {
+                            mutableStateOf(AppIconCache.getCached(app.packageName))
+                        }
+                        LaunchedEffect(app.packageName) {
+                            if (iconBitmap == null && !app.isFocusVirtualApp) {
+                                iconBitmap = AppIconCache.loadIcon(context, app.packageName)
                             }
                         }
+
+                        Box(
+                            modifier = Modifier
+                                .size(52.dp)
+                                .iosSpringClick { onAppClick(app) }
+                                .testTag("dock_app_${app.packageName}"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Surface(
+                                modifier = Modifier.fillMaxSize(),
+                                shape = cornerShape,
+                                color = if (app.isFocusVirtualApp) Color.Transparent else palette.elevated,
+                                border = BorderStroke(1.dp, palette.specularBorder)
+                            ) {
+                                if (app.isFocusVirtualApp) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(
+                                                Brush.linearGradient(
+                                                    listOf(palette.accent, palette.accentDeep, palette.coral)
+                                                )
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Lock,
+                                            contentDescription = "Open Focus App",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                    }
+                                } else if (iconBitmap != null) {
+                                    Image(
+                                        bitmap = iconBitmap!!,
+                                        contentDescription = app.label,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .clip(cornerShape)
+                                    )
+                                } else {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Apps,
+                                            contentDescription = app.label,
+                                            tint = palette.accent,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (dockPages.size > 1) {
+                Spacer(modifier = Modifier.height(5.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    repeat(dockPages.size) { idx ->
+                        val active = dockPagerState.currentPage == idx
+                        Box(
+                            modifier = Modifier
+                                .height(4.dp)
+                                .width(if (active) 14.dp else 4.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (active) palette.accent else palette.inkSecondary.copy(alpha = 0.35f)
+                                )
+                                .clickable {
+                                    scope.launch { dockPagerState.animateScrollToPage(idx) }
+                                }
+                        )
                     }
                 }
             }
@@ -3286,10 +3380,10 @@ private fun PresetOptionPill(
 }
 
 /**
- * iOS-Inspired Smart Search Overlay
+ * Supernova Search + Built-In Offline Math Calculator Overlay
  */
 @Composable
-private fun SmartSearchOverlay(
+private fun SupernovaSearchOverlay(
     uiState: FocusUiState,
     prefs: LauncherPreferences,
     onQueryChange: (String) -> Unit,
@@ -3300,14 +3394,18 @@ private fun SmartSearchOverlay(
     val palette = LocalFocusPalette.current
     val context = LocalContext.current
 
-    val recentApps = remember(uiState.homeDrawerApps, prefs.recentPackages) {
+    val recentApps = remember(uiState.homeDrawerApps, prefs.recentPackages, prefs.hiddenPackages) {
         prefs.recentPackages.mapNotNull { pkg ->
-            uiState.homeDrawerApps.firstOrNull { it.packageName == pkg }
+            uiState.homeDrawerApps.firstOrNull {
+                it.packageName == pkg && (it.isFocusVirtualApp || !prefs.hiddenPackages.contains(it.packageName))
+            }
         }.take(4)
     }
 
-    val suggestedApps = remember(uiState.homeDrawerApps) {
-        uiState.homeDrawerApps.take(8)
+    val suggestedApps = remember(uiState.homeDrawerApps, prefs.hiddenPackages) {
+        uiState.homeDrawerApps
+            .filter { it.isFocusVirtualApp || !prefs.hiddenPackages.contains(it.packageName) }
+            .take(8)
     }
 
     val matchingApps = remember(uiState.homeDrawerApps, uiState.homeDrawerQuery) {
@@ -3320,6 +3418,11 @@ private fun SmartSearchOverlay(
                     it.packageName.contains(uiState.homeDrawerQuery, ignoreCase = true)
             }
         }
+    }
+
+    // Supernova Offline Math Calculator evaluation
+    val mathResult = remember(uiState.homeDrawerQuery) {
+        evaluateOfflineMathExpression(uiState.homeDrawerQuery)
     }
 
     Surface(
@@ -3342,7 +3445,7 @@ private fun SmartSearchOverlay(
                 OutlinedTextField(
                     value = uiState.homeDrawerQuery,
                     onValueChange = onQueryChange,
-                    placeholder = { Text("Search Apps, Focus, Contacts...") },
+                    placeholder = { Text("Search Apps, Contacts, or Calculate (e.g. 25*4)...") },
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Rounded.Search,
@@ -3387,6 +3490,66 @@ private fun SmartSearchOverlay(
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
+                // Supernova Instant Math Result Card
+                if (mathResult != null) {
+                    item(key = "supernova_math_calculator_result") {
+                        GlassObsidianCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("supernova_math_result_card"),
+                            cornerRadius = 22.dp,
+                            accentBorderColor = palette.gold.copy(alpha = 0.65f)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(palette.gold.copy(alpha = 0.18f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Calculate,
+                                            contentDescription = null,
+                                            tint = palette.gold,
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column {
+                                        Text(
+                                            text = "SUPERNOVA INSTANT CALCULATOR",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = palette.gold,
+                                            letterSpacing = 0.9.sp
+                                        )
+                                        Text(
+                                            text = "${uiState.homeDrawerQuery.trim()} = $mathResult",
+                                            fontFamily = JetBrainsMonoFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 22.sp,
+                                            color = palette.inkPrimary
+                                        )
+                                    }
+                                }
+                                TextButton(onClick = { onQueryChange(mathResult) }) {
+                                    Text("Use", color = palette.accent, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
+
                 if (uiState.homeDrawerQuery.isNotBlank()) {
                     item(key = "instant_results_header") {
                         Text(
@@ -3560,7 +3723,8 @@ private fun SmartSearchOverlay(
 @Composable
 private fun SearchAppRowItem(
     app: InstalledAppInfo,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onToggleAllowed: (() -> Unit)? = null
 ) {
     val palette = LocalFocusPalette.current
     val context = LocalContext.current
@@ -3633,20 +3797,43 @@ private fun SearchAppRowItem(
                     color = if (app.isAllowed) palette.emerald else palette.inkSecondary
                 )
             }
+            if (onToggleAllowed != null && !app.isFocusVirtualApp) {
+                Surface(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(onClick = onToggleAllowed),
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (app.isAllowed) palette.emeraldContainer.copy(alpha = 0.8f) else palette.elevated,
+                    border = BorderStroke(1.dp, if (app.isAllowed) palette.emerald else palette.border)
+                ) {
+                    Text(
+                        text = if (app.isAllowed) "Allowed" else "Blocked",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (app.isAllowed) palette.emerald else palette.inkSecondary,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                }
+            }
         }
     }
 }
 
 /**
- * Categorized iOS / Realme App Library Drawer
+ * Supernova 3-Mode App Drawer Overlay (`GRID`, `LIST`, `PAGES`) with Right-Edge A–Z Fast Scroller
+ * and Hidden Apps Vault toggle.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun AppLibraryDrawerOverlay(
+private fun SupernovaAppDrawerOverlay(
     uiState: FocusUiState,
     prefs: LauncherPreferences,
     dockPackages: List<String>,
     onQueryChange: (String) -> Unit,
     onCategoryChange: (String) -> Unit,
+    onSetDrawerStyle: (SupernovaDrawerStyle) -> Unit,
+    onToggleHiddenApp: (String) -> Unit,
+    onSetShowHiddenApps: (Boolean) -> Unit,
     onDismiss: () -> Unit,
     onAppClick: (InstalledAppInfo) -> Unit,
     onToggleAllowed: (InstalledAppInfo) -> Unit,
@@ -3655,22 +3842,49 @@ private fun AppLibraryDrawerOverlay(
 ) {
     BackHandler(enabled = true) { onDismiss() }
     val palette = LocalFocusPalette.current
+    val scope = rememberCoroutineScope()
 
     val filteredApps = remember(
         uiState.homeDrawerApps,
         uiState.homeDrawerQuery,
-        uiState.homeSelectedCategory
+        uiState.homeSelectedCategory,
+        prefs.hiddenPackages,
+        prefs.showHiddenAppsInDrawer
     ) {
-        uiState.homeDrawerApps.filter { app ->
+        val list = uiState.homeDrawerApps.filter { app ->
+            val isVisible = prefs.showHiddenAppsInDrawer ||
+                app.isFocusVirtualApp ||
+                !prefs.hiddenPackages.contains(app.packageName)
             val matchesQuery = uiState.homeDrawerQuery.isBlank() ||
                 app.label.contains(uiState.homeDrawerQuery, ignoreCase = true)
             val matchesCat = uiState.homeSelectedCategory == "All" || app.category == uiState.homeSelectedCategory
-            matchesQuery && matchesCat
+            isVisible && matchesQuery && matchesCat
+        }
+        if (prefs.drawerStyle == SupernovaDrawerStyle.LIST) {
+            list.sortedWith(compareByDescending<InstalledAppInfo> { it.isFocusVirtualApp }.thenBy { it.label.lowercase() })
+        } else {
+            list
         }
     }
 
-    val rows = remember(filteredApps, prefs.gridColumns) {
-        filteredApps.chunked(prefs.gridColumns)
+    val columns = prefs.gridColumns.coerceIn(4, 5)
+    val rows = remember(filteredApps, columns) {
+        filteredApps.chunked(columns)
+    }
+    val drawerPages = remember(filteredApps, columns) {
+        val chunks = filteredApps.chunked(columns * 5)
+        if (chunks.isEmpty()) listOf(emptyList()) else chunks
+    }
+    val gridListState = rememberLazyListState()
+    val azListState = rememberLazyListState()
+    val drawerPagerState = rememberPagerState(initialPage = 0, pageCount = { drawerPages.size })
+
+    val azLetters = remember(filteredApps) {
+        filteredApps
+            .mapNotNull { it.label.firstOrNull()?.uppercaseChar() }
+            .filter { it in 'A'..'Z' }
+            .distinct()
+            .sorted()
     }
 
     Surface(
@@ -3685,28 +3899,71 @@ private fun AppLibraryDrawerOverlay(
                 .navigationBarsPadding()
                 .padding(horizontal = 18.dp, vertical = 12.dp)
         ) {
+            // Supernova Drawer Header + 3-Layout Switcher (Grid | List | Pages)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "App Library",
-                        style = MaterialTheme.typography.headlineMedium,
+                        text = "Supernova Drawer",
+                        style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold,
                         color = palette.inkPrimary
                     )
                     Text(
-                        text = "${filteredApps.size} installed apps • Organized by Usage & Category",
+                        text = "${filteredApps.size} apps • ${prefs.drawerStyle.title}",
                         style = MaterialTheme.typography.bodySmall,
                         color = palette.inkSecondary
                     )
                 }
+
+                // 3-Mode Layout Switcher Pill
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = palette.surface,
+                    border = BorderStroke(1.dp, palette.border)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        SupernovaDrawerStyle.entries.forEach { style ->
+                            val active = prefs.drawerStyle == style
+                            val icon = when (style) {
+                                SupernovaDrawerStyle.GRID -> Icons.Rounded.GridView
+                                SupernovaDrawerStyle.LIST -> Icons.Rounded.ViewList
+                                SupernovaDrawerStyle.PAGES -> Icons.Rounded.ViewCarousel
+                            }
+                            Surface(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(11.dp))
+                                    .clickable { onSetDrawerStyle(style) }
+                                    .testTag("drawer_style_${style.name.lowercase()}"),
+                                shape = RoundedCornerShape(11.dp),
+                                color = if (active) palette.accent else Color.Transparent
+                            ) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = style.title,
+                                    tint = if (active) Color.White else palette.inkSecondary,
+                                    modifier = Modifier
+                                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                                        .size(16.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(6.dp))
+
                 IconButton(onClick = onDismiss) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
-                        contentDescription = "Close App Library",
+                        contentDescription = "Close Supernova Drawer",
                         tint = palette.inkPrimary
                     )
                 }
@@ -3717,13 +3974,24 @@ private fun AppLibraryDrawerOverlay(
             OutlinedTextField(
                 value = uiState.homeDrawerQuery,
                 onValueChange = onQueryChange,
-                placeholder = { Text("Search App Library...") },
+                placeholder = { Text("Search Supernova App Drawer...") },
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Rounded.Search,
                         contentDescription = null,
                         tint = palette.inkSecondary
                     )
+                },
+                trailingIcon = {
+                    if (uiState.homeDrawerQuery.isNotEmpty()) {
+                        IconButton(onClick = { onQueryChange("") }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Clear query",
+                                tint = palette.inkSecondary
+                            )
+                        }
+                    }
                 },
                 singleLine = true,
                 shape = RoundedCornerShape(18.dp),
@@ -3740,6 +4008,7 @@ private fun AppLibraryDrawerOverlay(
 
             Spacer(modifier = Modifier.height(10.dp))
 
+            // Category Tabs + Hidden Apps Vault Toggle Chip
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(HOME_APP_CATEGORIES) { cat ->
                     val selected = uiState.homeSelectedCategory == cat
@@ -3760,46 +4029,333 @@ private fun AppLibraryDrawerOverlay(
                         )
                     }
                 }
+
+                if (prefs.hiddenPackages.isNotEmpty() || prefs.showHiddenAppsInDrawer) {
+                    item(key = "hidden_apps_vault_chip") {
+                        Surface(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { onSetShowHiddenApps(!prefs.showHiddenAppsInDrawer) }
+                                .testTag("toggle_hidden_apps_chip"),
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (prefs.showHiddenAppsInDrawer) palette.gold.copy(alpha = 0.22f) else palette.surface,
+                            border = BorderStroke(
+                                1.dp,
+                                if (prefs.showHiddenAppsInDrawer) palette.gold else palette.border
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = if (prefs.showHiddenAppsInDrawer) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                                    contentDescription = null,
+                                    tint = if (prefs.showHiddenAppsInDrawer) palette.gold else palette.inkSecondary,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = if (prefs.showHiddenAppsInDrawer) {
+                                        "Hidden: Shown (${prefs.hiddenPackages.size})"
+                                    } else {
+                                        "Hidden (${prefs.hiddenPackages.size})"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (prefs.showHiddenAppsInDrawer) palette.gold else palette.inkSecondary
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                items(
-                    items = rows,
-                    key = { row -> row.joinToString("|") { it.packageName } },
-                    contentType = { "app_library_row" }
-                ) { rowApps ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        rowApps.forEach { app ->
-                            LauncherAppIconTile(
-                                app = app,
-                                prefs = prefs,
-                                isEditMode = false,
-                                isSwapSelected = false,
-                                isPinnedInDock = dockPackages.contains(app.packageName),
-                                onClick = { onAppClick(app) },
-                                onToggleAllowed = { onToggleAllowed(app) },
-                                onTogglePinDock = { onTogglePinDock(app.packageName) },
-                                onStartSwap = {},
-                                onMoveStep = {},
-                                onAssignFolder = { onAssignFolder(app) },
-                                modifier = Modifier.weight(1f)
-                            )
+            // Main Drawer Body + Right-Edge A–Z Fast Scroller
+            Box(modifier = Modifier.fillMaxSize()) {
+                when (prefs.drawerStyle) {
+                    SupernovaDrawerStyle.GRID -> {
+                        LazyColumn(
+                            state = gridListState,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(end = if (azLetters.size > 3) 22.dp else 0.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            items(
+                                items = rows,
+                                key = { row -> row.joinToString("|") { it.packageName } },
+                                contentType = { "app_library_row" }
+                            ) { rowApps ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    rowApps.forEach { app ->
+                                        LauncherAppIconTile(
+                                            app = app,
+                                            prefs = prefs,
+                                            isEditMode = false,
+                                            isSwapSelected = false,
+                                            isPinnedInDock = dockPackages.contains(app.packageName),
+                                            onClick = { onAppClick(app) },
+                                            onToggleAllowed = { onToggleAllowed(app) },
+                                            onTogglePinDock = { onTogglePinDock(app.packageName) },
+                                            onStartSwap = {},
+                                            onMoveStep = {},
+                                            onAssignFolder = { onAssignFolder(app) },
+                                            isHiddenInLauncher = prefs.hiddenPackages.contains(app.packageName),
+                                            onToggleHidden = { onToggleHiddenApp(app.packageName) },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    repeat((columns - rowApps.size).coerceAtLeast(0)) {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
+                                }
+                            }
                         }
-                        repeat(prefs.gridColumns - rowApps.size) {
-                            Spacer(modifier = Modifier.weight(1f))
+                    }
+
+                    SupernovaDrawerStyle.LIST -> {
+                        LazyColumn(
+                            state = azListState,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(end = if (azLetters.size > 3) 24.dp else 0.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(
+                                items = filteredApps,
+                                key = { it.packageName },
+                                contentType = { "supernova_list_row" }
+                            ) { app ->
+                                SearchAppRowItem(
+                                    app = app,
+                                    onClick = { onAppClick(app) },
+                                    onToggleAllowed = { onToggleAllowed(app) }
+                                )
+                            }
+                        }
+                    }
+
+                    SupernovaDrawerStyle.PAGES -> {
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            HorizontalPager(
+                                state = drawerPagerState,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                            ) { pageIdx ->
+                                val pageApps = drawerPages.getOrNull(pageIdx).orEmpty()
+                                val pageRows = remember(pageApps, columns) { pageApps.chunked(columns) }
+                                Column(
+                                    modifier = Modifier.fillMaxSize(),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    pageRows.forEach { rowApps ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            rowApps.forEach { app ->
+                                                LauncherAppIconTile(
+                                                    app = app,
+                                                    prefs = prefs,
+                                                    isEditMode = false,
+                                                    isSwapSelected = false,
+                                                    isPinnedInDock = dockPackages.contains(app.packageName),
+                                                    onClick = { onAppClick(app) },
+                                                    onToggleAllowed = { onToggleAllowed(app) },
+                                                    onTogglePinDock = { onTogglePinDock(app.packageName) },
+                                                    onStartSwap = {},
+                                                    onMoveStep = {},
+                                                    onAssignFolder = { onAssignFolder(app) },
+                                                    isHiddenInLauncher = prefs.hiddenPackages.contains(app.packageName),
+                                                    onToggleHidden = { onToggleHiddenApp(app.packageName) },
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
+                                            repeat((columns - rowApps.size).coerceAtLeast(0)) {
+                                                Spacer(modifier = Modifier.weight(1f))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (drawerPages.size > 1) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    repeat(drawerPages.size) { idx ->
+                                        val active = drawerPagerState.currentPage == idx
+                                        Box(
+                                            modifier = Modifier
+                                                .padding(horizontal = 3.dp)
+                                                .height(6.dp)
+                                                .width(if (active) 20.dp else 6.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    if (active) palette.accent else palette.inkSecondary.copy(alpha = 0.35f)
+                                                )
+                                                .clickable {
+                                                    scope.launch { drawerPagerState.animateScrollToPage(idx) }
+                                                }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Right-Edge Supernova A–Z Fast Scroller Index Bar
+                if (prefs.drawerStyle != SupernovaDrawerStyle.PAGES && azLetters.size > 3) {
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(palette.surface.copy(alpha = 0.78f))
+                            .padding(horizontal = 4.dp, vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        azLetters.forEach { letter ->
+                            Text(
+                                text = letter.toString(),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.accent,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable {
+                                        val targetAppIndex = filteredApps.indexOfFirst {
+                                            it.label.firstOrNull()?.uppercaseChar() == letter
+                                        }
+                                        if (targetAppIndex >= 0) {
+                                            scope.launch {
+                                                if (prefs.drawerStyle == SupernovaDrawerStyle.LIST) {
+                                                    azListState.animateScrollToItem(targetAppIndex)
+                                                } else {
+                                                    gridListState.animateScrollToItem(targetAppIndex / columns)
+                                                }
+                                            }
+                                        }
+                                    }
+                                    .padding(horizontal = 3.dp, vertical = 1.dp)
+                            )
                         }
                     }
                 }
             }
         }
+    }
+}
+
+/**
+ * 100% Offline Recursive-Descent Math Expression Evaluator for Supernova Search
+ * Supports +, -, *, /, %, parentheses, and decimals (e.g. "25 * 4", "(120 + 60) / 3", "15% * 200").
+ */
+private fun evaluateOfflineMathExpression(rawQuery: String): String? {
+    val cleaned = rawQuery.trim()
+        .replace("×", "*")
+        .replace("÷", "/")
+    if (cleaned.length < 3) return null
+    val hasOperator = cleaned.any { it == '+' || it == '-' || it == '*' || it == '/' || it == '%' }
+    val hasDigit = cleaned.any { it.isDigit() }
+    if (!hasOperator || !hasDigit) return null
+    if (!cleaned.all { it.isDigit() || it.isWhitespace() || it in "+-*/%.()" }) return null
+
+    return try {
+        val parser = object {
+            var pos = -1
+            var ch = 0
+
+            fun nextChar() {
+                pos++
+                ch = if (pos < cleaned.length) cleaned[pos].code else -1
+            }
+
+            fun eat(charToEat: Int): Boolean {
+                while (ch == ' '.code) nextChar()
+                if (ch == charToEat) {
+                    nextChar()
+                    return true
+                }
+                return false
+            }
+
+            fun parse(): Double {
+                nextChar()
+                val x = parseExpression()
+                if (pos < cleaned.length) throw IllegalArgumentException()
+                return x
+            }
+
+            fun parseExpression(): Double {
+                var x = parseTerm()
+                while (true) {
+                    when {
+                        eat('+'.code) -> x += parseTerm()
+                        eat('-'.code) -> x -= parseTerm()
+                        else -> return x
+                    }
+                }
+            }
+
+            fun parseTerm(): Double {
+                var x = parseFactor()
+                while (true) {
+                    when {
+                        eat('*'.code) -> x *= parseFactor()
+                        eat('/'.code) -> {
+                            val divisor = parseFactor()
+                            if (divisor == 0.0) throw ArithmeticException()
+                            x /= divisor
+                        }
+                        else -> return x
+                    }
+                }
+            }
+
+            fun parseFactor(): Double {
+                if (eat('+'.code)) return parseFactor()
+                if (eat('-'.code)) return -parseFactor()
+                var x: Double
+                val startPos = pos
+                if (eat('('.code)) {
+                    x = parseExpression()
+                    if (!eat(')'.code)) throw IllegalArgumentException()
+                } else if (ch in '0'.code..'9'.code || ch == '.'.code) {
+                    while (ch in '0'.code..'9'.code || ch == '.'.code) nextChar()
+                    x = cleaned.substring(startPos, pos).toDouble()
+                } else {
+                    throw IllegalArgumentException()
+                }
+                if (eat('%'.code)) {
+                    x /= 100.0
+                }
+                return x
+            }
+        }
+        val value = parser.parse()
+        if (value.isNaN() || value.isInfinite()) return null
+        val asLong = value.toLong()
+        if (abs(value - asLong.toDouble()) < 1e-9) {
+            asLong.toString()
+        } else {
+            String.format(Locale.US, "%.4f", value).trimEnd('0').trimEnd('.')
+        }
+    } catch (_: Exception) {
+        null
     }
 }
 

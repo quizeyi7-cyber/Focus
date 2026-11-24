@@ -16,6 +16,7 @@ import com.example.data.LauncherPreferencesDataStore
 import com.example.data.LauncherWallpaperStyle
 import com.example.data.LauncherWidgetSize
 import com.example.data.StudyTask
+import com.example.data.SupernovaDrawerStyle
 import com.example.face.OwnerFaceProfile
 import com.example.system.FocusMonitorService
 import com.example.system.FocusOverlayController
@@ -108,7 +109,7 @@ data class FocusUiState(
     val lockInsideFocusApp: Boolean = true,
     val suppressNotifications: Boolean = true,
 
-    // iOS / Realme Home Launcher All-Apps Grid & Customization
+    // Supernova Home Launcher All-Apps Grid & Customization
     val homeDrawerApps: List<InstalledAppInfo> = emptyList(),
     val isLoadingHomeDrawer: Boolean = false,
     val homeDrawerQuery: String = "",
@@ -204,7 +205,7 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(selectedTheme = theme) }
     }
 
-    // --- iOS / Realme Home Launcher Overlays & Customization Actions ---
+    // --- Supernova Home Launcher Overlays & Customization Actions ---
 
     fun setFocusHubOpen(open: Boolean, initialTab: MainTab = MainTab.FOCUS) {
         _uiState.update {
@@ -266,6 +267,18 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleBuiltInWidget(widget: BuiltInWidgetType) {
         viewModelScope.launch { launcherDataStore.toggleBuiltInWidget(widget) }
+    }
+
+    fun setDrawerStyle(style: SupernovaDrawerStyle) {
+        viewModelScope.launch { launcherDataStore.setDrawerStyle(style) }
+    }
+
+    fun toggleHiddenApp(packageName: String) {
+        viewModelScope.launch { launcherDataStore.toggleHiddenApp(packageName) }
+    }
+
+    fun setShowHiddenApps(show: Boolean) {
+        viewModelScope.launch { launcherDataStore.setShowHiddenApps(show) }
     }
 
     fun setShowSmartFolders(show: Boolean) {
@@ -368,10 +381,10 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
         savedDock: List<String>
     ): List<String> {
         val validSaved = savedDock.filter { pkg -> allApps.any { it.packageName == pkg } }
-        if (validSaved.isNotEmpty()) return validSaved.take(4)
+        if (validSaved.isNotEmpty()) return validSaved.take(8)
 
         val result = ArrayList<String>(4)
-        // 1. Always pin Focus App in the floating dock by default
+        // 1. Always pin Focus App in the Supernova Dock by default
         result.add(LauncherPreferencesDataStore.FOCUS_HUB_VIRTUAL_PACKAGE)
 
         // 2. Pick Phone/Dialer, Browser, and Study/Notes apps if installed
@@ -392,7 +405,7 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
                 result.add(app.packageName)
             }
         }
-        return result.take(4)
+        return result.take(8)
     }
 
     private fun applyCustomOrder(
