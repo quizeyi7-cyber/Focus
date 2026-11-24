@@ -164,7 +164,10 @@ import com.example.data.LauncherPreferences
 import com.example.data.LauncherWallpaperStyle
 import com.example.data.LauncherWidgetSize
 import com.example.data.StudyTask
+import com.example.data.SupernovaDoubleTapAction
+import com.example.data.SupernovaDrawerSort
 import com.example.data.SupernovaDrawerStyle
+import com.example.data.SupernovaSearchBarPosition
 import com.example.system.PermissionHelper
 import com.example.ui.components.CompactTopWeatherPill
 import com.example.ui.components.DurationStepperUnit
@@ -268,8 +271,16 @@ fun DashboardScreen(
     onAssignAppToFolder: (String, String?) -> Unit,
     onResetToSmartLauncherOrder: () -> Unit,
     onSetDrawerStyle: (SupernovaDrawerStyle) -> Unit = {},
+    onSetDrawerSort: (SupernovaDrawerSort) -> Unit = {},
+    onSetSearchBarPosition: (SupernovaSearchBarPosition) -> Unit = {},
+    onSetDoubleTapAction: (SupernovaDoubleTapAction) -> Unit = {},
+    onSetLockDesktopLayout: (Boolean) -> Unit = {},
+    onSetCustomAppLabel: (String, String?) -> Unit = { _, _ -> },
     onToggleHiddenApp: (String) -> Unit = {},
-    onSetShowHiddenApps: (Boolean) -> Unit = {}
+    onSetHiddenPackagesBatch: (Set<String>) -> Unit = {},
+    onSetShowHiddenApps: (Boolean) -> Unit = {},
+    onExportSupernovaBackup: () -> String = { "" },
+    onImportSupernovaBackup: (String) -> Unit = {}
 ) {
     val palette = LocalFocusPalette.current
     val context = LocalContext.current
@@ -284,6 +295,12 @@ fun DashboardScreen(
     var showCreateFolderDialog by remember { mutableStateOf(false) }
     var newFolderTitle by remember { mutableStateOf("") }
     var assignFolderTargetApp by remember { mutableStateOf<InstalledAppInfo?>(null) }
+    var renameTargetApp by remember { mutableStateOf<InstalledAppInfo?>(null) }
+    var renameInputText by remember { mutableStateOf("") }
+    var showHiddenAppsChecklistDialog by remember { mutableStateOf(false) }
+    var showBackupRestoreDialog by remember { mutableStateOf(false) }
+    var backupPayloadText by remember { mutableStateOf("") }
+    var showSupernovaSettingsModal by remember { mutableStateOf(false) }
 
     // Hold-and-Move (Long-Press & Drag) Non-Reactive Layout Maps (Zero recomposition & zero bounds math on page swipe!)
     val tileCoordsMap = remember { HashMap<String, androidx.compose.ui.layout.LayoutCoordinates>(64) }
@@ -402,7 +419,7 @@ fun DashboardScreen(
     }
 
     val columns = prefs.gridColumns.coerceIn(4, 5)
-    val firstPageRowsCount = if (prefs.showSmartFolders && folderGroups.isNotEmpty()) 2 else 3
+    val firstPageRowsCount = if (prefs.showSmartFolders && folderGroups.isNotEmpty()) 3 else 4
     val firstPageCapacity = columns * firstPageRowsCount
     val appsPerPage = columns * 4
 
@@ -582,9 +599,18 @@ fun DashboardScreen(
                         selectedEditPackage = null
                     }
                 },
+                onDoubleClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    when (prefs.doubleTapAction) {
+                        SupernovaDoubleTapAction.OPEN_FOCUS -> onSetFocusHubOpen(true)
+                        SupernovaDoubleTapAction.OPEN_DRAWER -> onSetAppLibraryOpen(true)
+                        SupernovaDoubleTapAction.OPEN_SEARCH -> onSetSmartSearchOpen(true)
+                        SupernovaDoubleTapAction.LOCK_DESKTOP -> onSetLockDesktopLayout(!prefs.lockDesktopLayout)
+                    }
+                },
                 onLongClick = {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onSetLauncherEditMode(!uiState.isLauncherEditMode)
+                    showSupernovaSettingsModal = true
                 }
             ),
         contentAlignment = Alignment.TopCenter
@@ -691,34 +717,15 @@ fun DashboardScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     if (pageIndex == 0) {
-                        // 1. Authentic Android / iOS Top Clock, Date & Weather Section (No "Ready" pill clutter)
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 6.dp, bottom = 2.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text(
-                                text = clockLabel,
-                                fontFamily = JetBrainsMonoFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = if (fontScale >= 1.35f) 46.sp else 58.sp,
-                                color = palette.inkPrimary,
-                                letterSpacing = (-2).sp,
-                                maxLines = 1
-                            )
-                            Text(
-                                text = dateLabel,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Medium,
-                                color = palette.inkSecondary
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            CompactTopWeatherPill(
-                                currentTimeMs = currentTimeMs,
-                                onClick = { onSetFocusHubOpen(true) }
-                            )
-                        }
+                        // 1. Authentic Supernova Launcher "At a Glance" Header (Left-aligned date, live clock & Focus Shield button)
+                        SupernovaAtAGlanceHeader(
+                            dateLabel = dateLabel,
+                            clockLabel = clockLabel,
+                            todayMinutes = todayMinutes,
+                            allowedAppsCount = uiState.allowedAppsCount,
+                            onOpenFocusSanctuary = { onSetFocusHubOpen(true) },
+                            onOpenSupernovaSettings = { showSupernovaSettingsModal = true }
+                        )
 
                         // Native Android AppWidget Host Slot (if user added an Android system widget)
                         if (prefs.activeAppWidgetId != -1) {
@@ -835,26 +842,40 @@ fun DashboardScreen(
                                     onCoordsUpdated = { coords ->
                                         tileCoordsMap[app.packageName] = coords
                                     },
-                                    onHoldDragStart = { startFingerInRoot ->
+                                    onHoldDragStart = if (prefs.lockDesktopLayout) null else { startFingerInRoot ->
                                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                         quickMenuForPackage = null
                                         draggingApp = app
                                         dragFingerInRoot = startFingerInRoot
                                     },
-                                    onHoldDragMove = { fingerInRoot ->
+                                    onHoldDragMove = if (prefs.lockDesktopLayout) null else { fingerInRoot ->
                                         handleHoldDragMove(app, fingerInRoot)
                                     },
-                                    onHoldDragEnd = { totalDistancePx ->
+                                    onHoldDragEnd = if (prefs.lockDesktopLayout) null else { totalDistancePx ->
                                         handleHoldDragRelease(app, totalDistancePx)
                                     },
                                     onToggleAllowed = { onToggleAppAllowed(app) },
                                     onTogglePinDock = { onTogglePinToDock(app.packageName) },
                                     onStartSwap = {
-                                        selectedEditPackage = app.packageName
-                                        onSetLauncherEditMode(true)
+                                        if (!prefs.lockDesktopLayout) {
+                                            selectedEditPackage = app.packageName
+                                            onSetLauncherEditMode(true)
+                                        }
                                     },
-                                    onMoveStep = { delta -> onMoveHomeAppStep(app.packageName, delta) },
-                                    onAssignFolder = { assignFolderTargetApp = app },
+                                    onMoveStep = { delta ->
+                                        if (!prefs.lockDesktopLayout) {
+                                            onMoveHomeAppStep(app.packageName, delta)
+                                        }
+                                    },
+                                    onAssignFolder = {
+                                        if (!prefs.lockDesktopLayout) {
+                                            assignFolderTargetApp = app
+                                        }
+                                    },
+                                    onRenameApp = {
+                                        renameTargetApp = app
+                                        renameInputText = prefs.customAppLabels[app.packageName] ?: app.label
+                                    },
                                     isHiddenInLauncher = prefs.hiddenPackages.contains(app.packageName),
                                     onToggleHidden = { onToggleHiddenApp(app.packageName) },
                                     modifier = Modifier.weight(1f)
@@ -868,52 +889,26 @@ fun DashboardScreen(
                 }
             }
 
-            // Sleek Bottom Launcher Bar: Search Pill + Animated Page Indicator Dots + All Apps Pill
-            Row(
+            // Supernova Bottom Zone: Swipe-Up Indicator + Page Dots + Multi-Page Dock + Persistent Supernova Search Bar
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(bottom = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Surface(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .iosSpringClick { onSetSmartSearchOpen(true) }
-                        .testTag("home_spotlight_trigger"),
-                    shape = RoundedCornerShape(14.dp),
-                    color = palette.surface.copy(alpha = 0.74f),
-                    border = BorderStroke(1.dp, palette.specularBorder)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Search,
-                            contentDescription = "Smart Search",
-                            tint = palette.accent,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "Search",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = palette.inkPrimary
-                        )
-                    }
-                }
-
-                // Spring-Animated Page Indicator Dots
+                // Swipe-Up Handle & Page Indicator Dots
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 2.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     repeat(totalPages) { index ->
                         val isCurrent = pagerState.currentPage == index
                         val dotWidth by animateDpAsState(
-                            targetValue = if (isCurrent) 22.dp else 7.dp,
+                            targetValue = if (isCurrent) 20.dp else 6.dp,
                             animationSpec = spring(
                                 dampingRatio = 0.74f,
                                 stiffness = 500f
@@ -932,7 +927,7 @@ fun DashboardScreen(
                         Box(
                             modifier = Modifier
                                 .padding(horizontal = 3.dp)
-                                .height(7.dp)
+                                .height(6.dp)
                                 .width(dotWidth)
                                 .clip(CircleShape)
                                 .background(dotColor)
@@ -943,94 +938,38 @@ fun DashboardScreen(
                     }
                 }
 
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Surface(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .iosSpringClick {
-                                val nextEdit = !uiState.isLauncherEditMode
-                                onSetLauncherEditMode(nextEdit)
-                                if (!nextEdit) selectedEditPackage = null
-                            }
-                            .testTag("home_realme_edit_button"),
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (uiState.isLauncherEditMode) {
-                            palette.accent
-                        } else {
-                            palette.surface.copy(alpha = 0.74f)
-                        },
-                        border = BorderStroke(
-                            1.dp,
-                            if (uiState.isLauncherEditMode) palette.accent else palette.specularBorder
-                        )
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = if (uiState.isLauncherEditMode) Icons.Rounded.Check else Icons.Rounded.Edit,
-                                contentDescription = "Edit Home Screen",
-                                tint = if (uiState.isLauncherEditMode) Color.White else palette.inkSecondary,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            if (uiState.isLauncherEditMode) {
-                                Spacer(modifier = Modifier.width(3.dp))
-                                Text(
-                                    text = "Done",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
-                                )
-                            }
-                        }
-                    }
+                // Supernova Search Bar Above Dock (when configured to ABOVE_DOCK)
+                if (prefs.searchBarPosition == SupernovaSearchBarPosition.ABOVE_DOCK) {
+                    SupernovaPersistentDockSearchBar(
+                        isEditMode = uiState.isLauncherEditMode,
+                        onOpenSearch = { onSetSmartSearchOpen(true) },
+                        onOpenFocusSanctuary = { onSetFocusHubOpen(true) },
+                        onOpenAppDrawer = { onSetAppLibraryOpen(true) },
+                        onOpenSupernovaSettings = { showSupernovaSettingsModal = true }
+                    )
+                }
 
-                    Surface(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .iosSpringClick { onSetAppLibraryOpen(true) }
-                            .testTag("open_app_library_pill"),
-                        shape = RoundedCornerShape(14.dp),
-                        color = palette.surface.copy(alpha = 0.74f),
-                        border = BorderStroke(1.dp, palette.specularBorder)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.KeyboardArrowUp,
-                                contentDescription = "Open App Library",
-                                tint = palette.accent,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Text(
-                                text = "All Apps",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = palette.inkPrimary
-                            )
-                        }
-                    }
+                // Supernova Multi-Page Dock (Clean frameless adaptive dock icons; up to 2 pages of 4 favorite apps)
+                SupernovaMultiPageDock(
+                    dockApps = dockApps,
+                    prefs = prefs,
+                    isDropTargetHighlighted = isDockHovered,
+                    onAppClick = { handleAppClick(it) },
+                    onPositionedInRoot = { rect -> rootHolder.bounds = rect },
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                // Signature Supernova Persistent Bottom Dock Search Bar (Default: BELOW_DOCK)
+                if (prefs.searchBarPosition == SupernovaSearchBarPosition.BELOW_DOCK) {
+                    SupernovaPersistentDockSearchBar(
+                        isEditMode = uiState.isLauncherEditMode,
+                        onOpenSearch = { onSetSmartSearchOpen(true) },
+                        onOpenFocusSanctuary = { onSetFocusHubOpen(true) },
+                        onOpenAppDrawer = { onSetAppLibraryOpen(true) },
+                        onOpenSupernovaSettings = { showSupernovaSettingsModal = true }
+                    )
                 }
             }
-
-            // Supernova Multi-Page Dock (up to 2 pages of 4 favorite apps; accepts dragged apps!)
-            SupernovaMultiPageDock(
-                dockApps = dockApps,
-                prefs = prefs,
-                isDropTargetHighlighted = isDockHovered,
-                onAppClick = { handleAppClick(it) },
-                onPositionedInRoot = { rect -> rootHolder.bounds = rect },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 8.dp)
-            )
         }
 
         // Floating 120 FPS Ghost Icon rendered under the user's finger during Hold-and-Move
@@ -1275,8 +1214,14 @@ fun DashboardScreen(
             onQueryChange = onHomeDrawerQueryChange,
             onCategoryChange = onHomeCategoryFilterChange,
             onSetDrawerStyle = onSetDrawerStyle,
+            onSetDrawerSort = onSetDrawerSort,
             onToggleHiddenApp = onToggleHiddenApp,
             onSetShowHiddenApps = onSetShowHiddenApps,
+            onOpenHiddenAppsChecklist = { showHiddenAppsChecklistDialog = true },
+            onRenameApp = { app ->
+                renameTargetApp = app
+                renameInputText = prefs.customAppLabels[app.packageName] ?: app.label
+            },
             onDismiss = { onSetAppLibraryOpen(false) },
             onAppClick = { app ->
                 onSetAppLibraryOpen(false)
@@ -1286,6 +1231,990 @@ fun DashboardScreen(
             onTogglePinDock = onTogglePinToDock,
             onAssignFolder = { assignFolderTargetApp = it }
         )
+    }
+
+    // --- Supernova Per-App Custom Label Rename Dialog ---
+    if (renameTargetApp != null) {
+        val targetApp = renameTargetApp!!
+        AlertDialog(
+            onDismissRequest = { renameTargetApp = null },
+            containerColor = palette.surface,
+            titleContentColor = palette.inkPrimary,
+            textContentColor = palette.inkSecondary,
+            shape = RoundedCornerShape(24.dp),
+            title = {
+                Text(
+                    text = "Rename \"${targetApp.label}\"",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = renameInputText,
+                        onValueChange = { renameInputText = it },
+                        placeholder = { Text(targetApp.label) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        text = "Leave blank or tap Reset to restore original app name.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.inkSecondary
+                    )
+                }
+            },
+            confirmButton = {
+                FocusGradientButton(
+                    text = "Save Label",
+                    onClick = {
+                        val trimmed = renameInputText.trim()
+                        if (trimmed.isEmpty() || trimmed == targetApp.label) {
+                            onSetCustomAppLabel(targetApp.packageName, null)
+                        } else {
+                            onSetCustomAppLabel(targetApp.packageName, trimmed)
+                        }
+                        renameTargetApp = null
+                    }
+                )
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(
+                        onClick = {
+                            onSetCustomAppLabel(targetApp.packageName, null)
+                            renameTargetApp = null
+                        }
+                    ) {
+                        Text("Reset", color = palette.coral)
+                    }
+                    TextButton(onClick = { renameTargetApp = null }) {
+                        Text("Cancel", color = palette.inkSecondary)
+                    }
+                }
+            }
+        )
+    }
+
+    // --- Supernova Unified Hidden Apps Checklist Dialog ---
+    if (showHiddenAppsChecklistDialog) {
+        var tempHiddenSet by remember(prefs.hiddenPackages) {
+            mutableStateOf(prefs.hiddenPackages)
+        }
+        val hideableApps = remember(uiState.homeDrawerApps) {
+            uiState.homeDrawerApps
+                .filter { !it.isFocusVirtualApp }
+                .sortedBy { (prefs.customAppLabels[it.packageName] ?: it.label).lowercase() }
+        }
+        AlertDialog(
+            onDismissRequest = { showHiddenAppsChecklistDialog = false },
+            containerColor = palette.surface,
+            titleContentColor = palette.inkPrimary,
+            textContentColor = palette.inkSecondary,
+            shape = RoundedCornerShape(24.dp),
+            title = {
+                Text(
+                    text = "Supernova Hidden Apps (${tempHiddenSet.size})",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(hideableApps, key = { it.packageName }) { app ->
+                        val isHidden = tempHiddenSet.contains(app.packageName)
+                        val customName = prefs.customAppLabels[app.packageName] ?: app.label
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    tempHiddenSet = if (isHidden) {
+                                        tempHiddenSet - app.packageName
+                                    } else {
+                                        tempHiddenSet + app.packageName
+                                    }
+                                },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (isHidden) palette.gold.copy(alpha = 0.16f) else palette.elevated,
+                            border = BorderStroke(
+                                1.dp,
+                                if (isHidden) palette.gold else palette.border
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = customName,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = palette.inkPrimary
+                                    )
+                                    Text(
+                                        text = app.category,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = palette.inkSecondary
+                                    )
+                                }
+                                Icon(
+                                    imageVector = if (isHidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                    contentDescription = null,
+                                    tint = if (isHidden) palette.gold else palette.emerald,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                FocusGradientButton(
+                    text = "Apply (${tempHiddenSet.size} Hidden)",
+                    onClick = {
+                        onSetHiddenPackagesBatch(tempHiddenSet)
+                        showHiddenAppsChecklistDialog = false
+                    }
+                )
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (tempHiddenSet.isNotEmpty()) {
+                        TextButton(onClick = { tempHiddenSet = emptySet() }) {
+                            Text("Unhide All", color = palette.emerald)
+                        }
+                    }
+                    TextButton(onClick = { showHiddenAppsChecklistDialog = false }) {
+                        Text("Cancel", color = palette.inkSecondary)
+                    }
+                }
+            }
+        )
+    }
+
+    // --- 100% Offline Supernova Backup & Restore Layout Dialog ---
+    if (showBackupRestoreDialog) {
+        AlertDialog(
+            onDismissRequest = { showBackupRestoreDialog = false },
+            containerColor = palette.surface,
+            titleContentColor = palette.inkPrimary,
+            textContentColor = palette.inkSecondary,
+            shape = RoundedCornerShape(24.dp),
+            title = {
+                Text(
+                    text = "Supernova Offline Backup & Restore",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Copy this offline layout snapshot or paste a previously saved Supernova backup string:",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.inkSecondary
+                    )
+                    OutlinedTextField(
+                        value = backupPayloadText,
+                        onValueChange = { backupPayloadText = it },
+                        minLines = 5,
+                        maxLines = 8,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("supernova_backup_input")
+                    )
+                }
+            },
+            confirmButton = {
+                FocusGradientButton(
+                    text = "Restore Backup",
+                    onClick = {
+                        if (backupPayloadText.isNotBlank()) {
+                            onImportSupernovaBackup(backupPayloadText)
+                        }
+                        showBackupRestoreDialog = false
+                    }
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { showBackupRestoreDialog = false }) {
+                    Text("Close", color = palette.inkSecondary)
+                }
+            }
+        )
+    }
+
+    // --- Supernova Launcher Home Settings & Customization Sheet ---
+    AnimatedVisibility(
+        visible = showSupernovaSettingsModal,
+        enter = slideInVertically(
+            initialOffsetY = { it / 2 },
+            animationSpec = spring(dampingRatio = 0.82f, stiffness = 460f)
+        ) + fadeIn(tween(150)),
+        exit = slideOutVertically(
+            targetOffsetY = { it / 2 },
+            animationSpec = tween(150)
+        ) + fadeOut(tween(140))
+    ) {
+        SupernovaHomeSettingsOverlay(
+            prefs = prefs,
+            isEditMode = uiState.isLauncherEditMode,
+            hasActiveWidget = prefs.activeAppWidgetId != -1,
+            onDismiss = { showSupernovaSettingsModal = false },
+            onSetGridColumns = onSetGridColumns,
+            onSetIconPack = onSetIconPack,
+            onSetIconSize = onSetIconSize,
+            onSetShowAppLabels = onSetShowAppLabels,
+            onSetDrawerStyle = onSetDrawerStyle,
+            onSetDrawerSort = onSetDrawerSort,
+            onSetSearchBarPosition = onSetSearchBarPosition,
+            onSetDoubleTapAction = onSetDoubleTapAction,
+            onSetLockDesktopLayout = onSetLockDesktopLayout,
+            onSetWallpaperStyle = onSetWallpaperStyle,
+            onSetShowSmartFolders = onSetShowSmartFolders,
+            onSetShowHiddenApps = onSetShowHiddenApps,
+            onOpenHiddenAppsChecklist = {
+                showSupernovaSettingsModal = false
+                showHiddenAppsChecklistDialog = true
+            },
+            onOpenBackupRestore = {
+                backupPayloadText = onExportSupernovaBackup()
+                showSupernovaSettingsModal = false
+                showBackupRestoreDialog = true
+            },
+            onCreateFolder = {
+                showSupernovaSettingsModal = false
+                newFolderTitle = ""
+                showCreateFolderDialog = true
+            },
+            onAddOrRemoveWidget = {
+                showSupernovaSettingsModal = false
+                if (prefs.activeAppWidgetId != -1) {
+                    try {
+                        appWidgetHost.deleteAppWidgetId(prefs.activeAppWidgetId)
+                    } catch (_: Exception) {
+                    }
+                    onSetActiveAppWidgetId(-1)
+                } else {
+                    launchSystemWidgetPicker()
+                }
+            },
+            onAutoOrganize = {
+                onResetToSmartLauncherOrder()
+                showSupernovaSettingsModal = false
+            },
+            onToggleEditMode = {
+                val next = !uiState.isLauncherEditMode
+                onSetLauncherEditMode(next)
+                showSupernovaSettingsModal = false
+            },
+            onOpenFocusSanctuary = {
+                showSupernovaSettingsModal = false
+                onSetFocusHubOpen(true)
+            }
+        )
+    }
+}
+
+/**
+ * Supernova Launcher "At a Glance" Top Header (Left-aligned Pixel / Lawnchair / Supernova style)
+ */
+@Composable
+private fun SupernovaAtAGlanceHeader(
+    dateLabel: String,
+    clockLabel: String,
+    todayMinutes: Int,
+    allowedAppsCount: Int,
+    onOpenFocusSanctuary: () -> Unit,
+    onOpenSupernovaSettings: () -> Unit
+) {
+    val palette = LocalFocusPalette.current
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp, bottom = 4.dp, start = 4.dp, end = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(14.dp))
+                .clickable(onClick = onOpenFocusSanctuary)
+                .padding(vertical = 4.dp, horizontal = 4.dp)
+        ) {
+            Text(
+                text = dateLabel,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = palette.inkPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = clockLabel,
+                    fontFamily = JetBrainsMonoFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                    color = palette.accent
+                )
+                Text(
+                    text = "•",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.inkSecondary
+                )
+                Text(
+                    text = "Supernova Offline • ${todayMinutes}m focused • $allowedAppsCount allowed",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Medium,
+                    color = palette.inkSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.width(8.dp))
+
+        // Right-side Quick Focus Sanctuary Launch Pill
+        Surface(
+            modifier = Modifier
+                .clip(RoundedCornerShape(20.dp))
+                .iosSpringClick(onClick = onOpenFocusSanctuary)
+                .testTag("supernova_focus_glance_pill"),
+            shape = RoundedCornerShape(20.dp),
+            color = palette.surface.copy(alpha = 0.78f),
+            border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.55f))
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.linearGradient(listOf(palette.accent, palette.coral))
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Lock,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(13.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Focus",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.inkPrimary
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Supernova Persistent Bottom Dock Search Bar (Nova / Supernova / Lawnchair signature bottom search pill)
+ */
+@Composable
+private fun SupernovaPersistentDockSearchBar(
+    isEditMode: Boolean,
+    onOpenSearch: () -> Unit,
+    onOpenFocusSanctuary: () -> Unit,
+    onOpenAppDrawer: () -> Unit,
+    onOpenSupernovaSettings: () -> Unit
+) {
+    val palette = LocalFocusPalette.current
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .shadow(
+                elevation = 8.dp,
+                shape = RoundedCornerShape(28.dp),
+                ambientColor = Color.Black.copy(alpha = 0.25f)
+            ),
+        shape = RoundedCornerShape(28.dp),
+        color = palette.surface.copy(alpha = 0.88f),
+        border = BorderStroke(1.dp, palette.specularBorder)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Left Search & Calculator Trigger
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(20.dp))
+                    .clickable(onClick = onOpenSearch)
+                    .padding(horizontal = 6.dp, vertical = 5.dp)
+                    .testTag("home_spotlight_trigger"),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(palette.accent.copy(alpha = 0.18f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = "Supernova Search & Calculator",
+                        tint = palette.accent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(9.dp))
+                Text(
+                    text = "Search apps or calculate...",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium,
+                    color = palette.inkSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Spacer(modifier = Modifier.width(4.dp))
+
+            // Quick Focus Sanctuary Icon Button
+            Surface(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .iosSpringClick(onClick = onOpenFocusSanctuary),
+                shape = CircleShape,
+                color = palette.accent.copy(alpha = 0.16f)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.Shield,
+                        contentDescription = "Focus Shield Sanctuary",
+                        tint = palette.accent,
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.width(6.dp))
+
+            // Supernova App Drawer Button
+            Surface(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .iosSpringClick(onClick = onOpenAppDrawer)
+                    .testTag("open_app_library_pill"),
+                shape = CircleShape,
+                color = palette.elevated
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.Apps,
+                        contentDescription = "Open Supernova App Drawer",
+                        tint = palette.inkPrimary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.width(6.dp))
+
+            // Supernova Launcher Settings Button
+            Surface(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .iosSpringClick(onClick = onOpenSupernovaSettings)
+                    .testTag("home_realme_edit_button"),
+                shape = CircleShape,
+                color = if (isEditMode) palette.accent else palette.elevated
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.Tune,
+                        contentDescription = "Supernova Home Settings",
+                        tint = if (isEditMode) Color.White else palette.inkSecondary,
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Supernova Launcher Settings & Home Customization Overlay (Opened on Long-Press Home Screen or Gear Icon)
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SupernovaHomeSettingsOverlay(
+    prefs: LauncherPreferences,
+    isEditMode: Boolean,
+    hasActiveWidget: Boolean,
+    onDismiss: () -> Unit,
+    onSetGridColumns: (Int) -> Unit,
+    onSetIconPack: (LauncherIconPack) -> Unit,
+    onSetIconSize: (LauncherIconSize) -> Unit,
+    onSetShowAppLabels: (Boolean) -> Unit,
+    onSetDrawerStyle: (SupernovaDrawerStyle) -> Unit,
+    onSetDrawerSort: (SupernovaDrawerSort) -> Unit,
+    onSetSearchBarPosition: (SupernovaSearchBarPosition) -> Unit,
+    onSetDoubleTapAction: (SupernovaDoubleTapAction) -> Unit,
+    onSetLockDesktopLayout: (Boolean) -> Unit,
+    onSetWallpaperStyle: (LauncherWallpaperStyle) -> Unit,
+    onSetShowSmartFolders: (Boolean) -> Unit,
+    onSetShowHiddenApps: (Boolean) -> Unit,
+    onOpenHiddenAppsChecklist: () -> Unit,
+    onOpenBackupRestore: () -> Unit,
+    onCreateFolder: () -> Unit,
+    onAddOrRemoveWidget: () -> Unit,
+    onAutoOrganize: () -> Unit,
+    onToggleEditMode: () -> Unit,
+    onOpenFocusSanctuary: () -> Unit
+) {
+    BackHandler(enabled = true) { onDismiss() }
+    val palette = LocalFocusPalette.current
+
+    Surface(
+        modifier = Modifier
+            .fillMaxSize()
+            .clickable(onClick = onDismiss),
+        color = palette.canvas.copy(alpha = 0.88f)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(18.dp),
+            contentAlignment = Alignment.BottomCenter
+        ) {
+            GlassObsidianCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 540.dp)
+                    .clickable(enabled = false) {},
+                cornerRadius = 28.dp,
+                accentBorderColor = palette.accent.copy(alpha = 0.55f)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 580.dp)
+                        .verticalScroll(rememberScrollState())
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Supernova Launcher Settings",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.inkPrimary
+                            )
+                            Text(
+                                text = "100% Offline • Zero Network Permissions • Focus Modified",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = palette.emerald
+                            )
+                        }
+                        IconButton(onClick = onDismiss) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Close Supernova Settings",
+                                tint = palette.inkPrimary
+                            )
+                        }
+                    }
+
+                    // Quick Desktop Actions Row
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        item {
+                            EditActionChip(
+                                label = if (prefs.lockDesktopLayout) "Desktop Locked" else "Lock Desktop",
+                                icon = Icons.Rounded.Lock,
+                                highlighted = prefs.lockDesktopLayout,
+                                onClick = { onSetLockDesktopLayout(!prefs.lockDesktopLayout) }
+                            )
+                        }
+                        item {
+                            EditActionChip(
+                                label = if (isEditMode) "Exit Swap Mode" else "Edit / Swap Icons",
+                                icon = Icons.Rounded.Edit,
+                                highlighted = isEditMode,
+                                onClick = onToggleEditMode
+                            )
+                        }
+                        item {
+                            EditActionChip(
+                                label = "+ New Folder",
+                                icon = Icons.Rounded.CreateNewFolder,
+                                onClick = onCreateFolder
+                            )
+                        }
+                        item {
+                            EditActionChip(
+                                label = if (hasActiveWidget) "Remove Widget" else "+ Android Widget",
+                                icon = Icons.Rounded.Widgets,
+                                highlighted = hasActiveWidget,
+                                onClick = onAddOrRemoveWidget
+                            )
+                        }
+                        item {
+                            EditActionChip(
+                                label = "Hidden Apps (${prefs.hiddenPackages.size})",
+                                icon = Icons.Rounded.VisibilityOff,
+                                highlighted = prefs.hiddenPackages.isNotEmpty(),
+                                onClick = onOpenHiddenAppsChecklist
+                            )
+                        }
+                        item {
+                            EditActionChip(
+                                label = "Backup & Restore",
+                                icon = Icons.Rounded.FactCheck,
+                                onClick = onOpenBackupRestore
+                            )
+                        }
+                        item {
+                            EditActionChip(
+                                label = "Auto-Sort Home",
+                                icon = Icons.Rounded.AutoAwesome,
+                                onClick = onAutoOrganize
+                            )
+                        }
+                        item {
+                            EditActionChip(
+                                label = "Focus Sanctuary",
+                                icon = Icons.Rounded.Shield,
+                                onClick = onOpenFocusSanctuary
+                            )
+                        }
+                    }
+
+                    // 1. App Drawer Layout Style (Grid | A-Z List | Pages) + Sort Mode
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "APP DRAWER LAYOUT & SORTING",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.inkSecondary,
+                            letterSpacing = 0.9.sp
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            SupernovaDrawerStyle.entries.forEach { style ->
+                                val selected = prefs.drawerStyle == style
+                                Surface(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { onSetDrawerStyle(style) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (selected) palette.accent else palette.elevated,
+                                    border = BorderStroke(1.dp, if (selected) palette.accent else palette.border)
+                                ) {
+                                    Text(
+                                        text = style.title,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (selected) Color.White else palette.inkPrimary,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp)
+                                    )
+                                }
+                            }
+                        }
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(SupernovaDrawerSort.entries) { sortMode ->
+                                val selected = prefs.drawerSort == sortMode
+                                Surface(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { onSetDrawerSort(sortMode) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (selected) palette.accent else palette.elevated,
+                                    border = BorderStroke(1.dp, if (selected) palette.accent else palette.border)
+                                ) {
+                                    Text(
+                                        text = sortMode.title,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (selected) Color.White else palette.inkPrimary,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // 2. Search Bar Placement & Double-Tap Gesture
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "DOCK SEARCH BAR PLACEMENT",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.inkSecondary,
+                            letterSpacing = 0.9.sp
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            SupernovaSearchBarPosition.entries.forEach { pos ->
+                                val selected = prefs.searchBarPosition == pos
+                                Surface(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { onSetSearchBarPosition(pos) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (selected) palette.accent else palette.elevated,
+                                    border = BorderStroke(1.dp, if (selected) palette.accent else palette.border)
+                                ) {
+                                    Text(
+                                        text = pos.title,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (selected) Color.White else palette.inkPrimary,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.padding(vertical = 9.dp, horizontal = 4.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "DOUBLE-TAP HOME GESTURE",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.inkSecondary,
+                            letterSpacing = 0.9.sp
+                        )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(SupernovaDoubleTapAction.entries) { action ->
+                                val selected = prefs.doubleTapAction == action
+                                Surface(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { onSetDoubleTapAction(action) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (selected) palette.accent else palette.elevated,
+                                    border = BorderStroke(1.dp, if (selected) palette.accent else palette.border)
+                                ) {
+                                    Text(
+                                        text = action.title,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (selected) Color.White else palette.inkPrimary,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // 3. Desktop Grid Columns & Icon Size
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "HOME GRID",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = palette.inkSecondary,
+                                letterSpacing = 0.9.sp
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf(4, 5).forEach { cols ->
+                                    val selected = prefs.gridColumns == cols
+                                    Surface(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .clickable { onSetGridColumns(cols) },
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = if (selected) palette.accent else palette.elevated,
+                                        border = BorderStroke(1.dp, if (selected) palette.accent else palette.border)
+                                    ) {
+                                        Text(
+                                            text = "${cols}×4",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (selected) Color.White else palette.inkPrimary,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.padding(vertical = 9.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Column(
+                            modifier = Modifier.weight(1.4f),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "ICON SIZE",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = palette.inkSecondary,
+                                letterSpacing = 0.9.sp
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                LauncherIconSize.entries.forEach { size ->
+                                    val selected = prefs.iconSize == size
+                                    Surface(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .clickable { onSetIconSize(size) },
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = if (selected) palette.accent else palette.elevated,
+                                        border = BorderStroke(1.dp, if (selected) palette.accent else palette.border)
+                                    ) {
+                                        Text(
+                                            text = size.title,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (selected) Color.White else palette.inkPrimary,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.padding(vertical = 9.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 4. Adaptive Icon Shape (Nova Squircle | Adaptive Circle | Frosted | Mono)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "ADAPTIVE ICON SHAPE",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.inkSecondary,
+                            letterSpacing = 0.9.sp
+                        )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(LauncherIconPack.entries) { pack ->
+                                val selected = prefs.iconPack == pack
+                                Surface(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { onSetIconPack(pack) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (selected) palette.accent else palette.elevated,
+                                    border = BorderStroke(1.dp, if (selected) palette.accent else palette.border)
+                                ) {
+                                    Text(
+                                        text = pack.title,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (selected) Color.White else palette.inkPrimary,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // 5. Supernova Wallpaper Theme
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "SUPERNOVA WALLPAPER",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.inkSecondary,
+                            letterSpacing = 0.9.sp
+                        )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(LauncherWallpaperStyle.entries) { wp ->
+                                val selected = prefs.wallpaperStyle == wp
+                                Surface(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { onSetWallpaperStyle(wp) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (selected) palette.accent else palette.elevated,
+                                    border = BorderStroke(1.dp, if (selected) palette.accent else palette.border)
+                                ) {
+                                    Text(
+                                        text = wp.title,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (selected) Color.White else palette.inkPrimary,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // 6. Toggles: Show App Labels, Smart Folders, Show Hidden Apps
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        EditActionChip(
+                            label = if (prefs.showAppLabels) "Labels: ON" else "Labels: OFF",
+                            icon = null,
+                            highlighted = prefs.showAppLabels,
+                            onClick = { onSetShowAppLabels(!prefs.showAppLabels) }
+                        )
+                        EditActionChip(
+                            label = if (prefs.showSmartFolders) "Folders: ON" else "Folders: OFF",
+                            icon = Icons.Rounded.Folder,
+                            highlighted = prefs.showSmartFolders,
+                            onClick = { onSetShowSmartFolders(!prefs.showSmartFolders) }
+                        )
+                        EditActionChip(
+                            label = if (prefs.showHiddenAppsInDrawer) {
+                                "Hidden Vault: ON (${prefs.hiddenPackages.size})"
+                            } else {
+                                "Hidden Vault: OFF (${prefs.hiddenPackages.size})"
+                            },
+                            icon = if (prefs.showHiddenAppsInDrawer) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                            highlighted = prefs.showHiddenAppsInDrawer,
+                            onClick = { onSetShowHiddenApps(!prefs.showHiddenAppsInDrawer) }
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -1741,7 +2670,7 @@ private fun AndroidSystemWidgetHostCard(
 }
 
 /**
- * Realme / iOS Frosted Glass 2x2 Mini-Icon Folder Tile (Supports Hold-and-Drop!)
+ * Supernova Circular / Adaptive 2x2 Mini-Icon Folder Bubble (Supports Hold-and-Drop!)
  */
 @Composable
 private fun LauncherFolderTile(
@@ -1756,7 +2685,7 @@ private fun LauncherFolderTile(
     val palette = LocalFocusPalette.current
     val iconBoxDp = prefs.iconSize.sizeDp.dp
     val cornerShape = remember(prefs.iconPack.cornerPercent) {
-        RoundedCornerShape(percent = prefs.iconPack.cornerPercent)
+        RoundedCornerShape(percent = prefs.iconPack.cornerPercent.coerceAtLeast(36))
     }
     val previewApps = remember(folder.apps) { folder.apps.take(4) }
     val scale by animateFloatAsState(
@@ -1790,19 +2719,19 @@ private fun LauncherFolderTile(
             modifier = Modifier.size(iconBoxDp),
             shape = cornerShape,
             color = if (isDropTargetHighlighted) {
-                palette.accent.copy(alpha = 0.28f)
+                palette.accent.copy(alpha = 0.32f)
             } else {
-                palette.surface.copy(alpha = 0.84f)
+                palette.surface.copy(alpha = 0.64f)
             },
             border = BorderStroke(
                 width = if (isDropTargetHighlighted) 2.dp else 1.dp,
-                color = if (isDropTargetHighlighted) palette.gold else palette.specularBorder
+                color = if (isDropTargetHighlighted) palette.gold else palette.accent.copy(alpha = 0.35f)
             )
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(7.dp),
+                    .padding(8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 for (rowIdx in 0..1) {
@@ -1818,13 +2747,11 @@ private fun LauncherFolderTile(
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .fillMaxSize()
-                                    .clip(RoundedCornerShape(5.dp))
-                                    .background(palette.elevated.copy(alpha = 0.75f)),
+                                    .fillMaxSize(),
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (miniApp != null) {
-                                    MiniFolderAppIcon(app = miniApp, size = 18.dp)
+                                    MiniFolderAppIcon(app = miniApp, size = 19.dp)
                                 }
                             }
                         }
@@ -2038,6 +2965,7 @@ private fun LauncherAppIconTile(
     onStartSwap: () -> Unit,
     onMoveStep: (Int) -> Unit,
     onAssignFolder: () -> Unit,
+    onRenameApp: (() -> Unit)? = null,
     isHiddenInLauncher: Boolean = false,
     onToggleHidden: (() -> Unit)? = null,
     modifier: Modifier = Modifier
@@ -2047,6 +2975,7 @@ private fun LauncherAppIconTile(
     val haptics = LocalHapticFeedback.current
     var localContextMenu by remember { mutableStateOf(false) }
     val isMenuExpanded = showQuickMenu || localContextMenu
+    val displayLabel = prefs.customAppLabels[app.packageName] ?: app.label
 
     fun closeMenu() {
         localContextMenu = false
@@ -2154,24 +3083,10 @@ private fun LauncherAppIconTile(
             )
         }
 
-        val tileContainerColor = when {
-            app.isFocusVirtualApp -> Color.Transparent
-            prefs.iconPack == LauncherIconPack.FROSTED_GLASS ->
-                palette.surface.copy(alpha = 0.84f)
-            else -> palette.elevated.copy(alpha = 0.92f)
-        }
-        val tileBorderColor = when {
-            isSwapSelected -> palette.gold
-            isEditMode -> palette.accent.copy(alpha = 0.70f)
-            app.isFocusVirtualApp -> palette.specularBorder
-            app.isAllowed -> palette.emerald.copy(alpha = 0.55f)
-            else -> palette.specularBorder
-        }
-        val bgModifier = if (app.isFocusVirtualApp) {
-            Modifier.background(focusTileBrush)
-        } else {
-            Modifier.background(tileContainerColor)
-        }
+        // Supernova Frameless Adaptive Icon Rendering (No heavy dark box behind every app icon unless Frosted Badge is selected)
+        val useFrostedContainer = prefs.iconPack == LauncherIconPack.FROSTED_GLASS
+        val showEditBorder = isSwapSelected || isEditMode
+        val editBorderColor = if (isSwapSelected) palette.gold else palette.accent.copy(alpha = 0.75f)
 
         Column(
             modifier = Modifier
@@ -2183,7 +3098,7 @@ private fun LauncherAppIconTile(
                 }
                 .clip(RoundedCornerShape(16.dp))
                 .then(gestureModifier)
-                .padding(vertical = 4.dp, horizontal = 2.dp)
+                .padding(vertical = 3.dp, horizontal = 2.dp)
                 .testTag("home_app_${app.packageName}"),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -2194,12 +3109,27 @@ private fun LauncherAppIconTile(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .shadow(
+                            elevation = if (app.isFocusVirtualApp || useFrostedContainer) 6.dp else 3.dp,
+                            shape = cornerShape,
+                            ambientColor = Color.Black.copy(alpha = 0.35f)
+                        )
                         .clip(cornerShape)
-                        .then(bgModifier)
-                        .border(
-                            width = if (isSwapSelected || isEditMode) 2.dp else 1.dp,
-                            color = tileBorderColor,
-                            shape = cornerShape
+                        .then(
+                            when {
+                                app.isFocusVirtualApp -> Modifier.background(focusTileBrush)
+                                useFrostedContainer -> Modifier.background(palette.surface.copy(alpha = 0.76f))
+                                else -> Modifier
+                            }
+                        )
+                        .then(
+                            if (showEditBorder) {
+                                Modifier.border(2.dp, editBorderColor, cornerShape)
+                            } else if (app.isFocusVirtualApp || useFrostedContainer) {
+                                Modifier.border(1.dp, palette.specularBorder, cornerShape)
+                            } else {
+                                Modifier
+                            }
                         ),
                     contentAlignment = Alignment.Center
                 ) {
@@ -2211,7 +3141,7 @@ private fun LauncherAppIconTile(
                             modifier = Modifier.size(iconBoxDp * 0.48f)
                         )
                     } else if (iconBitmap != null) {
-                        val imgPad = if (prefs.iconPack == LauncherIconPack.FROSTED_GLASS) 7.dp else 0.dp
+                        val imgPad = if (useFrostedContainer) 6.dp else 0.dp
                         Image(
                             bitmap = iconBitmap!!,
                             contentDescription = app.label,
@@ -2222,12 +3152,19 @@ private fun LauncherAppIconTile(
                                 .clip(cornerShape)
                         )
                     } else {
-                        Icon(
-                            imageVector = Icons.Rounded.Apps,
-                            contentDescription = app.label,
-                            tint = palette.accent,
-                            modifier = Modifier.size(iconBoxDp * 0.46f)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(palette.surface.copy(alpha = 0.85f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Apps,
+                                contentDescription = app.label,
+                                tint = palette.accent,
+                                modifier = Modifier.size(iconBoxDp * 0.46f)
+                            )
+                        }
                     }
                 }
 
@@ -2235,7 +3172,7 @@ private fun LauncherAppIconTile(
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .padding(2.dp)
+                            .padding(1.dp)
                             .size(9.dp)
                             .clip(CircleShape)
                             .background(if (app.isFocusVirtualApp) palette.gold else palette.emerald)
@@ -2247,7 +3184,7 @@ private fun LauncherAppIconTile(
             if (prefs.showAppLabels) {
                 Spacer(modifier = Modifier.height(5.dp))
                 Text(
-                    text = app.label,
+                    text = displayLabel,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = if (app.isFocusVirtualApp) FontWeight.Bold else FontWeight.Medium,
                     color = palette.inkPrimary,
@@ -2267,7 +3204,7 @@ private fun LauncherAppIconTile(
                 DropdownMenuItem(
                     text = {
                         Text(
-                            text = if (app.isFocusVirtualApp) "Open Focus App" else "Open ${app.label}",
+                            text = if (app.isFocusVirtualApp) "Open Focus App" else "Open $displayLabel",
                             color = palette.inkPrimary,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -2388,6 +3325,23 @@ private fun LauncherAppIconTile(
                 )
 
                 if (!app.isFocusVirtualApp) {
+                    if (onRenameApp != null) {
+                        DropdownMenuItem(
+                            text = { Text("Rename App Label...", color = palette.inkPrimary) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Edit,
+                                    contentDescription = null,
+                                    tint = palette.accent
+                                )
+                            },
+                            onClick = {
+                                closeMenu()
+                                onRenameApp()
+                            }
+                        )
+                    }
+
                     if (onToggleHidden != null) {
                         DropdownMenuItem(
                             text = {
@@ -2432,6 +3386,29 @@ private fun LauncherAppIconTile(
                             }
                         }
                     )
+
+                    DropdownMenuItem(
+                        text = { Text("Uninstall App", color = palette.coral) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = null,
+                                tint = palette.coral
+                            )
+                        },
+                        onClick = {
+                            closeMenu()
+                            try {
+                                PermissionHelper.markExternalNavigation()
+                                val intent = Intent(Intent.ACTION_DELETE).apply {
+                                    data = Uri.fromParts("package", app.packageName, null)
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                                context.startActivity(intent)
+                            } catch (_: Exception) {
+                            }
+                        }
+                    )
                 }
             }
         }
@@ -2467,7 +3444,8 @@ private fun SupernovaMultiPageDock(
         label = "dock_drop_scale"
     )
 
-    Surface(
+    // Supernova Clean Frameless Multi-Page Dock Row
+    Box(
         modifier = modifier
             .onGloballyPositioned { coords ->
                 onPositionedInRoot?.invoke(coords.boundsInRoot())
@@ -2476,27 +3454,27 @@ private fun SupernovaMultiPageDock(
                 scaleX = dockScale
                 scaleY = dockScale
             }
-            .shadow(
-                elevation = 10.dp,
-                shape = RoundedCornerShape(30.dp),
-                ambientColor = Color.Black.copy(alpha = 0.28f)
+            .clip(RoundedCornerShape(24.dp))
+            .background(
+                if (isDropTargetHighlighted) {
+                    palette.accent.copy(alpha = 0.24f)
+                } else {
+                    palette.surface.copy(alpha = 0.34f)
+                }
             )
-            .testTag("floating_ios_dock"),
-        shape = RoundedCornerShape(30.dp),
-        color = if (isDropTargetHighlighted) {
-            palette.accent.copy(alpha = 0.25f)
-        } else {
-            palette.dockSurface
-        },
-        border = BorderStroke(
-            width = if (isDropTargetHighlighted) 2.dp else 1.dp,
-            color = if (isDropTargetHighlighted) palette.gold else palette.specularBorder
-        )
+            .then(
+                if (isDropTargetHighlighted) {
+                    Modifier.border(1.5.dp, palette.gold, RoundedCornerShape(24.dp))
+                } else {
+                    Modifier
+                }
+            )
+            .testTag("floating_ios_dock")
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 9.dp),
+                .padding(horizontal = 8.dp, vertical = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             HorizontalPager(
@@ -2522,51 +3500,52 @@ private fun SupernovaMultiPageDock(
                         Box(
                             modifier = Modifier
                                 .size(52.dp)
+                                .shadow(4.dp, cornerShape, ambientColor = Color.Black.copy(alpha = 0.3f))
+                                .clip(cornerShape)
                                 .iosSpringClick { onAppClick(app) }
                                 .testTag("dock_app_${app.packageName}"),
                             contentAlignment = Alignment.Center
                         ) {
-                            Surface(
-                                modifier = Modifier.fillMaxSize(),
-                                shape = cornerShape,
-                                color = if (app.isFocusVirtualApp) Color.Transparent else palette.elevated,
-                                border = BorderStroke(1.dp, palette.specularBorder)
-                            ) {
-                                if (app.isFocusVirtualApp) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .background(
-                                                Brush.linearGradient(
-                                                    listOf(palette.accent, palette.accentDeep, palette.coral)
-                                                )
-                                            ),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Lock,
-                                            contentDescription = "Open Focus App",
-                                            tint = Color.White,
-                                            modifier = Modifier.size(24.dp)
+                            if (app.isFocusVirtualApp) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(
+                                            Brush.linearGradient(
+                                                listOf(palette.accent, palette.accentDeep, palette.coral)
+                                            )
                                         )
-                                    }
-                                } else if (iconBitmap != null) {
-                                    Image(
-                                        bitmap = iconBitmap!!,
-                                        contentDescription = app.label,
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .clip(cornerShape)
+                                        .border(1.dp, palette.specularBorder, cornerShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Lock,
+                                        contentDescription = "Open Focus App",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(24.dp)
                                     )
-                                } else {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Apps,
-                                            contentDescription = app.label,
-                                            tint = palette.accent,
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                    }
+                                }
+                            } else if (iconBitmap != null) {
+                                Image(
+                                    bitmap = iconBitmap!!,
+                                    contentDescription = app.label,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clip(cornerShape)
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(palette.surface.copy(alpha = 0.85f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Apps,
+                                        contentDescription = app.label,
+                                        tint = palette.accent,
+                                        modifier = Modifier.size(22.dp)
+                                    )
                                 }
                             }
                         }
@@ -3832,8 +4811,11 @@ private fun SupernovaAppDrawerOverlay(
     onQueryChange: (String) -> Unit,
     onCategoryChange: (String) -> Unit,
     onSetDrawerStyle: (SupernovaDrawerStyle) -> Unit,
+    onSetDrawerSort: (SupernovaDrawerSort) -> Unit,
     onToggleHiddenApp: (String) -> Unit,
     onSetShowHiddenApps: (Boolean) -> Unit,
+    onOpenHiddenAppsChecklist: () -> Unit,
+    onRenameApp: (InstalledAppInfo) -> Unit,
     onDismiss: () -> Unit,
     onAppClick: (InstalledAppInfo) -> Unit,
     onToggleAllowed: (InstalledAppInfo) -> Unit,
@@ -3849,21 +4831,43 @@ private fun SupernovaAppDrawerOverlay(
         uiState.homeDrawerQuery,
         uiState.homeSelectedCategory,
         prefs.hiddenPackages,
-        prefs.showHiddenAppsInDrawer
+        prefs.showHiddenAppsInDrawer,
+        prefs.drawerSort,
+        prefs.drawerStyle,
+        prefs.customAppLabels
     ) {
         val list = uiState.homeDrawerApps.filter { app ->
             val isVisible = prefs.showHiddenAppsInDrawer ||
                 app.isFocusVirtualApp ||
                 !prefs.hiddenPackages.contains(app.packageName)
+            val customLabel = prefs.customAppLabels[app.packageName] ?: app.label
             val matchesQuery = uiState.homeDrawerQuery.isBlank() ||
+                customLabel.contains(uiState.homeDrawerQuery, ignoreCase = true) ||
                 app.label.contains(uiState.homeDrawerQuery, ignoreCase = true)
             val matchesCat = uiState.homeSelectedCategory == "All" || app.category == uiState.homeSelectedCategory
             isVisible && matchesQuery && matchesCat
         }
-        if (prefs.drawerStyle == SupernovaDrawerStyle.LIST) {
-            list.sortedWith(compareByDescending<InstalledAppInfo> { it.isFocusVirtualApp }.thenBy { it.label.lowercase() })
-        } else {
-            list
+        when {
+            prefs.drawerSort == SupernovaDrawerSort.AZ || prefs.drawerStyle == SupernovaDrawerStyle.LIST -> {
+                list.sortedWith(
+                    compareByDescending<InstalledAppInfo> { it.isFocusVirtualApp }
+                        .thenBy { (prefs.customAppLabels[it.packageName] ?: it.label).lowercase() }
+                )
+            }
+            prefs.drawerSort == SupernovaDrawerSort.ZA -> {
+                list.sortedWith(
+                    compareByDescending<InstalledAppInfo> { it.isFocusVirtualApp }
+                        .thenByDescending { (prefs.customAppLabels[it.packageName] ?: it.label).lowercase() }
+                )
+            }
+            prefs.drawerSort == SupernovaDrawerSort.FOCUS_FIRST -> {
+                list.sortedWith(
+                    compareByDescending<InstalledAppInfo> { it.isFocusVirtualApp }
+                        .thenByDescending { it.isAllowed }
+                        .thenBy { (prefs.customAppLabels[it.packageName] ?: it.label).lowercase() }
+                )
+            }
+            else -> list
         }
     }
 
@@ -3879,9 +4883,9 @@ private fun SupernovaAppDrawerOverlay(
     val azListState = rememberLazyListState()
     val drawerPagerState = rememberPagerState(initialPage = 0, pageCount = { drawerPages.size })
 
-    val azLetters = remember(filteredApps) {
+    val azLetters = remember(filteredApps, prefs.customAppLabels) {
         filteredApps
-            .mapNotNull { it.label.firstOrNull()?.uppercaseChar() }
+            .mapNotNull { (prefs.customAppLabels[it.packageName] ?: it.label).firstOrNull()?.uppercaseChar() }
             .filter { it in 'A'..'Z' }
             .distinct()
             .sorted()
@@ -3913,7 +4917,7 @@ private fun SupernovaAppDrawerOverlay(
                         color = palette.inkPrimary
                     )
                     Text(
-                        text = "${filteredApps.size} apps • ${prefs.drawerStyle.title}",
+                        text = "${filteredApps.size} apps • ${prefs.drawerStyle.title} • ${prefs.drawerSort.title}",
                         style = MaterialTheme.typography.bodySmall,
                         color = palette.inkSecondary
                     )
@@ -4008,7 +5012,7 @@ private fun SupernovaAppDrawerOverlay(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Category Tabs + Hidden Apps Vault Toggle Chip
+            // Category Tabs + Sort Cycle Chip + Hidden Apps Checklist Chip
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(HOME_APP_CATEGORIES) { cat ->
                     val selected = uiState.homeSelectedCategory == cat
@@ -4027,6 +5031,64 @@ private fun SupernovaAppDrawerOverlay(
                             color = if (selected) Color.White else palette.inkSecondary,
                             modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp)
                         )
+                    }
+                }
+
+                item(key = "drawer_sort_cycle_chip") {
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable {
+                                val allSorts = SupernovaDrawerSort.entries
+                                val nextIdx = (allSorts.indexOf(prefs.drawerSort) + 1) % allSorts.size
+                                onSetDrawerSort(allSorts[nextIdx])
+                            }
+                            .testTag("drawer_sort_chip"),
+                        shape = RoundedCornerShape(14.dp),
+                        color = palette.surface,
+                        border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.6f))
+                    ) {
+                        Text(
+                            text = "Sort: ${prefs.drawerSort.title}",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.accent,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+
+                item(key = "hidden_apps_checklist_chip") {
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { onOpenHiddenAppsChecklist() }
+                            .testTag("open_hidden_apps_checklist_chip"),
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (prefs.hiddenPackages.isNotEmpty()) palette.gold.copy(alpha = 0.18f) else palette.surface,
+                        border = BorderStroke(
+                            1.dp,
+                            if (prefs.hiddenPackages.isNotEmpty()) palette.gold else palette.border
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.VisibilityOff,
+                                contentDescription = null,
+                                tint = if (prefs.hiddenPackages.isNotEmpty()) palette.gold else palette.inkSecondary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = "Hide Apps (${prefs.hiddenPackages.size})",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (prefs.hiddenPackages.isNotEmpty()) palette.gold else palette.inkSecondary
+                            )
+                        }
                     }
                 }
 
@@ -4057,9 +5119,9 @@ private fun SupernovaAppDrawerOverlay(
                                 Spacer(modifier = Modifier.width(5.dp))
                                 Text(
                                     text = if (prefs.showHiddenAppsInDrawer) {
-                                        "Hidden: Shown (${prefs.hiddenPackages.size})"
+                                        "Vault: Shown"
                                     } else {
-                                        "Hidden (${prefs.hiddenPackages.size})"
+                                        "Vault: Hidden"
                                     },
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.SemiBold,
@@ -4106,6 +5168,7 @@ private fun SupernovaAppDrawerOverlay(
                                             onStartSwap = {},
                                             onMoveStep = {},
                                             onAssignFolder = { onAssignFolder(app) },
+                                            onRenameApp = { onRenameApp(app) },
                                             isHiddenInLauncher = prefs.hiddenPackages.contains(app.packageName),
                                             onToggleHidden = { onToggleHiddenApp(app.packageName) },
                                             modifier = Modifier.weight(1f)
@@ -4173,6 +5236,7 @@ private fun SupernovaAppDrawerOverlay(
                                                     onStartSwap = {},
                                                     onMoveStep = {},
                                                     onAssignFolder = { onAssignFolder(app) },
+                                                    onRenameApp = { onRenameApp(app) },
                                                     isHiddenInLauncher = prefs.hiddenPackages.contains(app.packageName),
                                                     onToggleHidden = { onToggleHiddenApp(app.packageName) },
                                                     modifier = Modifier.weight(1f)

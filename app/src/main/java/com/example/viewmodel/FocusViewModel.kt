@@ -16,7 +16,10 @@ import com.example.data.LauncherPreferencesDataStore
 import com.example.data.LauncherWallpaperStyle
 import com.example.data.LauncherWidgetSize
 import com.example.data.StudyTask
+import com.example.data.SupernovaDoubleTapAction
+import com.example.data.SupernovaDrawerSort
 import com.example.data.SupernovaDrawerStyle
+import com.example.data.SupernovaSearchBarPosition
 import com.example.face.OwnerFaceProfile
 import com.example.system.FocusMonitorService
 import com.example.system.FocusOverlayController
@@ -273,12 +276,46 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { launcherDataStore.setDrawerStyle(style) }
     }
 
+    fun setDrawerSort(sort: SupernovaDrawerSort) {
+        viewModelScope.launch { launcherDataStore.setDrawerSort(sort) }
+    }
+
+    fun setSearchBarPosition(position: SupernovaSearchBarPosition) {
+        viewModelScope.launch { launcherDataStore.setSearchBarPosition(position) }
+    }
+
+    fun setDoubleTapAction(action: SupernovaDoubleTapAction) {
+        viewModelScope.launch { launcherDataStore.setDoubleTapAction(action) }
+    }
+
+    fun setLockDesktopLayout(locked: Boolean) {
+        viewModelScope.launch { launcherDataStore.setLockDesktopLayout(locked) }
+    }
+
+    fun setCustomAppLabel(packageName: String, customLabel: String?) {
+        viewModelScope.launch { launcherDataStore.setCustomAppLabel(packageName, customLabel) }
+    }
+
     fun toggleHiddenApp(packageName: String) {
         viewModelScope.launch { launcherDataStore.toggleHiddenApp(packageName) }
     }
 
+    fun setHiddenPackagesBatch(packages: Set<String>) {
+        viewModelScope.launch { launcherDataStore.setHiddenPackagesBatch(packages) }
+    }
+
     fun setShowHiddenApps(show: Boolean) {
         viewModelScope.launch { launcherDataStore.setShowHiddenApps(show) }
+    }
+
+    fun exportSupernovaBackup(): String {
+        return launcherDataStore.exportSupernovaBackupString(_uiState.value.launcherPrefs)
+    }
+
+    fun importSupernovaBackup(rawBackup: String) {
+        viewModelScope.launch {
+            launcherDataStore.importSupernovaBackupString(rawBackup)
+        }
     }
 
     fun setShowSmartFolders(show: Boolean) {

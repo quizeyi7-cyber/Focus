@@ -20,11 +20,11 @@ enum class LauncherWallpaperStyle(
     val title: String,
     val subtitle: String
 ) {
-    IOS_CUPERTINO("ios_cupertino", "iOS 18 Cupertino", "Deep indigo & dynamic aurora silk"),
-    REALME_UI_6("realme_ui_6", "Realme Aquamorphic", "Electric cyan & obsidian glass"),
-    AURORA_MESH("aurora_mesh", "Sonoma Sunset", "Warm violet & rose gold mesh"),
-    EMERALD_SILK("emerald_silk", "Emerald Horizon", "Bioluminescent mint & forest slate"),
-    FROSTED_PEARL("frosted_pearl", "Arctic Pearl", "Clean daylight frosted porcelain");
+    IOS_CUPERTINO("ios_cupertino", "Supernova Cosmos", "Deep indigo & dynamic supernova nebula"),
+    REALME_UI_6("realme_ui_6", "Nova Cyber Cyan", "Electric cyan & obsidian night"),
+    AURORA_MESH("aurora_mesh", "Ultraviolet Horizon", "Warm violet & magenta mesh"),
+    EMERALD_SILK("emerald_silk", "Emerald Nebula", "Bioluminescent mint & slate"),
+    FROSTED_PEARL("frosted_pearl", "Daylight Material", "Clean Material You daylight surface");
 
     companion object {
         fun fromId(id: String?): LauncherWallpaperStyle =
@@ -38,10 +38,10 @@ enum class LauncherIconPack(
     val subtitle: String,
     val cornerPercent: Int
 ) {
-    IOS_SQUIRCLE("ios_squircle", "iOS Squircle", "Apple continuous 26% corners", 26),
-    REALME_ROUND("realme_round", "Realme Aquamorphic", "Soft 36% pebble cushion", 36),
-    FROSTED_GLASS("frosted_glass", "Frosted Glass", "Translucent specular rim", 28),
-    MINIMAL_MONO("minimal_mono", "Minimal Mono", "Tinted monochrome glyph badge", 26);
+    IOS_SQUIRCLE("ios_squircle", "Nova Squircle", "Supernova adaptive 28% squircle", 28),
+    REALME_ROUND("realme_round", "Adaptive Circle", "Pure Pixel / Supernova 50% circle", 50),
+    FROSTED_GLASS("frosted_glass", "Frosted Badge", "Translucent glass container", 30),
+    MINIMAL_MONO("minimal_mono", "Monochrome", "Minimalist monochrome adaptive icons", 32);
 
     companion object {
         fun fromId(id: String?): LauncherIconPack =
@@ -103,6 +103,50 @@ enum class SupernovaDrawerStyle(
     }
 }
 
+enum class SupernovaDrawerSort(
+    val id: String,
+    val title: String
+) {
+    SMART("smart", "Smart Usage"),
+    AZ("az", "A-Z"),
+    ZA("za", "Z-A"),
+    FOCUS_FIRST("focus_first", "Focus Allowed");
+
+    companion object {
+        fun fromId(id: String?): SupernovaDrawerSort =
+            entries.firstOrNull { it.id == id } ?: SMART
+    }
+}
+
+enum class SupernovaSearchBarPosition(
+    val id: String,
+    val title: String
+) {
+    BELOW_DOCK("below_dock", "Below Dock"),
+    ABOVE_DOCK("above_dock", "Above Dock"),
+    HIDDEN("hidden", "Hidden");
+
+    companion object {
+        fun fromId(id: String?): SupernovaSearchBarPosition =
+            entries.firstOrNull { it.id == id } ?: BELOW_DOCK
+    }
+}
+
+enum class SupernovaDoubleTapAction(
+    val id: String,
+    val title: String
+) {
+    OPEN_FOCUS("open_focus", "Focus Sanctuary"),
+    OPEN_DRAWER("open_drawer", "App Drawer"),
+    OPEN_SEARCH("open_search", "Search & Calc"),
+    LOCK_DESKTOP("lock_desktop", "Toggle Lock");
+
+    companion object {
+        fun fromId(id: String?): SupernovaDoubleTapAction =
+            entries.firstOrNull { it.id == id } ?: OPEN_FOCUS
+    }
+}
+
 data class LauncherPreferences(
     val wallpaperStyle: LauncherWallpaperStyle = LauncherWallpaperStyle.IOS_CUPERTINO,
     val iconPack: LauncherIconPack = LauncherIconPack.IOS_SQUIRCLE,
@@ -119,6 +163,11 @@ data class LauncherPreferences(
     val customFolderNames: List<String> = emptyList(),
     val appFolderAssignments: Map<String, String> = emptyMap(),
     val drawerStyle: SupernovaDrawerStyle = SupernovaDrawerStyle.GRID,
+    val drawerSort: SupernovaDrawerSort = SupernovaDrawerSort.SMART,
+    val searchBarPosition: SupernovaSearchBarPosition = SupernovaSearchBarPosition.BELOW_DOCK,
+    val doubleTapAction: SupernovaDoubleTapAction = SupernovaDoubleTapAction.OPEN_FOCUS,
+    val lockDesktopLayout: Boolean = false,
+    val customAppLabels: Map<String, String> = emptyMap(),
     val hiddenPackages: Set<String> = emptySet(),
     val showHiddenAppsInDrawer: Boolean = false
 )
@@ -126,8 +175,10 @@ data class LauncherPreferences(
 /**
  * Reactive Jetpack DataStore backing Supernova Launcher + Focus customizations:
  * wallpapers, icon packs, icon size, grid columns, app label visibility, drawer layout style
- * (Vertical Grid / A-Z List / Horizontal Pages), hidden apps, multi-page dock favorites,
- * drag/swap custom icon positions, recent apps, Android AppWidget IDs, and Smart / Custom Folders.
+ * (Vertical Grid / A-Z List / Horizontal Pages), drawer sorting, dock search bar position,
+ * double-tap gestures, desktop layout lock, per-app custom label renames, hidden apps checklist,
+ * multi-page dock favorites, drag/swap custom icon positions, recent apps, Android AppWidget IDs,
+ * Smart / Custom Folders, and 100% offline layout backup/restore.
  */
 class LauncherPreferencesDataStore(private val context: Context) {
 
@@ -155,6 +206,11 @@ class LauncherPreferencesDataStore(private val context: Context) {
             customFolderNames = parseList(prefs[KEY_CUSTOM_FOLDER_NAMES]),
             appFolderAssignments = parseMap(prefs[KEY_APP_FOLDER_ASSIGNMENTS]),
             drawerStyle = SupernovaDrawerStyle.fromId(prefs[KEY_DRAWER_STYLE]),
+            drawerSort = SupernovaDrawerSort.fromId(prefs[KEY_DRAWER_SORT]),
+            searchBarPosition = SupernovaSearchBarPosition.fromId(prefs[KEY_SEARCH_BAR_POS]),
+            doubleTapAction = SupernovaDoubleTapAction.fromId(prefs[KEY_DOUBLE_TAP_ACTION]),
+            lockDesktopLayout = prefs[KEY_LOCK_DESKTOP] ?: false,
+            customAppLabels = parseMap(prefs[KEY_CUSTOM_APP_LABELS]),
             hiddenPackages = parseList(prefs[KEY_HIDDEN_PACKAGES]).toSet(),
             showHiddenAppsInDrawer = prefs[KEY_SHOW_HIDDEN_APPS] ?: false
         )
@@ -162,6 +218,35 @@ class LauncherPreferencesDataStore(private val context: Context) {
 
     suspend fun setDrawerStyle(style: SupernovaDrawerStyle) {
         context.launcherDataStore.edit { it[KEY_DRAWER_STYLE] = style.id }
+    }
+
+    suspend fun setDrawerSort(sort: SupernovaDrawerSort) {
+        context.launcherDataStore.edit { it[KEY_DRAWER_SORT] = sort.id }
+    }
+
+    suspend fun setSearchBarPosition(position: SupernovaSearchBarPosition) {
+        context.launcherDataStore.edit { it[KEY_SEARCH_BAR_POS] = position.id }
+    }
+
+    suspend fun setDoubleTapAction(action: SupernovaDoubleTapAction) {
+        context.launcherDataStore.edit { it[KEY_DOUBLE_TAP_ACTION] = action.id }
+    }
+
+    suspend fun setLockDesktopLayout(locked: Boolean) {
+        context.launcherDataStore.edit { it[KEY_LOCK_DESKTOP] = locked }
+    }
+
+    suspend fun setCustomAppLabel(packageName: String, customLabel: String?) {
+        context.launcherDataStore.edit { prefs ->
+            val map = parseMap(prefs[KEY_CUSTOM_APP_LABELS]).toMutableMap()
+            val cleaned = customLabel?.trim()?.replace(":", "")?.replace(";", "")
+            if (cleaned.isNullOrBlank()) {
+                map.remove(packageName)
+            } else {
+                map[packageName] = cleaned
+            }
+            prefs[KEY_CUSTOM_APP_LABELS] = serializeMap(map)
+        }
     }
 
     suspend fun toggleHiddenApp(packageName: String) {
@@ -174,6 +259,13 @@ class LauncherPreferencesDataStore(private val context: Context) {
                 current.add(packageName)
             }
             prefs[KEY_HIDDEN_PACKAGES] = current.joinToString(",")
+        }
+    }
+
+    suspend fun setHiddenPackagesBatch(packages: Set<String>) {
+        val filtered = packages.filter { it != FOCUS_HUB_VIRTUAL_PACKAGE && it.isNotBlank() }
+        context.launcherDataStore.edit { prefs ->
+            prefs[KEY_HIDDEN_PACKAGES] = filtered.joinToString(",")
         }
     }
 
@@ -315,6 +407,61 @@ class LauncherPreferencesDataStore(private val context: Context) {
         }
     }
 
+    fun exportSupernovaBackupString(current: LauncherPreferences): String {
+        return buildString {
+            appendLine("SUPERNOVA_BACKUP_V1")
+            appendLine("wallpaper=${current.wallpaperStyle.id}")
+            appendLine("iconPack=${current.iconPack.id}")
+            appendLine("iconSize=${current.iconSize.id}")
+            appendLine("gridColumns=${current.gridColumns}")
+            appendLine("showAppLabels=${current.showAppLabels}")
+            appendLine("showSmartFolders=${current.showSmartFolders}")
+            appendLine("drawerStyle=${current.drawerStyle.id}")
+            appendLine("drawerSort=${current.drawerSort.id}")
+            appendLine("searchBarPosition=${current.searchBarPosition.id}")
+            appendLine("doubleTapAction=${current.doubleTapAction.id}")
+            appendLine("lockDesktop=${current.lockDesktopLayout}")
+            appendLine("dockPackages=${current.dockPackages.joinToString(",")}")
+            appendLine("customAppOrder=${current.customAppOrder.joinToString(",")}")
+            appendLine("customFolders=${current.customFolderNames.joinToString(",")}")
+            appendLine("folderAssignments=${serializeMap(current.appFolderAssignments)}")
+            appendLine("customLabels=${serializeMap(current.customAppLabels)}")
+            appendLine("hiddenPackages=${current.hiddenPackages.joinToString(",")}")
+        }
+    }
+
+    suspend fun importSupernovaBackupString(rawBackup: String): Boolean {
+        val lines = rawBackup.lines().map { it.trim() }.filter { it.isNotBlank() }
+        if (lines.isEmpty() || !lines.first().startsWith("SUPERNOVA_BACKUP")) return false
+        val kv = LinkedHashMap<String, String>()
+        lines.drop(1).forEach { line ->
+            val idx = line.indexOf('=')
+            if (idx > 0) {
+                kv[line.substring(0, idx).trim()] = line.substring(idx + 1).trim()
+            }
+        }
+        context.launcherDataStore.edit { prefs ->
+            kv["wallpaper"]?.let { prefs[KEY_WALLPAPER_STYLE] = it }
+            kv["iconPack"]?.let { prefs[KEY_ICON_PACK] = it }
+            kv["iconSize"]?.let { prefs[KEY_ICON_SIZE] = it }
+            kv["gridColumns"]?.toIntOrNull()?.let { prefs[KEY_GRID_COLUMNS] = it.coerceIn(4, 5) }
+            kv["showAppLabels"]?.toBooleanStrictOrNull()?.let { prefs[KEY_SHOW_APP_LABELS] = it }
+            kv["showSmartFolders"]?.toBooleanStrictOrNull()?.let { prefs[KEY_SHOW_SMART_FOLDERS] = it }
+            kv["drawerStyle"]?.let { prefs[KEY_DRAWER_STYLE] = it }
+            kv["drawerSort"]?.let { prefs[KEY_DRAWER_SORT] = it }
+            kv["searchBarPosition"]?.let { prefs[KEY_SEARCH_BAR_POS] = it }
+            kv["doubleTapAction"]?.let { prefs[KEY_DOUBLE_TAP_ACTION] = it }
+            kv["lockDesktop"]?.toBooleanStrictOrNull()?.let { prefs[KEY_LOCK_DESKTOP] = it }
+            kv["dockPackages"]?.let { prefs[KEY_DOCK_PACKAGES] = it }
+            kv["customAppOrder"]?.let { prefs[KEY_CUSTOM_APP_ORDER] = it }
+            kv["customFolders"]?.let { prefs[KEY_CUSTOM_FOLDER_NAMES] = it }
+            kv["folderAssignments"]?.let { prefs[KEY_APP_FOLDER_ASSIGNMENTS] = it }
+            kv["customLabels"]?.let { prefs[KEY_CUSTOM_APP_LABELS] = it }
+            kv["hiddenPackages"]?.let { prefs[KEY_HIDDEN_PACKAGES] = it }
+        }
+        return true
+    }
+
     private fun parseList(raw: String?): List<String> {
         if (raw.isNullOrBlank()) return emptyList()
         return raw.split(",").filter { it.isNotBlank() }
@@ -354,6 +501,11 @@ class LauncherPreferencesDataStore(private val context: Context) {
         private val KEY_CUSTOM_FOLDER_NAMES = stringPreferencesKey("custom_folder_names")
         private val KEY_APP_FOLDER_ASSIGNMENTS = stringPreferencesKey("app_folder_assignments")
         private val KEY_DRAWER_STYLE = stringPreferencesKey("supernova_drawer_style")
+        private val KEY_DRAWER_SORT = stringPreferencesKey("supernova_drawer_sort")
+        private val KEY_SEARCH_BAR_POS = stringPreferencesKey("supernova_search_bar_pos")
+        private val KEY_DOUBLE_TAP_ACTION = stringPreferencesKey("supernova_double_tap_action")
+        private val KEY_LOCK_DESKTOP = booleanPreferencesKey("supernova_lock_desktop")
+        private val KEY_CUSTOM_APP_LABELS = stringPreferencesKey("supernova_custom_app_labels")
         private val KEY_HIDDEN_PACKAGES = stringPreferencesKey("supernova_hidden_packages")
         private val KEY_SHOW_HIDDEN_APPS = booleanPreferencesKey("supernova_show_hidden_apps")
     }

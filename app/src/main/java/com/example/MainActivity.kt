@@ -391,8 +391,16 @@ private fun FocusAppRoot(
                         onAssignAppToFolder = viewModel::assignAppToFolder,
                         onResetToSmartLauncherOrder = viewModel::resetToSmartLauncherOrder,
                         onSetDrawerStyle = viewModel::setDrawerStyle,
+                        onSetDrawerSort = viewModel::setDrawerSort,
+                        onSetSearchBarPosition = viewModel::setSearchBarPosition,
+                        onSetDoubleTapAction = viewModel::setDoubleTapAction,
+                        onSetLockDesktopLayout = viewModel::setLockDesktopLayout,
+                        onSetCustomAppLabel = viewModel::setCustomAppLabel,
                         onToggleHiddenApp = viewModel::toggleHiddenApp,
-                        onSetShowHiddenApps = viewModel::setShowHiddenApps
+                        onSetHiddenPackagesBatch = viewModel::setHiddenPackagesBatch,
+                        onSetShowHiddenApps = viewModel::setShowHiddenApps,
+                        onExportSupernovaBackup = viewModel::exportSupernovaBackup,
+                        onImportSupernovaBackup = viewModel::importSupernovaBackup
                     )
                 }
             }
