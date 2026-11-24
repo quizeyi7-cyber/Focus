@@ -139,6 +139,8 @@ class FocusMonitorService : Service() {
         serviceScope.cancel()
         if (!isStoppingIntentionally && ::lockStore.isInitialized && lockStore.isSessionActive()) {
             FocusWatchdogReceiver.scheduleNext(applicationContext, intervalMs = 2_000L)
+        } else {
+            turnOffDoNotDisturb(applicationContext)
         }
         super.onDestroy()
     }
@@ -228,14 +230,9 @@ class FocusMonitorService : Service() {
 
                 checkForegroundViaUsageStats()
 
-                // Accessibility Guard handles real-time blocking; UsageStats runs faster when Focus is not Default Home
+                // Accessibility Guard handles real-time blocking; UsageStats provides fast backup verification
                 val accessibilityActive = PermissionHelper.isAccessibilityServiceEnabled(applicationContext)
-                val isDefaultHome = PermissionHelper.isDefaultHomeLauncher(applicationContext)
-                val pollDelayMs = when {
-                    !isDefaultHome -> 450L
-                    accessibilityActive -> 1_400L
-                    else -> 650L
-                }
+                val pollDelayMs = if (accessibilityActive) 900L else 450L
                 delay(minOf(pollDelayMs, snapshot.remainingMs.coerceAtLeast(250L)))
             }
         }
@@ -292,13 +289,13 @@ class FocusMonitorService : Service() {
             return
         }
 
-        // 2. Block any external Home Launcher immediately when Focus is not set as Default Home Launcher
+        // 2. Block any external Home Launcher immediately during active Focus Mode
         if (PermissionHelper.isExternalHomeLauncher(this, activePkg)) {
             FocusOverlayController.interceptDisallowedApp(
                 context = this,
                 blockedPackage = activePkg,
-                title = "Focus Home Active",
-                subtitle = "External launcher is locked during Focus. Open your allowed apps from the Focus Home Grid.",
+                title = "Focus Mode Active",
+                subtitle = "Home screen is locked during Focus. Open your allowed study apps directly from Focus.",
                 autoHideMs = 1350L
             )
             return
@@ -437,48 +434,7 @@ class FocusMonitorService : Service() {
     }
 
     private fun restoreDoNotDisturb() {
-        if (!PermissionHelper.hasDndPolicyAccess(this)) return
-        try {
-            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-            val prev = lockStore.previousDndFilter
-            val savedPolicy = lockStore.getPreviousDndPolicy()
-            if (savedPolicy != null) {
-                var restoredCategories = savedPolicy[0]
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    restoredCategories = restoredCategories or
-                        NotificationManager.Policy.PRIORITY_CATEGORY_MEDIA or
-                        NotificationManager.Policy.PRIORITY_CATEGORY_SYSTEM
-                }
-                nm.notificationPolicy = NotificationManager.Policy(
-                    restoredCategories,
-                    savedPolicy[1],
-                    savedPolicy[2],
-                    savedPolicy[3]
-                )
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                val currentPolicy = nm.notificationPolicy
-                if (currentPolicy != null) {
-                    val fixedCategories = currentPolicy.priorityCategories or
-                        NotificationManager.Policy.PRIORITY_CATEGORY_MEDIA or
-                        NotificationManager.Policy.PRIORITY_CATEGORY_SYSTEM
-                    nm.notificationPolicy = NotificationManager.Policy(
-                        fixedCategories,
-                        currentPolicy.priorityCallSenders,
-                        currentPolicy.priorityMessageSenders,
-                        currentPolicy.suppressedVisualEffects
-                    )
-                }
-            }
-            if (prev != -1) {
-                nm.setInterruptionFilter(prev)
-            } else if (nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL) {
-                nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
-            }
-        } catch (_: Exception) {
-        } finally {
-            lockStore.previousDndFilter = -1
-            lockStore.clearPreviousDndPolicy()
-        }
+        turnOffDoNotDisturb(this)
     }
 
     private fun createNotificationChannel() {
@@ -571,6 +527,7 @@ class FocusMonitorService : Service() {
         }
 
         fun stop(context: Context) {
+            turnOffDoNotDisturb(context)
             try {
                 context.stopService(Intent(context, FocusMonitorService::class.java))
             } catch (_: Exception) {
@@ -579,29 +536,62 @@ class FocusMonitorService : Service() {
 
         fun stopIfInactive(context: Context) {
             if (!FocusLockStore(context).isSessionActiveFast()) {
-                ensureVolumeCategoriesUnlocked(context)
+                turnOffDoNotDisturb(context)
                 stop(context)
             }
         }
 
-        fun ensureVolumeCategoriesUnlocked(context: Context) {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
-            if (!PermissionHelper.hasDndPolicyAccess(context)) return
-            try {
-                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-                val currentPolicy = nm.notificationPolicy ?: return
-                val required = NotificationManager.Policy.PRIORITY_CATEGORY_MEDIA or
-                    NotificationManager.Policy.PRIORITY_CATEGORY_SYSTEM
-                if ((currentPolicy.priorityCategories and required) != required) {
-                    nm.notificationPolicy = NotificationManager.Policy(
-                        currentPolicy.priorityCategories or required,
-                        currentPolicy.priorityCallSenders,
-                        currentPolicy.priorityMessageSenders,
-                        currentPolicy.suppressedVisualEffects
-                    )
+        fun turnOffDoNotDisturb(context: Context) {
+            val store = FocusLockStore(context)
+            if (PermissionHelper.hasDndPolicyAccess(context)) {
+                try {
+                    val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                    if (nm != null) {
+                        val savedPolicy = store.getPreviousDndPolicy()
+                        if (savedPolicy != null) {
+                            var restoredCategories = savedPolicy[0]
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                                restoredCategories = restoredCategories or
+                                    NotificationManager.Policy.PRIORITY_CATEGORY_MEDIA or
+                                    NotificationManager.Policy.PRIORITY_CATEGORY_SYSTEM
+                            }
+                            nm.notificationPolicy = NotificationManager.Policy(
+                                restoredCategories,
+                                savedPolicy[1],
+                                savedPolicy[2],
+                                savedPolicy[3]
+                            )
+                        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                            val currentPolicy = nm.notificationPolicy
+                            if (currentPolicy != null) {
+                                val required = NotificationManager.Policy.PRIORITY_CATEGORY_MEDIA or
+                                    NotificationManager.Policy.PRIORITY_CATEGORY_SYSTEM
+                                if ((currentPolicy.priorityCategories and required) != required) {
+                                    nm.notificationPolicy = NotificationManager.Policy(
+                                        currentPolicy.priorityCategories or required,
+                                        currentPolicy.priorityCallSenders,
+                                        currentPolicy.priorityMessageSenders,
+                                        currentPolicy.suppressedVisualEffects
+                                    )
+                                }
+                            }
+                        }
+                        // Unconditionally turn Do Not Disturb OFF when Focus session ends
+                        if (nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL) {
+                            nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
+                        } else {
+                            nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
+                        }
+                    }
+                } catch (_: Exception) {
                 }
-            } catch (_: Exception) {
             }
+            store.previousDndFilter = -1
+            store.clearPreviousDndPolicy()
+        }
+
+        fun ensureVolumeCategoriesUnlocked(context: Context) {
+            turnOffDoNotDisturb(context)
         }
 
         fun formatDuration(ms: Long): String {

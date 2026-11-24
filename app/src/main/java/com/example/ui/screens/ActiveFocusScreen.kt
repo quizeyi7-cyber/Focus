@@ -79,7 +79,6 @@ fun ActiveFocusScreen(
     pomodoroPhase: PomodoroPhaseInfo?,
     tasks: List<StudyTask>,
     allowedApps: List<InstalledAppInfo>,
-    isDefaultHomeLauncher: Boolean,
     onToggleTaskComplete: (StudyTask) -> Unit,
     onOpenEmergencyUnlock: () -> Unit
 ) {
@@ -144,18 +143,14 @@ fun ActiveFocusScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
-                                    imageVector = if (isDefaultHomeLauncher) Icons.Rounded.Home else Icons.Rounded.Lock,
+                                    imageVector = Icons.Rounded.Lock,
                                     contentDescription = "Strict focus lock active",
                                     tint = if (isBreak) palette.emerald else palette.coral,
                                     modifier = Modifier.size(15.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = when {
-                                        isBreak -> "BREAK • LOCKED"
-                                        isDefaultHomeLauncher -> "HOME LOCK ACTIVE"
-                                        else -> "STRICT LOCK ACTIVE"
-                                    },
+                                    text = if (isBreak) "BREAK • LOCKED" else "STRICT LOCK ACTIVE",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = palette.inkPrimary,
@@ -305,7 +300,7 @@ fun ActiveFocusScreen(
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
-                                            text = "ALLOWED HOME APPS (${allowedApps.size + 1})",
+                                            text = "ALLOWED STUDY APPS (${allowedApps.size + 1})",
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
                                             color = palette.inkPrimary,

@@ -147,6 +147,35 @@ enum class SupernovaDoubleTapAction(
     }
 }
 
+enum class SupernovaPageScrollEffect(
+    val id: String,
+    val title: String
+) {
+    CLASSIC("classic", "Classic Slide"),
+    DEPTH("depth", "Depth Zoom"),
+    CUBE("cube", "3D Cube"),
+    STACK("stack", "Card Stack");
+
+    companion object {
+        fun fromId(id: String?): SupernovaPageScrollEffect =
+            entries.firstOrNull { it.id == id } ?: DEPTH
+    }
+}
+
+enum class SupernovaFolderPreviewStyle(
+    val id: String,
+    val title: String
+) {
+    GRID_2X2("grid_2x2", "2×2 Grid"),
+    QUAD_CIRCLE("quad_circle", "Supernova Circle"),
+    DIAGONAL_STACK("diagonal_stack", "Stack Preview");
+
+    companion object {
+        fun fromId(id: String?): SupernovaFolderPreviewStyle =
+            entries.firstOrNull { it.id == id } ?: GRID_2X2
+    }
+}
+
 data class LauncherPreferences(
     val wallpaperStyle: LauncherWallpaperStyle = LauncherWallpaperStyle.IOS_CUPERTINO,
     val iconPack: LauncherIconPack = LauncherIconPack.IOS_SQUIRCLE,
@@ -166,6 +195,10 @@ data class LauncherPreferences(
     val drawerSort: SupernovaDrawerSort = SupernovaDrawerSort.SMART,
     val searchBarPosition: SupernovaSearchBarPosition = SupernovaSearchBarPosition.BELOW_DOCK,
     val doubleTapAction: SupernovaDoubleTapAction = SupernovaDoubleTapAction.OPEN_FOCUS,
+    val pageScrollEffect: SupernovaPageScrollEffect = SupernovaPageScrollEffect.DEPTH,
+    val folderPreviewStyle: SupernovaFolderPreviewStyle = SupernovaFolderPreviewStyle.GRID_2X2,
+    val showDrawerRecentRow: Boolean = true,
+    val privateSpaceUnlocked: Boolean = false,
     val lockDesktopLayout: Boolean = false,
     val customAppLabels: Map<String, String> = emptyMap(),
     val hiddenPackages: Set<String> = emptySet(),
@@ -176,7 +209,8 @@ data class LauncherPreferences(
  * Reactive Jetpack DataStore backing Supernova Launcher + Focus customizations:
  * wallpapers, icon packs, icon size, grid columns, app label visibility, drawer layout style
  * (Vertical Grid / A-Z List / Horizontal Pages), drawer sorting, dock search bar position,
- * double-tap gestures, desktop layout lock, per-app custom label renames, hidden apps checklist,
+ * double-tap gestures, page scroll transitions, folder preview styles, drawer recent apps row,
+ * private space lock, desktop layout lock, per-app custom label renames, hidden apps checklist,
  * multi-page dock favorites, drag/swap custom icon positions, recent apps, Android AppWidget IDs,
  * Smart / Custom Folders, and 100% offline layout backup/restore.
  */
@@ -209,11 +243,31 @@ class LauncherPreferencesDataStore(private val context: Context) {
             drawerSort = SupernovaDrawerSort.fromId(prefs[KEY_DRAWER_SORT]),
             searchBarPosition = SupernovaSearchBarPosition.fromId(prefs[KEY_SEARCH_BAR_POS]),
             doubleTapAction = SupernovaDoubleTapAction.fromId(prefs[KEY_DOUBLE_TAP_ACTION]),
+            pageScrollEffect = SupernovaPageScrollEffect.fromId(prefs[KEY_PAGE_SCROLL_EFFECT]),
+            folderPreviewStyle = SupernovaFolderPreviewStyle.fromId(prefs[KEY_FOLDER_PREVIEW_STYLE]),
+            showDrawerRecentRow = prefs[KEY_SHOW_DRAWER_RECENT_ROW] ?: true,
+            privateSpaceUnlocked = prefs[KEY_PRIVATE_SPACE_UNLOCKED] ?: false,
             lockDesktopLayout = prefs[KEY_LOCK_DESKTOP] ?: false,
             customAppLabels = parseMap(prefs[KEY_CUSTOM_APP_LABELS]),
             hiddenPackages = parseList(prefs[KEY_HIDDEN_PACKAGES]).toSet(),
             showHiddenAppsInDrawer = prefs[KEY_SHOW_HIDDEN_APPS] ?: false
         )
+    }
+
+    suspend fun setPageScrollEffect(effect: SupernovaPageScrollEffect) {
+        context.launcherDataStore.edit { it[KEY_PAGE_SCROLL_EFFECT] = effect.id }
+    }
+
+    suspend fun setFolderPreviewStyle(style: SupernovaFolderPreviewStyle) {
+        context.launcherDataStore.edit { it[KEY_FOLDER_PREVIEW_STYLE] = style.id }
+    }
+
+    suspend fun setShowDrawerRecentRow(show: Boolean) {
+        context.launcherDataStore.edit { it[KEY_SHOW_DRAWER_RECENT_ROW] = show }
+    }
+
+    suspend fun setPrivateSpaceUnlocked(unlocked: Boolean) {
+        context.launcherDataStore.edit { it[KEY_PRIVATE_SPACE_UNLOCKED] = unlocked }
     }
 
     suspend fun setDrawerStyle(style: SupernovaDrawerStyle) {
@@ -420,6 +474,9 @@ class LauncherPreferencesDataStore(private val context: Context) {
             appendLine("drawerSort=${current.drawerSort.id}")
             appendLine("searchBarPosition=${current.searchBarPosition.id}")
             appendLine("doubleTapAction=${current.doubleTapAction.id}")
+            appendLine("pageScrollEffect=${current.pageScrollEffect.id}")
+            appendLine("folderPreviewStyle=${current.folderPreviewStyle.id}")
+            appendLine("showDrawerRecentRow=${current.showDrawerRecentRow}")
             appendLine("lockDesktop=${current.lockDesktopLayout}")
             appendLine("dockPackages=${current.dockPackages.joinToString(",")}")
             appendLine("customAppOrder=${current.customAppOrder.joinToString(",")}")
@@ -451,6 +508,9 @@ class LauncherPreferencesDataStore(private val context: Context) {
             kv["drawerSort"]?.let { prefs[KEY_DRAWER_SORT] = it }
             kv["searchBarPosition"]?.let { prefs[KEY_SEARCH_BAR_POS] = it }
             kv["doubleTapAction"]?.let { prefs[KEY_DOUBLE_TAP_ACTION] = it }
+            kv["pageScrollEffect"]?.let { prefs[KEY_PAGE_SCROLL_EFFECT] = it }
+            kv["folderPreviewStyle"]?.let { prefs[KEY_FOLDER_PREVIEW_STYLE] = it }
+            kv["showDrawerRecentRow"]?.toBooleanStrictOrNull()?.let { prefs[KEY_SHOW_DRAWER_RECENT_ROW] = it }
             kv["lockDesktop"]?.toBooleanStrictOrNull()?.let { prefs[KEY_LOCK_DESKTOP] = it }
             kv["dockPackages"]?.let { prefs[KEY_DOCK_PACKAGES] = it }
             kv["customAppOrder"]?.let { prefs[KEY_CUSTOM_APP_ORDER] = it }
@@ -504,6 +564,10 @@ class LauncherPreferencesDataStore(private val context: Context) {
         private val KEY_DRAWER_SORT = stringPreferencesKey("supernova_drawer_sort")
         private val KEY_SEARCH_BAR_POS = stringPreferencesKey("supernova_search_bar_pos")
         private val KEY_DOUBLE_TAP_ACTION = stringPreferencesKey("supernova_double_tap_action")
+        private val KEY_PAGE_SCROLL_EFFECT = stringPreferencesKey("supernova_page_scroll_effect")
+        private val KEY_FOLDER_PREVIEW_STYLE = stringPreferencesKey("supernova_folder_preview_style")
+        private val KEY_SHOW_DRAWER_RECENT_ROW = booleanPreferencesKey("supernova_show_drawer_recent_row")
+        private val KEY_PRIVATE_SPACE_UNLOCKED = booleanPreferencesKey("supernova_private_space_unlocked")
         private val KEY_LOCK_DESKTOP = booleanPreferencesKey("supernova_lock_desktop")
         private val KEY_CUSTOM_APP_LABELS = stringPreferencesKey("supernova_custom_app_labels")
         private val KEY_HIDDEN_PACKAGES = stringPreferencesKey("supernova_hidden_packages")

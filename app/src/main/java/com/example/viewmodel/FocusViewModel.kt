@@ -72,8 +72,8 @@ data class FocusUiState(
     val selectedTab: MainTab = MainTab.FOCUS,
     val selectedTheme: FocusAppTheme = FocusAppTheme.GLASS_OBSIDIAN,
 
-    // Focus Hub modal on the Home Launcher (opens when user taps the "Focus" app icon or widget)
-    val isFocusHubOpen: Boolean = false,
+    // Main Focus App view (always open by default since Home Launcher is removed)
+    val isFocusHubOpen: Boolean = true,
     val isSmartSearchOpen: Boolean = false,
     val isAppLibraryOpen: Boolean = false,
     val isLauncherEditMode: Boolean = false,
@@ -197,6 +197,7 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
             startActiveSessionTicker()
         } else {
             FocusWatchdogReceiver.cancel(appContext)
+            FocusMonitorService.turnOffDoNotDisturb(appContext)
             FocusMonitorService.stopIfInactive(appContext)
         }
 
@@ -481,6 +482,7 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
             sessionTickerJob?.cancel()
             sessionTickerJob = null
             FocusWatchdogReceiver.cancel(appContext)
+            FocusMonitorService.turnOffDoNotDisturb(appContext)
             FocusMonitorService.stopIfInactive(appContext)
         }
     }
@@ -590,7 +592,7 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
                 pomodoroPhase = computePomodoroPhase(snapshot),
                 showCompletionBanner = false,
                 isEmergencyUnlockOpen = false,
-                isFocusHubOpen = false,
+                isFocusHubOpen = true,
                 isSmartSearchOpen = false,
                 isAppLibraryOpen = false,
                 isLauncherEditMode = false
@@ -698,6 +700,7 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
         val snapshot = repository.lockStore.getActiveSessionSnapshot()
         repository.lockStore.stopFocusSession()
         FocusWatchdogReceiver.cancel(appContext)
+        FocusMonitorService.turnOffDoNotDisturb(appContext)
         FocusMonitorService.stop(appContext)
         FocusOverlayController.dismiss(appContext)
 
@@ -919,6 +922,7 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
                     FocusWatchdogReceiver.cancel(appContext)
+                    FocusMonitorService.turnOffDoNotDisturb(appContext)
                     FocusMonitorService.stopIfInactive(appContext)
                     break
                 }

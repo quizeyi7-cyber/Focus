@@ -95,12 +95,6 @@ import com.example.viewmodel.FocusUiState
 fun SettingsScreen(
     uiState: FocusUiState,
     onSelectTheme: (FocusAppTheme) -> Unit,
-    onSetWallpaperStyle: (LauncherWallpaperStyle) -> Unit,
-    onSetIconPack: (LauncherIconPack) -> Unit,
-    onSetIconSize: (LauncherIconSize) -> Unit,
-    onSetGridColumns: (Int) -> Unit,
-    onSetShowAppLabels: (Boolean) -> Unit,
-    onSetWidgetSize: (LauncherWidgetSize) -> Unit,
     onSetLockInsideFocusApp: (Boolean) -> Unit,
     onSetSuppressNotifications: (Boolean) -> Unit,
     onRefreshPermissions: () -> Unit,
@@ -111,8 +105,6 @@ fun SettingsScreen(
     val palette = LocalFocusPalette.current
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
-    val prefs = uiState.launcherPrefs
-    var showAdvancedLauncherSettings by rememberSaveable { mutableStateOf(false) }
 
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -123,10 +115,6 @@ fun SettingsScreen(
     ) { onRefreshPermissions() }
 
     val adminLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { onRefreshPermissions() }
-
-    val homeRoleLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { onRefreshPermissions() }
 
@@ -151,7 +139,7 @@ fun SettingsScreen(
                         color = palette.inkPrimary
                     )
                     Text(
-                        text = "Themes, Default Home Launcher, Face Vault & Shield Health",
+                        text = "Themes, Face Biometric Vault & Shield Health",
                         style = MaterialTheme.typography.bodySmall,
                         color = palette.inkSecondary
                     )
@@ -221,283 +209,7 @@ fun SettingsScreen(
                 }
             }
 
-            // 1B. Expandable Advanced Home Launcher Personalization (Wallpapers, Icon Packs, Grid Columns, Icon Size, App Labels)
-            item(key = "launcher_personalization_card") {
-                GlassObsidianCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    cornerRadius = 24.dp
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable { showAdvancedLauncherSettings = !showAdvancedLauncherSettings }
-                                .testTag("settings_advanced_launcher_toggle"),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(CircleShape)
-                                    .background(palette.accent.copy(alpha = 0.16f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Tune,
-                                    contentDescription = null,
-                                    tint = palette.accent,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Advanced Home Launcher Settings",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = palette.inkPrimary
-                                )
-                                Text(
-                                    text = "${prefs.wallpaperStyle.title} • ${prefs.iconPack.title} • ${prefs.gridColumns}x4 Grid",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = palette.inkSecondary
-                                )
-                            }
-                            Icon(
-                                imageVector = if (showAdvancedLauncherSettings) {
-                                    Icons.Rounded.ExpandLess
-                                } else {
-                                    Icons.Rounded.ExpandMore
-                                },
-                                contentDescription = if (showAdvancedLauncherSettings) {
-                                    "Collapse advanced launcher settings"
-                                } else {
-                                    "Expand advanced launcher settings"
-                                },
-                                tint = palette.inkSecondary
-                            )
-                        }
-
-                        AnimatedVisibility(visible = showAdvancedLauncherSettings) {
-                            Column(
-                                modifier = Modifier.padding(top = 6.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Text(
-                                    text = "Wallpapers",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = palette.inkSecondary
-                                )
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    items(LauncherWallpaperStyle.entries) { wp ->
-                                        val selected = prefs.wallpaperStyle == wp
-                                        Surface(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(14.dp))
-                                                .iosSpringClick { onSetWallpaperStyle(wp) },
-                                            shape = RoundedCornerShape(14.dp),
-                                            color = if (selected) palette.accent else palette.elevated,
-                                            border = BorderStroke(1.dp, if (selected) palette.accent else palette.border)
-                                        ) {
-                                            Text(
-                                                text = wp.title,
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                                color = if (selected) Color.White else palette.inkPrimary,
-                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                                            )
-                                        }
-                                    }
-                                }
-
-                                Text(
-                                    text = "Icon Pack",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = palette.inkSecondary
-                                )
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    items(LauncherIconPack.entries) { pack ->
-                                        val selected = prefs.iconPack == pack
-                                        Surface(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(14.dp))
-                                                .iosSpringClick { onSetIconPack(pack) },
-                                            shape = RoundedCornerShape(14.dp),
-                                            color = if (selected) palette.accent else palette.elevated,
-                                            border = BorderStroke(1.dp, if (selected) palette.accent else palette.border)
-                                        ) {
-                                            Text(
-                                                text = pack.title,
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                                color = if (selected) Color.White else palette.inkPrimary,
-                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                                            )
-                                        }
-                                    }
-                                }
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text("Grid Columns", style = MaterialTheme.typography.bodyMedium, color = palette.inkPrimary)
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        listOf(4, 5).forEach { cols ->
-                                            val selected = prefs.gridColumns == cols
-                                            Surface(
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(10.dp))
-                                                    .clickable { onSetGridColumns(cols) },
-                                                shape = RoundedCornerShape(10.dp),
-                                                color = if (selected) palette.accent else palette.elevated
-                                            ) {
-                                                Text(
-                                                    text = "${cols}x4",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = if (selected) Color.White else palette.inkSecondary,
-                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text("Icon Size", style = MaterialTheme.typography.bodyMedium, color = palette.inkPrimary)
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        LauncherIconSize.entries.forEach { size ->
-                                            val selected = prefs.iconSize == size
-                                            Surface(
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(10.dp))
-                                                    .clickable { onSetIconSize(size) },
-                                                shape = RoundedCornerShape(10.dp),
-                                                color = if (selected) palette.accent else palette.elevated
-                                            ) {
-                                                Text(
-                                                    text = size.title,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = if (selected) Color.White else palette.inkSecondary,
-                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text("Show Application Names", style = MaterialTheme.typography.bodyMedium, color = palette.inkPrimary)
-                                    Switch(
-                                        checked = prefs.showAppLabels,
-                                        onCheckedChange = onSetShowAppLabels,
-                                        colors = SwitchDefaults.colors(
-                                            checkedThumbColor = Color.White,
-                                            checkedTrackColor = palette.accent
-                                        )
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 2. Default Home Launcher Card
-            item(key = "settings_home_launcher") {
-                val isHome = uiState.permissions.isDefaultHomeLauncher
-                GlassObsidianCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    cornerRadius = 22.dp,
-                    accentBorderColor = if (isHome) palette.emerald else palette.accent
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (isHome) palette.emerald.copy(alpha = 0.18f)
-                                    else palette.accent.copy(alpha = 0.18f)
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Home,
-                                contentDescription = null,
-                                tint = if (isHome) palette.emerald else palette.accent,
-                                modifier = Modifier.size(21.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (isHome) "Default Home Launcher Active" else "Set as Default Home Launcher",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = palette.inkPrimary
-                            )
-                            Text(
-                                text = if (isHome) {
-                                    "iOS Home screen active & disallowed apps locked out during Focus"
-                                } else {
-                                    "Replace system launcher so disallowed apps stay locked from Home"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = palette.inkSecondary
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Surface(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(14.dp))
-                                .iosSpringClick {
-                                    PermissionHelper.markExternalNavigation()
-                                    if (isHome) {
-                                        PermissionHelper.launchSafe(context, PermissionHelper.homeSettingsIntent())
-                                    } else {
-                                        try {
-                                            homeRoleLauncher.launch(PermissionHelper.requestDefaultHomeLauncherIntent(context))
-                                        } catch (_: Exception) {
-                                            PermissionHelper.launchSafe(context, PermissionHelper.homeSettingsIntent())
-                                        }
-                                    }
-                                }
-                                .testTag("settings_default_home_button"),
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (isHome) palette.emeraldContainer else palette.accent
-                        ) {
-                            Text(
-                                text = if (isHome) "Switch" else "Set Home",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = if (isHome) palette.emerald else Color.White,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 3. Security & Biometrics Controls
+            // 2. Security & Biometrics Controls
             item(key = "settings_security_controls") {
                 GlassObsidianCard(
                     modifier = Modifier.fillMaxWidth(),

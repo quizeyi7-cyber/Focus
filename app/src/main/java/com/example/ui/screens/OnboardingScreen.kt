@@ -107,10 +107,6 @@ fun OnboardingScreen(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { onRefreshPermissions() }
 
-    val homeRoleLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { onRefreshPermissions() }
-
     val requestCamera = {
         PermissionHelper.markExternalNavigation()
         cameraLauncher.launch(Manifest.permission.CAMERA)
@@ -166,14 +162,6 @@ fun OnboardingScreen(
             PermissionHelper.batteryOptimizationIntent(context),
             Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS
         )
-    }
-    val openHomeLauncher = {
-        PermissionHelper.markExternalNavigation()
-        try {
-            homeRoleLauncher.launch(PermissionHelper.requestDefaultHomeLauncherIntent(context))
-        } catch (_: Exception) {
-            PermissionHelper.launchSafe(context, PermissionHelper.homeSettingsIntent())
-        }
     }
 
     FocusAtmosphereBackground {
@@ -282,7 +270,6 @@ fun OnboardingScreen(
                             onOpenDndShield = openDnd,
                             onOpenDeviceAdmin = openAdmin,
                             onOpenBatteryUnrestricted = openBattery,
-                            onSetDefaultHome = openHomeLauncher,
                             onGrantNextMissing = {
                                 when (uiState.permissions.firstMissingRequired()) {
                                     RequiredPermissionType.CAMERA -> requestCamera()
@@ -323,7 +310,6 @@ private fun PermissionsSetupStep(
     onOpenDndShield: () -> Unit,
     onOpenDeviceAdmin: () -> Unit,
     onOpenBatteryUnrestricted: () -> Unit,
-    onSetDefaultHome: () -> Unit,
     onGrantNextMissing: () -> Unit,
     onContinueToFaceScan: () -> Unit
 ) {
@@ -454,16 +440,6 @@ private fun PermissionsSetupStep(
                     onClick = onRequestPostNotifications
                 )
             }
-
-            PermissionSetupRow(
-                icon = Icons.Rounded.Home,
-                title = "Default Home Launcher",
-                subtitle = "Recommended • Turns Focus into your iOS-style Home screen & locks disallowed apps",
-                granted = permissions.isDefaultHomeLauncher,
-                requiredBadge = "Recommended",
-                testTag = "perm_home_launcher_card",
-                onClick = onSetDefaultHome
-            )
 
             Spacer(modifier = Modifier.height(12.dp))
         }

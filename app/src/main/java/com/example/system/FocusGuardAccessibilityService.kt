@@ -168,8 +168,8 @@ class FocusGuardAccessibilityService : AccessibilityService() {
             FocusOverlayController.interceptDisallowedApp(
                 context = this,
                 blockedPackage = pkg,
-                title = "Focus Home Active",
-                subtitle = "External launcher is locked during Focus. Open your allowed apps from the Focus Home Grid.",
+                title = "Focus Mode Active",
+                subtitle = "Home screen is locked during Focus. Open your allowed study apps directly from Focus.",
                 autoHideMs = 1350L,
                 performHomeAction = { performGlobalAction(GLOBAL_ACTION_HOME) },
                 performBackAction = { performGlobalAction(GLOBAL_ACTION_BACK) }
