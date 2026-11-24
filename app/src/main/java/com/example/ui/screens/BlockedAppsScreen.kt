@@ -77,16 +77,8 @@ import com.example.system.PermissionHelper
 import com.example.ui.components.FaceScanMode
 import com.example.ui.components.FaceScannerView
 import com.example.ui.components.GlassObsidianCard
-import com.example.ui.theme.CoralContainer
-import com.example.ui.theme.CoralFocus
-import com.example.ui.theme.ElevatedIndigoCard
-import com.example.ui.theme.EmeraldContainer
-import com.example.ui.theme.EmeraldShield
-import com.example.ui.theme.MutedLavenderInk
-import com.example.ui.theme.ObsidianCanvas
-import com.example.ui.theme.PearlInk
-import com.example.ui.theme.RoyalViolet
-import com.example.ui.theme.SoftIndigoBorder
+import com.example.ui.components.iosSpringClick
+import com.example.ui.theme.LocalFocusPalette
 import com.example.viewmodel.AppStatusFilter
 import com.example.viewmodel.FocusUiState
 
@@ -108,6 +100,7 @@ fun BlockedAppsScreen(
     onCloseReEnrollFace: () -> Unit,
     onOwnerFaceReEnrolled: (OwnerFaceProfile) -> Unit
 ) {
+    val palette = LocalFocusPalette.current
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
 
@@ -153,7 +146,7 @@ fun BlockedAppsScreen(
                     Text(
                         text = "App Shield",
                         style = MaterialTheme.typography.headlineLarge,
-                        color = PearlInk
+                        color = palette.inkPrimary
                     )
                     Text(
                         text = if (uiState.allowedAppsCount == 0) {
@@ -162,7 +155,7 @@ fun BlockedAppsScreen(
                             "${uiState.blockedAppsCount} blocked • ${uiState.allowedAppsCount} manually allowed • Calls always allowed"
                         },
                         style = MaterialTheme.typography.bodySmall,
-                        color = MutedLavenderInk
+                        color = palette.inkSecondary
                     )
                 }
             }
@@ -173,7 +166,7 @@ fun BlockedAppsScreen(
                 GlassObsidianCard(
                     modifier = Modifier.fillMaxWidth(),
                     cornerRadius = 22.dp,
-                    accentBorderColor = if (isHome) EmeraldShield else RoyalViolet
+                    accentBorderColor = if (isHome) palette.emerald else palette.accent
                 ) {
                     Row(
                         modifier = Modifier
@@ -186,15 +179,15 @@ fun BlockedAppsScreen(
                                 .size(42.dp)
                                 .clip(CircleShape)
                                 .background(
-                                    if (isHome) EmeraldShield.copy(alpha = 0.18f)
-                                    else RoyalViolet.copy(alpha = 0.20f)
+                                    if (isHome) palette.emerald.copy(alpha = 0.16f)
+                                    else palette.accent.copy(alpha = 0.18f)
                                 ),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Home,
                                 contentDescription = null,
-                                tint = if (isHome) EmeraldShield else RoyalViolet,
+                                tint = if (isHome) palette.emerald else palette.accent,
                                 modifier = Modifier.size(21.dp)
                             )
                         }
@@ -204,24 +197,24 @@ fun BlockedAppsScreen(
                                 text = if (isHome) "Default Home Launcher Active" else "Set as Default Home Launcher",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = PearlInk
+                                color = palette.inkPrimary
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = if (isHome) {
-                                    "Disallowed apps stay locked out from Home during Focus"
+                                    "Disallowed apps stay locked out & auto-closed during Focus"
                                 } else {
                                     "Locks your Home screen during Focus so disallowed apps cannot open"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MutedLavenderInk
+                                color = palette.inkSecondary
                             )
                         }
                         Spacer(modifier = Modifier.width(10.dp))
                         Surface(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(14.dp))
-                                .clickable {
+                                .iosSpringClick {
                                     PermissionHelper.markExternalNavigation()
                                     if (isHome) {
                                         PermissionHelper.launchSafe(context, PermissionHelper.homeSettingsIntent())
@@ -237,17 +230,17 @@ fun BlockedAppsScreen(
                                 }
                                 .testTag("shield_default_home_button"),
                             shape = RoundedCornerShape(14.dp),
-                            color = if (isHome) EmeraldContainer else RoyalViolet,
+                            color = if (isHome) palette.emeraldContainer else palette.accent,
                             border = BorderStroke(
                                 1.dp,
-                                if (isHome) EmeraldShield.copy(alpha = 0.55f) else RoyalViolet
+                                if (isHome) palette.emerald.copy(alpha = 0.55f) else palette.accent
                             )
                         ) {
                             Text(
                                 text = if (isHome) "Switch" else "Set Home",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = if (isHome) EmeraldShield else Color.White,
+                                color = if (isHome) palette.emerald else Color.White,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
                             )
                         }
@@ -267,27 +260,26 @@ fun BlockedAppsScreen(
                     ) {
                         ShieldToggleRow(
                             icon = Icons.Rounded.Lock,
-                            iconTint = CoralFocus,
+                            iconTint = palette.coral,
                             title = "Strict Anti-Tamper Lock",
-                            subtitle = "Blocks Settings, Force Stop, Clear Data, Uninstall, Recents & Shade",
+                            subtitle = "Auto-closes disallowed apps & blocks Settings, Force Stop, Clear Data & Shade",
                             checked = uiState.lockInsideFocusApp,
-                            checkedColor = CoralFocus,
+                            checkedColor = palette.coral,
                             testTag = "lock_inside_focus_toggle",
                             onCheckedChange = onSetLockInsideFocusApp
                         )
 
                         ShieldToggleRow(
                             icon = Icons.Rounded.NotificationsPaused,
-                            iconTint = RoyalViolet,
+                            iconTint = palette.accent,
                             title = "Call-Safe Do Not Disturb",
                             subtitle = "Silences app alerts while always allowing incoming & active calls",
                             checked = uiState.suppressNotifications,
-                            checkedColor = RoyalViolet,
+                            checkedColor = palette.accent,
                             testTag = "suppress_notifications_toggle",
                             onCheckedChange = onSetSuppressNotifications
                         )
 
-                        // Quick Action Pills: Update Owner Face + Battery Saver Status
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -296,11 +288,11 @@ fun BlockedAppsScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .clip(RoundedCornerShape(14.dp))
-                                    .clickable(onClick = onOpenReEnrollFace)
+                                    .iosSpringClick(onClick = onOpenReEnrollFace)
                                     .testTag("reenroll_owner_face_button"),
                                 shape = RoundedCornerShape(14.dp),
-                                color = ElevatedIndigoCard,
-                                border = BorderStroke(1.dp, SoftIndigoBorder)
+                                color = palette.elevated,
+                                border = BorderStroke(1.dp, palette.border)
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
@@ -310,7 +302,7 @@ fun BlockedAppsScreen(
                                     Icon(
                                         imageVector = Icons.Rounded.FaceRetouchingNatural,
                                         contentDescription = null,
-                                        tint = RoyalViolet,
+                                        tint = palette.accent,
                                         modifier = Modifier.size(17.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
@@ -318,7 +310,7 @@ fun BlockedAppsScreen(
                                         text = "Update Face",
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = PearlInk,
+                                        color = palette.inkPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -329,7 +321,7 @@ fun BlockedAppsScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .clip(RoundedCornerShape(14.dp))
-                                    .clickable {
+                                    .iosSpringClick {
                                         PermissionHelper.launchSafe(
                                             context,
                                             PermissionHelper.batteryOptimizationIntent(context),
@@ -338,13 +330,13 @@ fun BlockedAppsScreen(
                                     }
                                     .testTag("battery_unrestricted_button"),
                                 shape = RoundedCornerShape(14.dp),
-                                color = ElevatedIndigoCard,
+                                color = palette.elevated,
                                 border = BorderStroke(
                                     1.dp,
                                     if (uiState.permissions.batteryUnrestricted) {
-                                        EmeraldShield.copy(alpha = 0.50f)
+                                        palette.emerald.copy(alpha = 0.50f)
                                     } else {
-                                        SoftIndigoBorder
+                                        palette.border
                                     }
                                 )
                             ) {
@@ -356,7 +348,7 @@ fun BlockedAppsScreen(
                                     Icon(
                                         imageVector = Icons.Rounded.BatteryChargingFull,
                                         contentDescription = null,
-                                        tint = if (uiState.permissions.batteryUnrestricted) EmeraldShield else MutedLavenderInk,
+                                        tint = if (uiState.permissions.batteryUnrestricted) palette.emerald else palette.inkSecondary,
                                         modifier = Modifier.size(17.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
@@ -364,7 +356,7 @@ fun BlockedAppsScreen(
                                         text = if (uiState.permissions.batteryUnrestricted) "Focus Ready" else "Allow Focus",
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = PearlInk,
+                                        color = palette.inkPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -375,21 +367,21 @@ fun BlockedAppsScreen(
                 }
             }
 
-            // Clear Allow-Only Info Banner + Status Segmented Switcher (All | Allowed | Blocked)
+            // Status Segmented Switcher (All | Allowed | Blocked) + Search + Category Chips
             item(key = "allow_status_filters") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(18.dp))
-                            .background(ElevatedIndigoCard)
+                            .background(palette.elevated)
                             .padding(4.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         StatusSegmentChip(
                             label = "All (${uiState.installedApps.size})",
                             selected = uiState.appStatusFilter == AppStatusFilter.ALL,
-                            selectedColor = RoyalViolet,
+                            selectedColor = palette.accent,
                             onClick = { onStatusFilterChange(AppStatusFilter.ALL) },
                             modifier = Modifier
                                 .weight(1f)
@@ -398,7 +390,7 @@ fun BlockedAppsScreen(
                         StatusSegmentChip(
                             label = "Allowed (${uiState.allowedAppsCount})",
                             selected = uiState.appStatusFilter == AppStatusFilter.ALLOWED,
-                            selectedColor = EmeraldShield,
+                            selectedColor = palette.emerald,
                             onClick = { onStatusFilterChange(AppStatusFilter.ALLOWED) },
                             modifier = Modifier
                                 .weight(1f)
@@ -407,7 +399,7 @@ fun BlockedAppsScreen(
                         StatusSegmentChip(
                             label = "Blocked (${uiState.blockedAppsCount})",
                             selected = uiState.appStatusFilter == AppStatusFilter.BLOCKED,
-                            selectedColor = CoralFocus,
+                            selectedColor = palette.coral,
                             onClick = { onStatusFilterChange(AppStatusFilter.BLOCKED) },
                             modifier = Modifier
                                 .weight(1f)
@@ -415,16 +407,20 @@ fun BlockedAppsScreen(
                         )
                     }
 
-                    // Search Bar with instant clear button
                     OutlinedTextField(
                         value = uiState.appSearchQuery,
                         onValueChange = onSearchQueryChange,
-                        placeholder = { Text("Search apps to allow or block...") },
+                        placeholder = {
+                            Text(
+                                text = "Search apps to allow or block...",
+                                color = palette.inkSubtle
+                            )
+                        },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Rounded.Search,
                                 contentDescription = null,
-                                tint = MutedLavenderInk
+                                tint = palette.inkSecondary
                             )
                         },
                         trailingIcon = {
@@ -433,7 +429,7 @@ fun BlockedAppsScreen(
                                     Icon(
                                         imageVector = Icons.Rounded.Close,
                                         contentDescription = "Clear search",
-                                        tint = MutedLavenderInk
+                                        tint = palette.inkSecondary
                                     )
                                 }
                             }
@@ -441,19 +437,18 @@ fun BlockedAppsScreen(
                         singleLine = true,
                         shape = RoundedCornerShape(18.dp),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = RoyalViolet,
-                            unfocusedBorderColor = SoftIndigoBorder,
-                            focusedContainerColor = ElevatedIndigoCard.copy(alpha = 0.65f),
-                            unfocusedContainerColor = ElevatedIndigoCard.copy(alpha = 0.50f),
-                            focusedTextColor = PearlInk,
-                            unfocusedTextColor = PearlInk
+                            focusedBorderColor = palette.accent,
+                            unfocusedBorderColor = palette.border,
+                            focusedContainerColor = palette.surface.copy(alpha = 0.85f),
+                            unfocusedContainerColor = palette.elevated.copy(alpha = 0.72f),
+                            focusedTextColor = palette.inkPrimary,
+                            unfocusedTextColor = palette.inkPrimary
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("apps_search_input")
                     )
 
-                    // Category Filter Chips
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         contentPadding = PaddingValues(vertical = 2.dp)
@@ -465,36 +460,36 @@ fun BlockedAppsScreen(
                                     .clip(RoundedCornerShape(14.dp))
                                     .clickable { onCategoryFilterChange(category) },
                                 shape = RoundedCornerShape(14.dp),
-                                color = if (selected) RoyalViolet else ElevatedIndigoCard,
-                                border = BorderStroke(1.dp, if (selected) RoyalViolet else SoftIndigoBorder)
+                                color = if (selected) palette.accent else palette.elevated,
+                                border = BorderStroke(1.dp, if (selected) palette.accent else palette.border)
                             ) {
                                 Text(
                                     text = category,
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (selected) Color.White else MutedLavenderInk,
+                                    color = if (selected) Color.White else palette.inkSecondary,
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
                                 )
                             }
                         }
                     }
 
-                    // 1-Tap Bulk Action Pill (Block All Apps OR Toggle Filtered Category)
+                    // 1-Tap Bulk Action Pill
                     if (uiState.selectedAppCategory != "All" && filteredApps.isNotEmpty()) {
                         val allAllowedInCat = filteredApps.all { it.isAllowed }
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(14.dp))
-                                .clickable {
+                                .iosSpringClick {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onSetCategoryAllowed(uiState.selectedAppCategory, !allAllowedInCat)
                                 },
                             shape = RoundedCornerShape(14.dp),
-                            color = if (allAllowedInCat) CoralContainer.copy(alpha = 0.65f) else EmeraldContainer.copy(alpha = 0.65f),
+                            color = if (allAllowedInCat) palette.coralContainer.copy(alpha = 0.72f) else palette.emeraldContainer.copy(alpha = 0.72f),
                             border = BorderStroke(
                                 1.dp,
-                                if (allAllowedInCat) CoralFocus.copy(alpha = 0.48f) else EmeraldShield.copy(alpha = 0.48f)
+                                if (allAllowedInCat) palette.coral.copy(alpha = 0.48f) else palette.emerald.copy(alpha = 0.48f)
                             )
                         ) {
                             Row(
@@ -505,7 +500,7 @@ fun BlockedAppsScreen(
                                 Icon(
                                     imageVector = if (allAllowedInCat) Icons.Rounded.Block else Icons.Rounded.CheckCircle,
                                     contentDescription = null,
-                                    tint = if (allAllowedInCat) CoralFocus else EmeraldShield,
+                                    tint = if (allAllowedInCat) palette.coral else palette.emerald,
                                     modifier = Modifier.size(17.dp)
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
@@ -517,7 +512,7 @@ fun BlockedAppsScreen(
                                     },
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = PearlInk
+                                    color = palette.inkPrimary
                                 )
                             }
                         }
@@ -526,14 +521,14 @@ fun BlockedAppsScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(14.dp))
-                                .clickable {
+                                .iosSpringClick {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onBlockAllApps()
                                 }
                                 .testTag("block_all_apps_button"),
                             shape = RoundedCornerShape(14.dp),
-                            color = CoralContainer.copy(alpha = 0.60f),
-                            border = BorderStroke(1.dp, CoralFocus.copy(alpha = 0.45f))
+                            color = palette.coralContainer.copy(alpha = 0.72f),
+                            border = BorderStroke(1.dp, palette.coral.copy(alpha = 0.45f))
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
@@ -543,7 +538,7 @@ fun BlockedAppsScreen(
                                 Icon(
                                     imageVector = Icons.Rounded.Block,
                                     contentDescription = null,
-                                    tint = CoralFocus,
+                                    tint = palette.coral,
                                     modifier = Modifier.size(17.dp)
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
@@ -551,7 +546,7 @@ fun BlockedAppsScreen(
                                     text = "Block All Apps (Clear ${uiState.allowedAppsCount} allowed)",
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = PearlInk
+                                    color = palette.inkPrimary
                                 )
                             }
                         }
@@ -567,15 +562,14 @@ fun BlockedAppsScreen(
                             .padding(vertical = 36.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        CircularProgressIndicator(color = RoyalViolet)
+                        CircularProgressIndicator(color = palette.accent)
                     }
                 }
             } else if (filteredApps.isEmpty()) {
                 item(key = "apps_empty") {
                     GlassObsidianCard(
                         modifier = Modifier.fillMaxWidth(),
-                        cornerRadius = 22.dp,
-                        containerColor = ElevatedIndigoCard
+                        cornerRadius = 22.dp
                     ) {
                         Column(
                             modifier = Modifier
@@ -586,7 +580,7 @@ fun BlockedAppsScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Shield,
                                 contentDescription = null,
-                                tint = if (uiState.appStatusFilter == AppStatusFilter.ALLOWED) EmeraldShield else RoyalViolet,
+                                tint = if (uiState.appStatusFilter == AppStatusFilter.ALLOWED) palette.emerald else palette.accent,
                                 modifier = Modifier.size(34.dp)
                             )
                             Spacer(modifier = Modifier.height(10.dp))
@@ -598,7 +592,7 @@ fun BlockedAppsScreen(
                                 },
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = PearlInk,
+                                color = palette.inkPrimary,
                                 textAlign = TextAlign.Center
                             )
                             Spacer(modifier = Modifier.height(4.dp))
@@ -609,7 +603,7 @@ fun BlockedAppsScreen(
                                     "Try clearing your search or selecting All categories."
                                 },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MutedLavenderInk,
+                                color = palette.inkSecondary,
                                 textAlign = TextAlign.Center
                             )
                         }
@@ -638,7 +632,7 @@ fun BlockedAppsScreen(
         BackHandler(enabled = true) { onCloseReEnrollFace() }
         Surface(
             modifier = Modifier.fillMaxSize(),
-            color = ObsidianCanvas.copy(alpha = 0.97f)
+            color = palette.canvas.copy(alpha = 0.98f)
         ) {
             Column(
                 modifier = Modifier
@@ -658,12 +652,12 @@ fun BlockedAppsScreen(
                         Text(
                             text = "Update Owner Face",
                             style = MaterialTheme.typography.headlineMedium,
-                            color = PearlInk
+                            color = palette.inkPrimary
                         )
                         Text(
-                            text = "3-angle biometric refresh for accurate blocking",
+                            text = "Fast 3-angle anti-spoof biometric refresh",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MutedLavenderInk
+                            color = palette.inkSecondary
                         )
                     }
                     IconButton(
@@ -673,7 +667,7 @@ fun BlockedAppsScreen(
                         Icon(
                             imageVector = Icons.Rounded.Close,
                             contentDescription = "Close face re-enrollment",
-                            tint = PearlInk
+                            tint = palette.inkPrimary
                         )
                     }
                 }
@@ -696,10 +690,14 @@ private fun StatusSegmentChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalFocusPalette.current
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
-            .background(if (selected) selectedColor.copy(alpha = 0.28f) else Color.Transparent)
+            .background(
+                if (selected) selectedColor.copy(alpha = if (palette.isLight) 0.18f else 0.28f)
+                else Color.Transparent
+            )
             .clickable(onClick = onClick)
             .padding(vertical = 10.dp, horizontal = 6.dp),
         contentAlignment = Alignment.Center
@@ -708,7 +706,11 @@ private fun StatusSegmentChip(
             text = label,
             style = MaterialTheme.typography.labelMedium,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            color = if (selected) PearlInk else MutedLavenderInk,
+            color = if (selected) {
+                if (palette.isLight) selectedColor else palette.inkPrimary
+            } else {
+                palette.inkSecondary
+            },
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -726,6 +728,7 @@ private fun ShieldToggleRow(
     testTag: String,
     onCheckedChange: (Boolean) -> Unit
 ) {
+    val palette = LocalFocusPalette.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -754,12 +757,12 @@ private fun ShieldToggleRow(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleSmall,
-                    color = PearlInk
+                    color = palette.inkPrimary
                 )
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MutedLavenderInk
+                    color = palette.inkSecondary
                 )
             }
         }
@@ -770,7 +773,10 @@ private fun ShieldToggleRow(
             modifier = Modifier.testTag(testTag),
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Color.White,
-                checkedTrackColor = checkedColor
+                checkedTrackColor = checkedColor,
+                uncheckedThumbColor = palette.inkSecondary,
+                uncheckedTrackColor = palette.elevated,
+                uncheckedBorderColor = palette.border
             )
         )
     }
@@ -786,6 +792,7 @@ private fun InstalledAppAllowRow(
     app: InstalledAppInfo,
     onToggleAllowed: () -> Unit
 ) {
+    val palette = LocalFocusPalette.current
     val context = LocalContext.current
     val iconBitmap: ImageBitmap? by produceState(
         initialValue = AppIconCache.getCached(app.packageName),
@@ -804,13 +811,13 @@ private fun InstalledAppAllowRow(
             .testTag("app_row_${app.packageName}"),
         shape = RoundedCornerShape(18.dp),
         color = if (app.isAllowed) {
-            EmeraldContainer.copy(alpha = 0.42f)
+            palette.emeraldContainer.copy(alpha = if (palette.isLight) 0.72f else 0.45f)
         } else {
-            ElevatedIndigoCard.copy(alpha = 0.84f)
+            palette.surface.copy(alpha = if (palette.isLight) 0.92f else 0.88f)
         },
         border = BorderStroke(
             1.dp,
-            if (app.isAllowed) EmeraldShield.copy(alpha = 0.55f) else SoftIndigoBorder
+            if (app.isAllowed) palette.emerald.copy(alpha = 0.55f) else palette.border
         )
     ) {
         Row(
@@ -832,13 +839,13 @@ private fun InstalledAppAllowRow(
                     modifier = Modifier
                         .size(40.dp)
                         .clip(CircleShape)
-                        .background(RoyalViolet.copy(alpha = 0.18f)),
+                        .background(palette.accent.copy(alpha = 0.18f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Apps,
                         contentDescription = null,
-                        tint = RoyalViolet,
+                        tint = palette.accent,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -851,7 +858,7 @@ private fun InstalledAppAllowRow(
                     text = app.label,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
-                    color = PearlInk,
+                    color = palette.inkPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -864,13 +871,13 @@ private fun InstalledAppAllowRow(
                         text = if (app.isAllowed) "Allowed" else "Blocked",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
-                        color = if (app.isAllowed) EmeraldShield else CoralFocus,
+                        color = if (app.isAllowed) palette.emerald else palette.coral,
                         maxLines = 1
                     )
                     Text(
                         text = "• ${app.category}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MutedLavenderInk,
+                        color = palette.inkSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -884,10 +891,10 @@ private fun InstalledAppAllowRow(
                 onCheckedChange = { onToggleAllowed() },
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = Color.White,
-                    checkedTrackColor = EmeraldShield,
-                    uncheckedThumbColor = MutedLavenderInk,
-                    uncheckedTrackColor = ObsidianCanvas.copy(alpha = 0.85f),
-                    uncheckedBorderColor = SoftIndigoBorder
+                    checkedTrackColor = palette.emerald,
+                    uncheckedThumbColor = palette.inkSecondary,
+                    uncheckedTrackColor = palette.elevated,
+                    uncheckedBorderColor = palette.border
                 )
             )
         }

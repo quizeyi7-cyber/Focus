@@ -6,6 +6,8 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -40,6 +42,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NotificationsPaused
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.QueryStats
@@ -52,6 +55,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,6 +69,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.face.OwnerFaceProfile
 import com.example.system.PermissionHelper
+import com.example.system.RequiredPermissionType
 import com.example.system.StrictPermissionStatus
 import com.example.ui.components.FaceScanMode
 import com.example.ui.components.FaceScannerView
@@ -72,16 +77,7 @@ import com.example.ui.components.FocusAtmosphereBackground
 import com.example.ui.components.FocusBrandBadge
 import com.example.ui.components.FocusGradientButton
 import com.example.ui.components.GlassObsidianCard
-import com.example.ui.theme.CoralFocus
-import com.example.ui.theme.ElevatedIndigoCard
-import com.example.ui.theme.EmeraldContainer
-import com.example.ui.theme.EmeraldShield
-import com.example.ui.theme.GoldArrow
-import com.example.ui.theme.GoldContainer
-import com.example.ui.theme.MutedLavenderInk
-import com.example.ui.theme.PearlInk
-import com.example.ui.theme.RoyalViolet
-import com.example.ui.theme.SoftIndigoBorder
+import com.example.ui.theme.LocalFocusPalette
 import com.example.viewmodel.FocusUiState
 
 @Composable
@@ -92,6 +88,7 @@ fun OnboardingScreen(
     onPrevStep: () -> Unit,
     onOwnerFaceEnrolled: (OwnerFaceProfile) -> Unit
 ) {
+    val palette = LocalFocusPalette.current
     val context = LocalContext.current
 
     if (uiState.onboardingStep == 1) {
@@ -113,6 +110,71 @@ fun OnboardingScreen(
     val homeRoleLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { onRefreshPermissions() }
+
+    val requestCamera = {
+        PermissionHelper.markExternalNavigation()
+        cameraLauncher.launch(Manifest.permission.CAMERA)
+    }
+    val requestNotifications = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            PermissionHelper.markExternalNavigation()
+            notificationsLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+    val openUsage = {
+        PermissionHelper.launchSafe(
+            context,
+            PermissionHelper.usageAccessIntent(context),
+            Settings.ACTION_USAGE_ACCESS_SETTINGS
+        )
+    }
+    val openOverlay = {
+        PermissionHelper.launchSafe(
+            context,
+            PermissionHelper.overlaySettingsIntent(context),
+            Settings.ACTION_MANAGE_OVERLAY_PERMISSION
+        )
+    }
+    val openAccessibility = {
+        PermissionHelper.launchSafe(
+            context,
+            PermissionHelper.accessibilitySettingsIntent()
+        )
+    }
+    val openAppInfo = {
+        PermissionHelper.launchSafe(
+            context,
+            PermissionHelper.appInfoSettingsIntent(context)
+        )
+    }
+    val openDnd = {
+        PermissionHelper.launchSafe(
+            context,
+            PermissionHelper.dndPolicySettingsIntent()
+        )
+    }
+    val openAdmin = {
+        PermissionHelper.markExternalNavigation()
+        try {
+            adminLauncher.launch(PermissionHelper.deviceAdminIntent(context))
+        } catch (_: Exception) {
+        }
+    }
+    val openBattery = {
+        PermissionHelper.launchSafe(
+            context,
+            PermissionHelper.batteryOptimizationIntent(context),
+            Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS
+        )
+    }
+    val openHomeLauncher = {
+        PermissionHelper.markExternalNavigation()
+        try {
+            homeRoleLauncher.launch(PermissionHelper.requestDefaultHomeLauncherIntent(context))
+        } catch (_: Exception) {
+            PermissionHelper.launchSafe(context, PermissionHelper.homeSettingsIntent())
+        }
+    }
 
     FocusAtmosphereBackground {
         Box(
@@ -148,7 +210,7 @@ fun OnboardingScreen(
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                                     contentDescription = "Back to permissions",
-                                    tint = PearlInk
+                                    tint = palette.inkPrimary
                                 )
                             }
                         } else {
@@ -159,14 +221,14 @@ fun OnboardingScreen(
                             Text(
                                 text = "Focus",
                                 style = MaterialTheme.typography.titleLarge,
-                                color = PearlInk,
+                                color = palette.inkPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = "Step ${uiState.onboardingStep + 1} of 2 • Strict Setup",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MutedLavenderInk,
+                                color = palette.inkSecondary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -177,8 +239,11 @@ fun OnboardingScreen(
 
                     Surface(
                         shape = RoundedCornerShape(20.dp),
-                        color = ElevatedIndigoCard,
-                        border = BorderStroke(1.dp, SoftIndigoBorder)
+                        color = if (uiState.permissions.allRequiredGranted) palette.emeraldContainer else palette.elevated,
+                        border = BorderStroke(
+                            1.dp,
+                            if (uiState.permissions.allRequiredGranted) palette.emerald.copy(alpha = 0.55f) else palette.border
+                        )
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
@@ -187,7 +252,7 @@ fun OnboardingScreen(
                             Icon(
                                 imageVector = Icons.Rounded.VerifiedUser,
                                 contentDescription = null,
-                                tint = if (uiState.permissions.isFullyProtected) EmeraldShield else RoyalViolet,
+                                tint = if (uiState.permissions.allRequiredGranted) palette.emerald else palette.accent,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
@@ -195,7 +260,7 @@ fun OnboardingScreen(
                                 text = "${uiState.permissions.coreGrantedCount}/${uiState.permissions.coreTotalCount}",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = PearlInk,
+                                color = palette.inkPrimary,
                                 maxLines = 1
                             )
                         }
@@ -204,78 +269,31 @@ fun OnboardingScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // Direct conditional rendering ensures CameraX NEVER mounts or stays alive during transitions
                 Box(modifier = Modifier.weight(1f)) {
                     if (uiState.onboardingStep == 0) {
                         PermissionsSetupStep(
                             permissions = uiState.permissions,
-                            onRequestCamera = {
-                                PermissionHelper.markExternalNavigation()
-                                cameraLauncher.launch(Manifest.permission.CAMERA)
-                            },
-                            onRequestPostNotifications = {
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                    PermissionHelper.markExternalNavigation()
-                                    notificationsLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                }
-                            },
-                            onOpenUsageAccess = {
-                                PermissionHelper.launchSafe(
-                                    context,
-                                    PermissionHelper.usageAccessIntent(context),
-                                    Settings.ACTION_USAGE_ACCESS_SETTINGS
-                                )
-                            },
-                            onOpenOverlay = {
-                                PermissionHelper.launchSafe(
-                                    context,
-                                    PermissionHelper.overlaySettingsIntent(context),
-                                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION
-                                )
-                            },
-                            onOpenAccessibility = {
-                                PermissionHelper.launchSafe(
-                                    context,
-                                    PermissionHelper.accessibilitySettingsIntent()
-                                )
-                            },
-                            onOpenAppInfo = {
-                                PermissionHelper.launchSafe(
-                                    context,
-                                    PermissionHelper.appInfoSettingsIntent(context)
-                                )
-                            },
-                            onOpenDndShield = {
-                                PermissionHelper.launchSafe(
-                                    context,
-                                    PermissionHelper.dndPolicySettingsIntent()
-                                )
-                            },
-                            onOpenDeviceAdmin = {
-                                PermissionHelper.markExternalNavigation()
-                                try {
-                                    adminLauncher.launch(PermissionHelper.deviceAdminIntent(context))
-                                } catch (_: Exception) {
-                                }
-                            },
-                            onOpenBatteryUnrestricted = {
-                                PermissionHelper.launchSafe(
-                                    context,
-                                    PermissionHelper.batteryOptimizationIntent(context),
-                                    Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS
-                                )
-                            },
-                            onSetDefaultHome = {
-                                PermissionHelper.markExternalNavigation()
-                                try {
-                                    homeRoleLauncher.launch(
-                                        PermissionHelper.requestDefaultHomeLauncherIntent(context)
-                                    )
-                                } catch (_: Exception) {
-                                    PermissionHelper.launchSafe(
-                                        context,
-                                        PermissionHelper.homeSettingsIntent()
-                                    )
+                            onRequestCamera = requestCamera,
+                            onRequestPostNotifications = requestNotifications,
+                            onOpenUsageAccess = openUsage,
+                            onOpenOverlay = openOverlay,
+                            onOpenAccessibility = openAccessibility,
+                            onOpenAppInfo = openAppInfo,
+                            onOpenDndShield = openDnd,
+                            onOpenDeviceAdmin = openAdmin,
+                            onOpenBatteryUnrestricted = openBattery,
+                            onSetDefaultHome = openHomeLauncher,
+                            onGrantNextMissing = {
+                                when (uiState.permissions.firstMissingRequired()) {
+                                    RequiredPermissionType.CAMERA -> requestCamera()
+                                    RequiredPermissionType.USAGE_ACCESS -> openUsage()
+                                    RequiredPermissionType.OVERLAY -> openOverlay()
+                                    RequiredPermissionType.ACCESSIBILITY -> openAccessibility()
+                                    RequiredPermissionType.DND_POLICY -> openDnd()
+                                    RequiredPermissionType.DEVICE_ADMIN -> openAdmin()
+                                    RequiredPermissionType.BATTERY -> openBattery()
+                                    RequiredPermissionType.POST_NOTIFICATIONS -> requestNotifications()
+                                    null -> onNextStep()
                                 }
                             },
                             onContinueToFaceScan = onNextStep
@@ -283,7 +301,7 @@ fun OnboardingScreen(
                     } else {
                         OwnerFaceEnrollmentStep(
                             cameraGranted = uiState.permissions.cameraGranted,
-                            onRequestCamera = { cameraLauncher.launch(Manifest.permission.CAMERA) },
+                            onRequestCamera = requestCamera,
                             onOwnerFaceEnrolled = onOwnerFaceEnrolled
                         )
                     }
@@ -306,8 +324,19 @@ private fun PermissionsSetupStep(
     onOpenDeviceAdmin: () -> Unit,
     onOpenBatteryUnrestricted: () -> Unit,
     onSetDefaultHome: () -> Unit,
+    onGrantNextMissing: () -> Unit,
     onContinueToFaceScan: () -> Unit
 ) {
+    val palette = LocalFocusPalette.current
+    val progressAnim by animateFloatAsState(
+        targetValue = permissions.coreGrantedCount.toFloat() / permissions.coreTotalCount.coerceAtLeast(1),
+        label = "perm_progress"
+    )
+    val barColor by animateColorAsState(
+        targetValue = if (permissions.allRequiredGranted) palette.emerald else palette.accent,
+        label = "perm_bar_color"
+    )
+
     Column(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
@@ -316,34 +345,34 @@ private fun PermissionsSetupStep(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "Lock Out Distractions",
+                text = "Enable Required Shields",
                 style = MaterialTheme.typography.headlineLarge,
-                color = PearlInk
+                color = palette.inkPrimary
             )
             Text(
-                text = "Enable strict offline shields so disallowed apps, notification shade, uninstall, and clear-data cannot break your focus. Phone calls are always allowed.",
+                text = "All required permissions below must be enabled before continuing so Focus can auto-close disallowed apps, prevent force-stop/uninstall, and keep phone calls safe.",
                 style = MaterialTheme.typography.bodyMedium,
-                color = MutedLavenderInk
+                color = palette.inkSecondary
             )
 
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(2.dp))
 
             LinearProgressIndicator(
-                progress = { permissions.coreGrantedCount.toFloat() / permissions.coreTotalCount },
+                progress = { progressAnim },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(6.dp)
+                    .height(7.dp)
                     .clip(RoundedCornerShape(4.dp)),
-                color = if (permissions.isFullyProtected) EmeraldShield else RoyalViolet,
-                trackColor = ElevatedIndigoCard
+                color = barColor,
+                trackColor = palette.elevated
             )
 
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(2.dp))
 
             PermissionSetupRow(
                 icon = Icons.Rounded.CameraFront,
                 title = "Camera (Owner Face Lock)",
-                subtitle = "Enrolls your multi-angle face & blocks photos during unlock",
+                subtitle = "Enrolls your 3-angle face & blocks photos during unlock",
                 granted = permissions.cameraGranted,
                 requiredBadge = "Required",
                 testTag = "perm_camera_card",
@@ -352,9 +381,10 @@ private fun PermissionsSetupStep(
 
             PermissionSetupRow(
                 icon = Icons.Rounded.QueryStats,
-                title = "Usage Access & Anti-Tamper",
-                subtitle = "Detects & blocks disallowed apps, Settings, Clear Data & Force Stop",
+                title = "Usage Access & Auto-Close",
+                subtitle = "Detects & auto-closes disallowed apps, Settings & Clear Data",
                 granted = permissions.usageAccessGranted,
+                requiredBadge = "Required",
                 testTag = "perm_usage_card",
                 onClick = onOpenUsageAccess
             )
@@ -362,8 +392,9 @@ private fun PermissionsSetupStep(
             PermissionSetupRow(
                 icon = Icons.Rounded.Layers,
                 title = "Display Over Other Apps",
-                subtitle = "Displays the strict Focus Shield over blocked apps instantly",
+                subtitle = "Displays the smooth Focus Shield over blocked apps instantly",
                 granted = permissions.overlayGranted,
+                requiredBadge = "Required",
                 testTag = "perm_overlay_card",
                 onClick = onOpenOverlay
             )
@@ -371,14 +402,13 @@ private fun PermissionsSetupStep(
             PermissionSetupRow(
                 icon = Icons.Rounded.AccessibilityNew,
                 title = "Accessibility Guard (Strict)",
-                subtitle = "Blocks closing Focus, Force Stop, Clear Data, Recents & Shade",
+                subtitle = "Auto-closes disallowed apps & blocks Force Stop, Recents & Shade",
                 granted = permissions.accessibilityGranted,
-                requiredBadge = "Strict",
+                requiredBadge = "Required",
                 testTag = "perm_accessibility_card",
                 onClick = onOpenAccessibility
             )
 
-            // Helpful Android 13–16 Restricted Settings 1-tap guide when Accessibility is still disabled
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !permissions.accessibilityGranted) {
                 RestrictedSettingsGuideCard(onOpenAppInfo = onOpenAppInfo)
             }
@@ -388,6 +418,7 @@ private fun PermissionsSetupStep(
                 title = "Call-Safe Do Not Disturb",
                 subtitle = "Silences app notifications offline while always allowing phone calls",
                 granted = permissions.dndPolicyGranted,
+                requiredBadge = "Required",
                 testTag = "perm_notification_card",
                 onClick = onOpenDndShield
             )
@@ -397,6 +428,7 @@ private fun PermissionsSetupStep(
                 title = "Uninstall Protection (Admin)",
                 subtitle = "Prevents uninstalling Focus during an active study session",
                 granted = permissions.deviceAdminActive,
+                requiredBadge = "Required",
                 testTag = "perm_admin_card",
                 onClick = onOpenDeviceAdmin
             )
@@ -404,59 +436,81 @@ private fun PermissionsSetupStep(
             PermissionSetupRow(
                 icon = Icons.Rounded.BatteryChargingFull,
                 title = "Battery Protection (Active Only)",
-                subtitle = "Only active during Focus sessions — 0% background usage when Focus is off",
+                subtitle = "Active only during Focus sessions — 0% background drain when idle",
                 granted = permissions.batteryUnrestricted,
+                requiredBadge = "Required",
                 testTag = "perm_battery_card",
                 onClick = onOpenBatteryUnrestricted
             )
 
-            PermissionSetupRow(
-                icon = Icons.Rounded.Home,
-                title = "Default Home Launcher",
-                subtitle = "Optional • Keeps your Home screen locked to Focus so disallowed apps cannot open",
-                granted = permissions.isDefaultHomeLauncher,
-                testTag = "perm_home_launcher_card",
-                onClick = onSetDefaultHome
-            )
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !permissions.postNotificationsGranted) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 PermissionSetupRow(
                     icon = Icons.Rounded.Security,
                     title = "Timer Status Notification",
-                    subtitle = "Shows your live countdown & shield status in the status bar",
-                    granted = false,
+                    subtitle = "Displays your live countdown & shield status in the status bar",
+                    granted = permissions.postNotificationsGranted,
+                    requiredBadge = "Required",
                     testTag = "perm_post_notif_card",
                     onClick = onRequestPostNotifications
                 )
             }
 
+            PermissionSetupRow(
+                icon = Icons.Rounded.Home,
+                title = "Default Home Launcher",
+                subtitle = "Recommended • Turns Focus into your iOS-style Home screen & locks disallowed apps",
+                granted = permissions.isDefaultHomeLauncher,
+                requiredBadge = "Recommended",
+                testTag = "perm_home_launcher_card",
+                onClick = onSetDefaultHome
+            )
+
             Spacer(modifier = Modifier.height(12.dp))
         }
 
+        // Strict Mandatory Gate CTA: Cannot proceed to Face Scan until ALL required permissions are granted
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            val allGranted = permissions.allRequiredGranted
+            val missingLabel = when (permissions.firstMissingRequired()) {
+                RequiredPermissionType.CAMERA -> "Grant Camera"
+                RequiredPermissionType.USAGE_ACCESS -> "Enable Usage Access"
+                RequiredPermissionType.OVERLAY -> "Enable Display Overlay"
+                RequiredPermissionType.ACCESSIBILITY -> "Enable Accessibility Guard"
+                RequiredPermissionType.DND_POLICY -> "Enable Call-Safe DND"
+                RequiredPermissionType.DEVICE_ADMIN -> "Enable Uninstall Protection"
+                RequiredPermissionType.BATTERY -> "Enable Battery Protection"
+                RequiredPermissionType.POST_NOTIFICATIONS -> "Allow Notifications"
+                null -> "Continue to Face Scan"
+            }
+
             FocusGradientButton(
-                text = if (permissions.cameraGranted) {
+                text = if (allGranted) {
                     "Continue to Face Scan"
                 } else {
-                    "Grant Camera to Continue"
+                    "$missingLabel (${permissions.remainingRequiredCount} left)"
                 },
                 onClick = {
-                    if (permissions.cameraGranted) onContinueToFaceScan() else onRequestCamera()
+                    if (allGranted) onContinueToFaceScan() else onGrantNextMissing()
+                },
+                accentGradient = if (allGranted) {
+                    listOf(palette.emerald, palette.accent)
+                } else {
+                    listOf(palette.accent, palette.accentDeep)
                 },
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("onboarding_continue_button"),
                 leadingIcon = {
                     Icon(
-                        imageVector = if (permissions.cameraGranted) {
+                        imageVector = if (allGranted) {
                             Icons.AutoMirrored.Rounded.ArrowForward
                         } else {
-                            Icons.Rounded.CameraFront
+                            Icons.Rounded.Lock
                         },
                         contentDescription = null,
                         tint = Color.White,
@@ -464,12 +518,13 @@ private fun PermissionsSetupStep(
                     )
                 }
             )
-            if (!permissions.isFullyProtected && permissions.cameraGranted) {
+            if (!allGranted) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Tip: Enable all 7 shields for full anti-force-stop, anti-clear-data & background protection",
+                    text = "All ${permissions.coreTotalCount} required permissions must be enabled before continuing",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MutedLavenderInk,
+                    color = palette.coral,
+                    fontWeight = FontWeight.Medium,
                     textAlign = TextAlign.Center
                 )
             }
@@ -482,11 +537,12 @@ fun RestrictedSettingsGuideCard(
     onOpenAppInfo: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalFocusPalette.current
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
-        color = GoldContainer.copy(alpha = 0.65f),
-        border = BorderStroke(1.dp, GoldArrow.copy(alpha = 0.45f))
+        color = palette.goldContainer.copy(alpha = 0.78f),
+        border = BorderStroke(1.dp, palette.gold.copy(alpha = 0.45f))
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
@@ -496,7 +552,7 @@ fun RestrictedSettingsGuideCard(
                 Icon(
                     imageVector = Icons.Rounded.Info,
                     contentDescription = null,
-                    tint = GoldArrow,
+                    tint = palette.gold,
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
@@ -504,13 +560,13 @@ fun RestrictedSettingsGuideCard(
                     text = "Android 13+ Restricted Setting?",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    color = PearlInk
+                    color = palette.inkPrimary
                 )
             }
             Text(
                 text = "If Accessibility is grayed out, tap Open App Info below, tap the top-right ⋮ menu, and select \"Allow restricted settings\".",
                 style = MaterialTheme.typography.bodySmall,
-                color = MutedLavenderInk
+                color = palette.inkSecondary
             )
             Surface(
                 modifier = Modifier
@@ -518,8 +574,8 @@ fun RestrictedSettingsGuideCard(
                     .clickable(onClick = onOpenAppInfo)
                     .testTag("open_app_info_restricted_guide"),
                 shape = RoundedCornerShape(12.dp),
-                color = GoldArrow.copy(alpha = 0.20f),
-                border = BorderStroke(1.dp, GoldArrow.copy(alpha = 0.50f))
+                color = palette.gold.copy(alpha = 0.20f),
+                border = BorderStroke(1.dp, palette.gold.copy(alpha = 0.50f))
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
@@ -528,7 +584,7 @@ fun RestrictedSettingsGuideCard(
                     Icon(
                         imageVector = Icons.Rounded.OpenInNew,
                         contentDescription = null,
-                        tint = GoldArrow,
+                        tint = palette.gold,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
@@ -536,7 +592,7 @@ fun RestrictedSettingsGuideCard(
                         text = "Open App Info",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
-                        color = PearlInk
+                        color = palette.inkPrimary
                     )
                 }
             }
@@ -550,6 +606,7 @@ private fun OwnerFaceEnrollmentStep(
     onRequestCamera: () -> Unit,
     onOwnerFaceEnrolled: (OwnerFaceProfile) -> Unit
 ) {
+    val palette = LocalFocusPalette.current
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -559,14 +616,14 @@ private fun OwnerFaceEnrollmentStep(
         Text(
             text = "Enroll Owner Face",
             style = MaterialTheme.typography.headlineLarge,
-            color = PearlInk,
+            color = palette.inkPrimary,
             textAlign = TextAlign.Center
         )
         Spacer(modifier = Modifier.height(6.dp))
         Text(
-            text = "Focus learns 3 angles of your face privately on-device so YOU can never stop an active session early. Only another live person + a 6-digit code can unlock.",
+            text = "Quick 3-angle scan stored 100% offline so YOU cannot stop an active session early. Only another live person + a 6-digit code can unlock.",
             style = MaterialTheme.typography.bodyMedium,
-            color = MutedLavenderInk,
+            color = palette.inkSecondary,
             textAlign = TextAlign.Center
         )
 
@@ -590,14 +647,14 @@ private fun OwnerFaceEnrollmentStep(
                     Icon(
                         imageVector = Icons.Rounded.CameraFront,
                         contentDescription = null,
-                        tint = CoralFocus,
+                        tint = palette.coral,
                         modifier = Modifier.size(44.dp)
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
                         text = "Camera permission is required to enroll your multi-angle Owner Face.",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = PearlInk,
+                        color = palette.inkPrimary,
                         textAlign = TextAlign.Center
                     )
                     Spacer(modifier = Modifier.height(16.dp))
@@ -625,14 +682,14 @@ private fun OwnerFaceEnrollmentStep(
                 Icon(
                     imageVector = Icons.Rounded.VerifiedUser,
                     contentDescription = null,
-                    tint = EmeraldShield,
+                    tint = palette.emerald,
                     modifier = Modifier.size(20.dp)
                 )
                 Spacer(modifier = Modifier.width(12.dp))
                 Text(
                     text = "100% Offline Biometric Vault — zero internet permissions, zero cloud uploads, and camera stays completely off until you scan.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MutedLavenderInk
+                    color = palette.inkSecondary
                 )
             }
         }
@@ -652,6 +709,7 @@ fun PermissionSetupRow(
     requiredBadge: String? = null,
     onClick: () -> Unit
 ) {
+    val palette = LocalFocusPalette.current
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -659,10 +717,14 @@ fun PermissionSetupRow(
             .clickable(onClick = onClick)
             .testTag(testTag),
         shape = RoundedCornerShape(20.dp),
-        color = if (granted) EmeraldContainer.copy(alpha = 0.45f) else ElevatedIndigoCard.copy(alpha = 0.88f),
+        color = if (granted) {
+            palette.emeraldContainer.copy(alpha = if (palette.isLight) 0.85f else 0.45f)
+        } else {
+            palette.surface.copy(alpha = 0.92f)
+        },
         border = BorderStroke(
             1.dp,
-            if (granted) EmeraldShield.copy(alpha = 0.45f) else SoftIndigoBorder
+            if (granted) palette.emerald.copy(alpha = 0.50f) else palette.border
         )
     ) {
         Row(
@@ -676,14 +738,14 @@ fun PermissionSetupRow(
                     .size(42.dp)
                     .clip(CircleShape)
                     .background(
-                        if (granted) EmeraldShield.copy(alpha = 0.18f) else RoyalViolet.copy(alpha = 0.18f)
+                        if (granted) palette.emerald.copy(alpha = 0.18f) else palette.accent.copy(alpha = 0.16f)
                     ),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = if (granted) Icons.Rounded.Check else icon,
                     contentDescription = null,
-                    tint = if (granted) EmeraldShield else RoyalViolet,
+                    tint = if (granted) palette.emerald else palette.accent,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -699,14 +761,14 @@ fun PermissionSetupRow(
                         text = title,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
-                        color = PearlInk
+                        color = palette.inkPrimary
                     )
                     if (requiredBadge != null && !granted) {
                         Text(
                             text = requiredBadge,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = CoralFocus
+                            color = if (requiredBadge == "Required") palette.coral else palette.accent
                         )
                     }
                 }
@@ -714,7 +776,7 @@ fun PermissionSetupRow(
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MutedLavenderInk
+                    color = palette.inkSecondary
                 )
             }
 
@@ -722,13 +784,13 @@ fun PermissionSetupRow(
 
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = if (granted) EmeraldShield.copy(alpha = 0.18f) else RoyalViolet.copy(alpha = 0.24f)
+                color = if (granted) palette.emerald.copy(alpha = 0.18f) else palette.accent.copy(alpha = 0.20f)
             ) {
                 Text(
                     text = if (granted) "Active" else "Enable",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (granted) EmeraldShield else PearlInk,
+                    color = if (granted) palette.emerald else palette.inkPrimary,
                     maxLines = 1,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                 )

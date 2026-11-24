@@ -2,9 +2,12 @@ package com.example.ui.components
 
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -12,6 +15,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -39,8 +44,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -49,6 +56,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -61,25 +69,46 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
-import com.example.ui.theme.CoralFocus
-import com.example.ui.theme.DeepIndigoSurface
-import com.example.ui.theme.DeepRoyalViolet
-import com.example.ui.theme.ElevatedIndigoCard
-import com.example.ui.theme.EmeraldShield
-import com.example.ui.theme.GlassCardHighlight
-import com.example.ui.theme.GoldArrow
 import com.example.ui.theme.JetBrainsMonoFamily
-import com.example.ui.theme.ObsidianCanvas
-import com.example.ui.theme.PearlInk
-import com.example.ui.theme.RoyalViolet
-import com.example.ui.theme.SoftIndigoBorder
-import com.example.ui.theme.SpecularTopBorder
+import com.example.ui.theme.LocalFocusPalette
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Refined Glass Obsidian ambient atmospheric canvas with subtle violet & coral radial depth.
+ * Tactile Apple iOS spring press-scale modifier for silky-smooth interactive feedback.
+ */
+fun Modifier.iosSpringClick(
+    enabled: Boolean = true,
+    pressedScale: Float = 0.94f,
+    onClick: () -> Unit
+): Modifier = composed {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed && enabled) pressedScale else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "ios_press_scale"
+    )
+    this
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+        .clickable(
+            interactionSource = interactionSource,
+            indication = null,
+            enabled = enabled,
+            onClick = onClick
+        )
+}
+
+/**
+ * Multi-theme ambient atmospheric glass canvas that adapts smoothly across all 5 Focus themes
+ * (including Arctic Frost light glass).
  */
 @Composable
 fun FocusAtmosphereBackground(
@@ -87,34 +116,38 @@ fun FocusAtmosphereBackground(
     isLockedMode: Boolean = false,
     content: @Composable () -> Unit
 ) {
+    val palette = LocalFocusPalette.current
+    val topGlowAlpha = if (palette.isLight) 0.16f else 0.22f
+    val bottomGlowAlpha = if (palette.isLight) 0.10f else 0.13f
+
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(ObsidianCanvas)
+            .background(palette.canvas)
             .drawBehind {
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            (if (isLockedMode) CoralFocus else RoyalViolet).copy(alpha = 0.20f),
+                            (if (isLockedMode) palette.coral else palette.accent).copy(alpha = topGlowAlpha),
                             Color.Transparent
                         ),
-                        center = Offset(size.width * 0.5f, size.height * 0.10f),
-                        radius = size.maxDimension * 0.62f
+                        center = Offset(size.width * 0.5f, size.height * 0.08f),
+                        radius = size.maxDimension * 0.65f
                     ),
-                    radius = size.maxDimension * 0.62f,
-                    center = Offset(size.width * 0.5f, size.height * 0.10f)
+                    radius = size.maxDimension * 0.65f,
+                    center = Offset(size.width * 0.5f, size.height * 0.08f)
                 )
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            (if (isLockedMode) RoyalViolet else CoralFocus).copy(alpha = 0.12f),
+                            (if (isLockedMode) palette.accent else palette.coral).copy(alpha = bottomGlowAlpha),
                             Color.Transparent
                         ),
-                        center = Offset(size.width * 0.90f, size.height * 0.88f),
-                        radius = size.maxDimension * 0.50f
+                        center = Offset(size.width * 0.88f, size.height * 0.88f),
+                        radius = size.maxDimension * 0.52f
                     ),
-                    radius = size.maxDimension * 0.50f,
-                    center = Offset(size.width * 0.90f, size.height * 0.88f)
+                    radius = size.maxDimension * 0.52f,
+                    center = Offset(size.width * 0.88f, size.height * 0.88f)
                 )
             }
     ) {
@@ -123,31 +156,48 @@ fun FocusAtmosphereBackground(
 }
 
 /**
- * Reusable Refined Glass Obsidian card container with subtle vertical glass gradient
- * and crisp top-edge specular hairline border.
+ * Theme-adaptive iOS Frosted Glass card container with subtle specular top edge and crisp depth.
  */
 @Composable
 fun GlassObsidianCard(
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 24.dp,
     accentBorderColor: Color? = null,
-    containerColor: Color = DeepIndigoSurface,
+    containerColor: Color? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val palette = LocalFocusPalette.current
+    val baseColor = containerColor ?: palette.surface
     val shape = RoundedCornerShape(cornerRadius)
     val borderBrush = if (accentBorderColor != null) {
         Brush.verticalGradient(
             listOf(
-                accentBorderColor.copy(alpha = 0.65f),
+                accentBorderColor.copy(alpha = 0.68f),
                 accentBorderColor.copy(alpha = 0.22f)
             )
         )
     } else {
         Brush.verticalGradient(
             listOf(
-                SpecularTopBorder,
-                SoftIndigoBorder.copy(alpha = 0.55f),
-                SoftIndigoBorder.copy(alpha = 0.25f)
+                palette.specularBorder,
+                palette.border.copy(alpha = if (palette.isLight) 0.85f else 0.55f),
+                palette.border.copy(alpha = if (palette.isLight) 0.45f else 0.24f)
+            )
+        )
+    }
+
+    val fillBrush = if (palette.isLight) {
+        Brush.verticalGradient(
+            listOf(
+                baseColor.copy(alpha = 0.96f),
+                baseColor.copy(alpha = 0.86f)
+            )
+        )
+    } else {
+        Brush.verticalGradient(
+            listOf(
+                palette.glassHighlight.copy(alpha = 0.52f),
+                baseColor.copy(alpha = 0.92f)
             )
         )
     }
@@ -155,35 +205,28 @@ fun GlassObsidianCard(
     Column(
         modifier = modifier
             .clip(shape)
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        GlassCardHighlight.copy(alpha = 0.55f),
-                        containerColor.copy(alpha = 0.92f)
-                    )
-                )
-            )
+            .background(fillBrush)
             .border(1.dp, borderBrush, shape),
         content = content
     )
 }
 
 /**
- * Renders the custom Focus adaptive icon vector layers with a subtle obsidian glass bevel.
+ * Renders the custom Focus adaptive icon vector layers with a sleek iOS squircle bevel.
  */
 @Composable
 fun FocusBrandBadge(
     size: Dp = 44.dp,
     modifier: Modifier = Modifier
 ) {
-    val shape = RoundedCornerShape(size * 0.29f)
+    val shape = RoundedCornerShape(size * 0.28f)
     Box(
         modifier = modifier
             .size(size)
             .clip(shape)
             .border(
                 1.dp,
-                Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.08f))),
+                Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.34f), Color.White.copy(alpha = 0.08f))),
                 shape
             ),
         contentAlignment = Alignment.Center
@@ -212,6 +255,7 @@ fun FocusProgressRing(
     size: Dp = 264.dp,
     centerContent: @Composable () -> Unit
 ) {
+    val palette = LocalFocusPalette.current
     val infiniteTransition = rememberInfiniteTransition(label = "ring_pulse")
     val pulseAlpha by infiniteTransition.animateFloat(
         initialValue = 0.22f,
@@ -223,8 +267,8 @@ fun FocusProgressRing(
         label = "pulse_alpha"
     )
 
-    val startColor = if (isBreak) EmeraldShield else RoyalViolet
-    val endColor = if (isBreak) RoyalViolet else CoralFocus
+    val startColor = if (isBreak) palette.emerald else palette.accent
+    val endColor = if (isBreak) palette.accent else palette.coral
 
     Box(
         modifier = modifier.size(size),
@@ -237,7 +281,6 @@ fun FocusProgressRing(
             val topLeft = Offset(inset, inset)
             val radius = arcSize.minDimension / 2f
 
-            // Ambient halo
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
@@ -251,22 +294,20 @@ fun FocusProgressRing(
                 center = center
             )
 
-            // Recessed obsidian inner glass dial
             drawCircle(
-                color = DeepIndigoSurface.copy(alpha = 0.72f),
+                color = palette.surface.copy(alpha = if (palette.isLight) 0.92f else 0.74f),
                 radius = (radius - strokePx * 0.85f).coerceAtLeast(10f),
                 center = center
             )
             drawCircle(
-                color = Color.White.copy(alpha = 0.08f),
+                color = palette.border.copy(alpha = 0.50f),
                 radius = (radius - strokePx * 0.85f).coerceAtLeast(10f),
                 center = center,
                 style = Stroke(width = 1.dp.toPx())
             )
 
-            // Concentric track ring
             drawArc(
-                color = Color.White.copy(alpha = 0.09f),
+                color = palette.border.copy(alpha = 0.35f),
                 startAngle = 0f,
                 sweepAngle = 360f,
                 useCenter = false,
@@ -275,7 +316,6 @@ fun FocusProgressRing(
                 style = Stroke(width = strokePx, cap = StrokeCap.Round)
             )
 
-            // Active progress sweep
             val clamped = progress.coerceIn(0f, 1f)
             val sweep = clamped * 360f
             if (sweep > 0.5f) {
@@ -283,7 +323,7 @@ fun FocusProgressRing(
                     brush = Brush.sweepGradient(
                         0.0f to startColor,
                         0.5f to endColor,
-                        0.85f to GoldArrow,
+                        0.85f to palette.gold,
                         1.0f to startColor
                     ),
                     startAngle = -90f,
@@ -294,7 +334,6 @@ fun FocusProgressRing(
                     style = Stroke(width = strokePx, cap = StrokeCap.Round)
                 )
 
-                // Luminous tip marker dot
                 val tipAngleRad = (-90.0 + sweep) * PI / 180.0
                 val tipX = center.x + (radius * cos(tipAngleRad)).toFloat()
                 val tipY = center.y + (radius * sin(tipAngleRad)).toFloat()
@@ -317,7 +356,6 @@ fun FocusProgressRing(
 
 /**
  * Display-Zoom & Large-Font-Scale resilient Hours / Minutes stepper card.
- * Always preserves 48dp minimum touch targets while scaling digits cleanly so nothing clips.
  */
 @Composable
 fun DurationStepperUnit(
@@ -329,13 +367,14 @@ fun DurationStepperUnit(
     incrementTag: String,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalFocusPalette.current
     val haptics = LocalHapticFeedback.current
     val fontScale = LocalDensity.current.fontScale
 
     GlassObsidianCard(
         modifier = modifier,
         cornerRadius = 22.dp,
-        containerColor = ElevatedIndigoCard
+        containerColor = palette.elevated
     ) {
         BoxWithConstraints(
             modifier = Modifier
@@ -356,7 +395,7 @@ fun DurationStepperUnit(
                 Text(
                     text = label.uppercase(),
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = palette.inkSecondary,
                     letterSpacing = 1.2.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -371,8 +410,8 @@ fun DurationStepperUnit(
                         modifier = Modifier
                             .size(48.dp)
                             .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.07f))
-                            .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+                            .background(palette.surface.copy(alpha = 0.8f))
+                            .border(1.dp, palette.border, CircleShape)
                             .clickable {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onDecrement()
@@ -383,7 +422,7 @@ fun DurationStepperUnit(
                         Icon(
                             imageVector = Icons.Rounded.Remove,
                             contentDescription = "Decrease $label",
-                            tint = PearlInk,
+                            tint = palette.inkPrimary,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -393,7 +432,7 @@ fun DurationStepperUnit(
                         fontFamily = JetBrainsMonoFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = digitSize,
-                        color = PearlInk,
+                        color = palette.inkPrimary,
                         textAlign = TextAlign.Center,
                         maxLines = 1,
                         softWrap = false,
@@ -406,8 +445,8 @@ fun DurationStepperUnit(
                         modifier = Modifier
                             .size(48.dp)
                             .clip(CircleShape)
-                            .background(RoyalViolet.copy(alpha = 0.24f))
-                            .border(1.dp, RoyalViolet.copy(alpha = 0.55f), CircleShape)
+                            .background(palette.accent.copy(alpha = 0.20f))
+                            .border(1.dp, palette.accent.copy(alpha = 0.55f), CircleShape)
                             .clickable {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onIncrement()
@@ -418,7 +457,7 @@ fun DurationStepperUnit(
                         Icon(
                             imageVector = Icons.Rounded.Add,
                             contentDescription = "Increase $label",
-                            tint = PearlInk,
+                            tint = palette.inkPrimary,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -438,6 +477,7 @@ fun SixDigitKeypad(
     onClear: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalFocusPalette.current
     val haptics = LocalHapticFeedback.current
     val rows = listOf(
         listOf('1', '2', '3'),
@@ -468,7 +508,7 @@ fun SixDigitKeypad(
                             fontFamily = JetBrainsMonoFamily,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 22.sp,
-                            color = PearlInk,
+                            color = palette.inkPrimary,
                             maxLines = 1
                         )
                     }
@@ -483,8 +523,8 @@ fun SixDigitKeypad(
                 modifier = Modifier
                     .weight(1f)
                     .testTag("keypad_clear"),
-                containerColor = CoralFocus.copy(alpha = 0.16f),
-                borderColor = CoralFocus.copy(alpha = 0.35f),
+                containerColor = palette.coral.copy(alpha = 0.16f),
+                borderColor = palette.coral.copy(alpha = 0.35f),
                 onClick = {
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onClear()
@@ -493,7 +533,7 @@ fun SixDigitKeypad(
                 Icon(
                     imageVector = Icons.Rounded.Close,
                     contentDescription = "Clear digits",
-                    tint = CoralFocus
+                    tint = palette.coral
                 )
             }
             KeypadButton(
@@ -510,7 +550,7 @@ fun SixDigitKeypad(
                     fontFamily = JetBrainsMonoFamily,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 22.sp,
-                    color = PearlInk,
+                    color = palette.inkPrimary,
                     maxLines = 1
                 )
             }
@@ -518,7 +558,7 @@ fun SixDigitKeypad(
                 modifier = Modifier
                     .weight(1f)
                     .testTag("keypad_backspace"),
-                containerColor = Color.White.copy(alpha = 0.07f),
+                containerColor = palette.surface.copy(alpha = 0.85f),
                 onClick = {
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onBackspace()
@@ -527,7 +567,7 @@ fun SixDigitKeypad(
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.Backspace,
                     contentDescription = "Backspace",
-                    tint = PearlInk
+                    tint = palette.inkPrimary
                 )
             }
         }
@@ -538,18 +578,19 @@ fun SixDigitKeypad(
 private fun KeypadButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    containerColor: Color = ElevatedIndigoCard,
-    borderColor: Color = SoftIndigoBorder.copy(alpha = 0.8f),
+    containerColor: Color? = null,
+    borderColor: Color? = null,
     content: @Composable () -> Unit
 ) {
+    val palette = LocalFocusPalette.current
     Surface(
         modifier = modifier
             .heightIn(min = 54.dp)
             .clip(RoundedCornerShape(18.dp))
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(18.dp),
-        color = containerColor,
-        border = BorderStroke(1.dp, borderColor)
+        color = containerColor ?: palette.elevated,
+        border = BorderStroke(1.dp, borderColor ?: palette.border.copy(alpha = 0.85f))
     ) {
         Box(
             modifier = Modifier.padding(vertical = 12.dp),
@@ -561,7 +602,7 @@ private fun KeypadButton(
 }
 
 /**
- * Primary Glass Obsidian gradient CTA button with specular border and zoom-safe height.
+ * Primary iOS-tactile gradient CTA button with spring bounce, specular border, and theme support.
  */
 @Composable
 fun FocusGradientButton(
@@ -569,31 +610,33 @@ fun FocusGradientButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    accentGradient: List<Color> = listOf(RoyalViolet, DeepRoyalViolet),
+    accentGradient: List<Color>? = null,
     leadingIcon: @Composable (() -> Unit)? = null
 ) {
+    val palette = LocalFocusPalette.current
     val haptics = LocalHapticFeedback.current
     val shape = RoundedCornerShape(20.dp)
+    val resolvedGradient = accentGradient ?: listOf(palette.accent, palette.accentDeep)
     val brush = if (enabled) {
-        Brush.horizontalGradient(accentGradient)
+        Brush.horizontalGradient(resolvedGradient)
     } else {
-        Brush.horizontalGradient(listOf(SoftIndigoBorder, SoftIndigoBorder))
+        Brush.horizontalGradient(listOf(palette.border, palette.border))
     }
 
     Box(
         modifier = modifier
             .heightIn(min = 56.dp)
+            .iosSpringClick(enabled = enabled, pressedScale = 0.96f) {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                onClick()
+            }
             .clip(shape)
             .background(brush)
             .border(
                 1.dp,
-                if (enabled) Color.White.copy(alpha = 0.24f) else Color.Transparent,
+                if (enabled) Color.White.copy(alpha = 0.28f) else Color.Transparent,
                 shape
             )
-            .clickable(enabled = enabled) {
-                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                onClick()
-            }
             .padding(horizontal = 20.dp, vertical = 14.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -609,7 +652,7 @@ fun FocusGradientButton(
                 text = text,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
-                color = if (enabled) Color.White else Color.White.copy(alpha = 0.45f),
+                color = if (enabled) Color.White else palette.inkSecondary.copy(alpha = 0.65f),
                 textAlign = TextAlign.Center,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis

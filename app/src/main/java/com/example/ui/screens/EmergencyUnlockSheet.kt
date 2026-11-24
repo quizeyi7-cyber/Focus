@@ -47,23 +47,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.face.OwnerFaceProfile
+import com.example.system.PermissionHelper
 import com.example.ui.components.FaceScanMode
 import com.example.ui.components.FaceScannerView
 import com.example.ui.components.FocusAtmosphereBackground
 import com.example.ui.components.FocusGradientButton
 import com.example.ui.components.GlassObsidianCard
 import com.example.ui.components.SixDigitKeypad
-import com.example.ui.theme.CoralContainer
-import com.example.ui.theme.CoralFocus
-import com.example.ui.theme.ElevatedIndigoCard
-import com.example.ui.theme.EmeraldContainer
-import com.example.ui.theme.EmeraldShield
-import com.example.ui.theme.GoldArrow
 import com.example.ui.theme.JetBrainsMonoFamily
-import com.example.ui.theme.MutedLavenderInk
-import com.example.ui.theme.PearlInk
-import com.example.ui.theme.RoyalViolet
-import com.example.ui.theme.SoftIndigoBorder
+import com.example.ui.theme.LocalFocusPalette
 import com.example.viewmodel.FocusUiState
 import com.example.viewmodel.UnlockStage
 
@@ -86,6 +78,7 @@ fun EmergencyUnlockOverlay(
 ) {
     BackHandler(enabled = true) { onClose() }
 
+    val palette = LocalFocusPalette.current
     val fontScale = LocalDensity.current.fontScale
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -115,21 +108,21 @@ fun EmergencyUnlockOverlay(
                         Text(
                             text = "Emergency Unlock",
                             style = MaterialTheme.typography.headlineMedium,
-                            color = PearlInk,
+                            color = palette.inkPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = if (uiState.unlockStage == UnlockStage.PEER_FACE_SCAN) {
-                                "Step 1 of 2 • Live Anti-Spoof Peer Scan"
+                                "Step 1 of 2 • Fast Live Anti-Spoof Peer Scan"
                             } else {
                                 "Step 2 of 2 • Enter 6-Digit Screen Code"
                             },
                             style = MaterialTheme.typography.labelMedium,
                             color = if (uiState.unlockStage == UnlockStage.PEER_FACE_SCAN) {
-                                CoralFocus
+                                palette.coral
                             } else {
-                                EmeraldShield
+                                palette.emerald
                             },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -141,13 +134,13 @@ fun EmergencyUnlockOverlay(
                         modifier = Modifier
                             .size(48.dp)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(ElevatedIndigoCard)
+                            .background(palette.elevated)
                             .testTag("close_emergency_unlock_button")
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
                             contentDescription = "Return to focus lock",
-                            tint = PearlInk
+                            tint = palette.inkPrimary
                         )
                     }
                 }
@@ -165,8 +158,8 @@ fun EmergencyUnlockOverlay(
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(18.dp),
-                                color = CoralContainer.copy(alpha = 0.72f),
-                                border = BorderStroke(1.dp, CoralFocus.copy(alpha = 0.48f)),
+                                color = palette.coralContainer.copy(alpha = 0.78f),
+                                border = BorderStroke(1.dp, palette.coral.copy(alpha = 0.48f)),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
@@ -176,14 +169,14 @@ fun EmergencyUnlockOverlay(
                                     Icon(
                                         imageVector = Icons.Rounded.Block,
                                         contentDescription = null,
-                                        tint = CoralFocus,
+                                        tint = palette.coral,
                                         modifier = Modifier.size(20.dp)
                                     )
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Text(
-                                        text = "Owner face and photos are BLOCKED. Ask another live person to blink & turn their head slightly.",
+                                        text = "Owner face, photos & phone screens are BLOCKED. Ask another live person to blink & turn slightly.",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = PearlInk
+                                        color = palette.inkPrimary
                                     )
                                 }
                             }
@@ -200,7 +193,10 @@ fun EmergencyUnlockOverlay(
                             } else {
                                 FocusGradientButton(
                                     text = "Grant Camera Permission",
-                                    onClick = { cameraLauncher.launch(Manifest.permission.CAMERA) },
+                                    onClick = {
+                                        PermissionHelper.markExternalNavigation()
+                                        cameraLauncher.launch(Manifest.permission.CAMERA)
+                                    },
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }
@@ -209,14 +205,14 @@ fun EmergencyUnlockOverlay(
                                 Spacer(modifier = Modifier.height(14.dp))
                                 Surface(
                                     shape = RoundedCornerShape(16.dp),
-                                    color = CoralFocus.copy(alpha = 0.22f),
-                                    border = BorderStroke(1.dp, CoralFocus),
+                                    color = palette.coral.copy(alpha = 0.20f),
+                                    border = BorderStroke(1.dp, palette.coral),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Text(
                                         text = uiState.unlockErrorMessage,
                                         style = MaterialTheme.typography.labelLarge,
-                                        color = PearlInk,
+                                        color = palette.inkPrimary,
                                         textAlign = TextAlign.Center,
                                         modifier = Modifier.padding(14.dp)
                                     )
@@ -239,8 +235,8 @@ fun EmergencyUnlockOverlay(
                             ) {
                                 Surface(
                                     shape = RoundedCornerShape(16.dp),
-                                    color = EmeraldContainer.copy(alpha = 0.78f),
-                                    border = BorderStroke(1.dp, EmeraldShield.copy(alpha = 0.52f)),
+                                    color = palette.emeraldContainer.copy(alpha = 0.84f),
+                                    border = BorderStroke(1.dp, palette.emerald.copy(alpha = 0.52f)),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Row(
@@ -251,14 +247,14 @@ fun EmergencyUnlockOverlay(
                                         Icon(
                                             imageVector = Icons.Rounded.CheckCircle,
                                             contentDescription = null,
-                                            tint = EmeraldShield,
+                                            tint = palette.emerald,
                                             modifier = Modifier.size(18.dp)
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
                                             text = "Live peer verified — enter the 6-digit code below",
                                             style = MaterialTheme.typography.labelMedium,
-                                            color = PearlInk
+                                            color = palette.inkPrimary
                                         )
                                     }
                                 }
@@ -267,7 +263,7 @@ fun EmergencyUnlockOverlay(
                                 GlassObsidianCard(
                                     modifier = Modifier.fillMaxWidth(),
                                     cornerRadius = 24.dp,
-                                    accentBorderColor = RoyalViolet
+                                    accentBorderColor = palette.accent
                                 ) {
                                     Column(
                                         modifier = Modifier
@@ -279,14 +275,14 @@ fun EmergencyUnlockOverlay(
                                             Icon(
                                                 imageVector = Icons.Rounded.Key,
                                                 contentDescription = null,
-                                                tint = GoldArrow,
+                                                tint = palette.gold,
                                                 modifier = Modifier.size(16.dp)
                                             )
                                             Spacer(modifier = Modifier.width(6.dp))
                                             Text(
                                                 text = "VERIFICATION CODE",
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = MutedLavenderInk,
+                                                color = palette.inkSecondary,
                                                 letterSpacing = 1.5.sp
                                             )
                                         }
@@ -299,7 +295,7 @@ fun EmergencyUnlockOverlay(
                                             fontFamily = JetBrainsMonoFamily,
                                             fontWeight = FontWeight.Bold,
                                             fontSize = if (fontScale >= 1.35f) 24.sp else 30.sp,
-                                            color = GoldArrow,
+                                            color = palette.gold,
                                             letterSpacing = 1.5.sp,
                                             maxLines = 1,
                                             softWrap = false,
@@ -308,7 +304,7 @@ fun EmergencyUnlockOverlay(
                                     }
                                 }
 
-                                // Zoom-Safe Responsive 6-Digit Entry Slots (never overflows narrow screens!)
+                                // Zoom-Safe Responsive 6-Digit Entry Slots
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -323,10 +319,14 @@ fun EmergencyUnlockOverlay(
                                                 .weight(1f)
                                                 .heightIn(min = 52.dp),
                                             shape = RoundedCornerShape(14.dp),
-                                            color = if (filled) RoyalViolet.copy(alpha = 0.24f) else ElevatedIndigoCard,
+                                            color = if (filled) {
+                                                palette.accent.copy(alpha = if (palette.isLight) 0.16f else 0.24f)
+                                            } else {
+                                                palette.elevated
+                                            },
                                             border = BorderStroke(
                                                 1.5.dp,
-                                                if (filled) RoyalViolet else SoftIndigoBorder
+                                                if (filled) palette.accent else palette.border
                                             )
                                         ) {
                                             Box(
@@ -338,7 +338,7 @@ fun EmergencyUnlockOverlay(
                                                     fontFamily = JetBrainsMonoFamily,
                                                     fontWeight = FontWeight.Bold,
                                                     fontSize = if (fontScale >= 1.35f) 18.sp else 22.sp,
-                                                    color = PearlInk,
+                                                    color = palette.inkPrimary,
                                                     maxLines = 1
                                                 )
                                             }
@@ -350,7 +350,7 @@ fun EmergencyUnlockOverlay(
                                     Text(
                                         text = uiState.unlockErrorMessage,
                                         style = MaterialTheme.typography.labelMedium,
-                                        color = CoralFocus,
+                                        color = palette.coral,
                                         textAlign = TextAlign.Center
                                     )
                                 }
@@ -373,14 +373,14 @@ fun EmergencyUnlockOverlay(
                                 Icon(
                                     imageVector = Icons.Rounded.LockOpen,
                                     contentDescription = null,
-                                    tint = MutedLavenderInk,
+                                    tint = palette.inkSecondary,
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = "Focus unlocks automatically once all 6 digits match",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MutedLavenderInk,
+                                    color = palette.inkSecondary,
                                     textAlign = TextAlign.Center
                                 )
                             }

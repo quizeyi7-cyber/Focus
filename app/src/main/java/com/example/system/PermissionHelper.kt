@@ -19,6 +19,17 @@ import android.provider.Settings
 import android.text.TextUtils
 import androidx.core.content.ContextCompat
 
+enum class RequiredPermissionType {
+    CAMERA,
+    USAGE_ACCESS,
+    OVERLAY,
+    ACCESSIBILITY,
+    DND_POLICY,
+    DEVICE_ADMIN,
+    BATTERY,
+    POST_NOTIFICATIONS
+}
+
 data class StrictPermissionStatus(
     val cameraGranted: Boolean = false,
     val usageAccessGranted: Boolean = false,
@@ -30,21 +41,44 @@ data class StrictPermissionStatus(
     val batteryUnrestricted: Boolean = false,
     val isDefaultHomeLauncher: Boolean = false
 ) {
+    private val needsPostNotifications: Boolean
+        get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+
     val coreGrantedCount: Int
-        get() = listOf(
+        get() = listOfNotNull(
             cameraGranted,
             usageAccessGranted,
             overlayGranted,
             accessibilityGranted,
             dndPolicyGranted,
             deviceAdminActive,
-            batteryUnrestricted
+            batteryUnrestricted,
+            if (needsPostNotifications) postNotificationsGranted else null
         ).count { it }
 
-    val coreTotalCount: Int = 7
+    val coreTotalCount: Int
+        get() = if (needsPostNotifications) 8 else 7
+
+    val remainingRequiredCount: Int
+        get() = (coreTotalCount - coreGrantedCount).coerceAtLeast(0)
 
     val isFullyProtected: Boolean
         get() = coreGrantedCount == coreTotalCount
+
+    val allRequiredGranted: Boolean
+        get() = isFullyProtected
+
+    fun firstMissingRequired(): RequiredPermissionType? = when {
+        !cameraGranted -> RequiredPermissionType.CAMERA
+        !usageAccessGranted -> RequiredPermissionType.USAGE_ACCESS
+        !overlayGranted -> RequiredPermissionType.OVERLAY
+        !accessibilityGranted -> RequiredPermissionType.ACCESSIBILITY
+        !dndPolicyGranted -> RequiredPermissionType.DND_POLICY
+        !deviceAdminActive -> RequiredPermissionType.DEVICE_ADMIN
+        !batteryUnrestricted -> RequiredPermissionType.BATTERY
+        needsPostNotifications && !postNotificationsGranted -> RequiredPermissionType.POST_NOTIFICATIONS
+        else -> null
+    }
 }
 
 object PermissionHelper {

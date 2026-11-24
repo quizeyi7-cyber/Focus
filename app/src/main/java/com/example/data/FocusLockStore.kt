@@ -66,6 +66,10 @@ class FocusLockStore(context: Context) {
         get() = prefs.getInt(KEY_PREV_DND_FILTER, -1)
         set(value) = prefs.edit().putInt(KEY_PREV_DND_FILTER, value).apply()
 
+    var selectedThemeId: String
+        get() = prefs.getString(KEY_SELECTED_THEME_ID, "glass_obsidian") ?: "glass_obsidian"
+        set(value) = prefs.edit().putString(KEY_SELECTED_THEME_ID, value).apply()
+
     fun savePreviousDndPolicy(
         categories: Int,
         callSenders: Int,
@@ -285,6 +289,7 @@ class FocusLockStore(context: Context) {
         private const val KEY_STRICT_BLOCK_ALL = "strict_block_all_mode"
         private const val KEY_LOCK_INSIDE_FOCUS_APP = "lock_inside_focus_app"
         private const val KEY_SUPPRESS_NOTIFICATIONS = "suppress_notifications"
+        private const val KEY_SELECTED_THEME_ID = "selected_theme_id"
         private const val KEY_PREV_DND_FILTER = "previous_dnd_filter"
         private const val KEY_HAS_PREV_DND_POLICY = "has_previous_dnd_policy"
         private const val KEY_PREV_DND_CATEGORIES = "previous_dnd_categories"

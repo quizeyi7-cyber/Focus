@@ -1,6 +1,8 @@
 package com.example
 
+import android.content.Intent
 import android.graphics.Color as AndroidColor
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -8,20 +10,28 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FactCheck
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.rounded.FactCheck
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -32,10 +42,12 @@ import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -50,12 +62,11 @@ import com.example.ui.screens.BlockedAppsScreen
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.EmergencyUnlockOverlay
 import com.example.ui.screens.OnboardingScreen
+import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.TasksScreen
-import com.example.ui.theme.DeepIndigoSurface
 import com.example.ui.theme.FocusTheme
-import com.example.ui.theme.MutedLavenderInk
-import com.example.ui.theme.PearlInk
-import com.example.ui.theme.RoyalViolet
+import com.example.ui.theme.LocalFocusPalette
+import com.example.viewmodel.FocusUiState
 import com.example.viewmodel.FocusViewModel
 import com.example.viewmodel.MainTab
 
@@ -70,8 +81,33 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT)
         )
         setContent {
-            FocusTheme(darkTheme = true) {
+            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+            val isLightTheme = uiState.selectedTheme.isLight
+
+            // Dynamically adapt system status/navigation bar contrast to active theme (dark vs Arctic Frost)
+            SideEffect {
+                if (isLightTheme) {
+                    enableEdgeToEdge(
+                        statusBarStyle = SystemBarStyle.light(
+                            AndroidColor.TRANSPARENT,
+                            AndroidColor.TRANSPARENT
+                        ),
+                        navigationBarStyle = SystemBarStyle.light(
+                            AndroidColor.TRANSPARENT,
+                            AndroidColor.TRANSPARENT
+                        )
+                    )
+                } else {
+                    enableEdgeToEdge(
+                        statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
+                        navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                    )
+                }
+            }
+
+            FocusTheme(appTheme = uiState.selectedTheme) {
                 FocusAppRoot(
+                    uiState = uiState,
                     viewModel = viewModel,
                     onExitWhenIdle = {
                         if (!viewModel.repository.lockStore.isSessionActive() &&
@@ -85,10 +121,27 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (viewModel.repository.lockStore.isSessionActive()) {
+            suppressReturnTransition()
+        }
+    }
+
     override fun onResume() {
         super.onResume()
+        FocusOverlayController.isMainActivityResumed = true
+        if (viewModel.repository.lockStore.isSessionActive()) {
+            suppressReturnTransition()
+        }
         PermissionHelper.clearExternalNavigationFlag()
         viewModel.refreshPermissions()
+    }
+
+    override fun onPause() {
+        FocusOverlayController.isMainActivityResumed = false
+        super.onPause()
     }
 
     override fun onStop() {
@@ -117,27 +170,44 @@ class MainActivity : ComponentActivity() {
         if (store.isSessionActive()) {
             FocusMonitorService.start(applicationContext)
             // Respect active phone calls AND intentional launches of manually allowed study apps
-            val isOpeningAllowedAppOrCall = PermissionHelper.isPhoneCallActiveOrRinging(applicationContext) ||
-                PermissionHelper.isReturningFromExternalNavigation(windowMs = 3_500L)
-            if (store.lockInsideFocusApp && !isOpeningAllowedAppOrCall) {
-                FocusOverlayController.showBlockedShield(
+            val isOpeningAllowedAppOrCall =
+                PermissionHelper.isPhoneCallActiveOrRinging(applicationContext) ||
+                    PermissionHelper.isReturningFromExternalNavigation(windowMs = 3_500L)
+
+            // Only act as a fallback when Accessibility Guard isn't already handling window events,
+            // preventing racing overlays & screen-return flicker!
+            val hasAccessibilityGuard =
+                PermissionHelper.isAccessibilityServiceEnabled(applicationContext)
+
+            if (store.lockInsideFocusApp && !isOpeningAllowedAppOrCall && !hasAccessibilityGuard) {
+                FocusOverlayController.interceptDisallowedApp(
                     context = applicationContext,
                     title = "Focus Cannot Be Closed",
                     subtitle = "Strict Lock keeps Focus open until your study timer ends.",
-                    autoHideMs = 1900L
+                    blockedPackage = null,
+                    autoHideMs = 1_650L
                 )
-                FocusOverlayController.bringFocusToFront(applicationContext)
             }
+        }
+    }
+
+    private fun suppressReturnTransition() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
+        } else {
+            @Suppress("DEPRECATION")
+            overridePendingTransition(0, 0)
         }
     }
 }
 
 @Composable
 private fun FocusAppRoot(
+    uiState: FocusUiState,
     viewModel: FocusViewModel,
     onExitWhenIdle: () -> Unit
 ) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val palette = LocalFocusPalette.current
     val tasks by viewModel.tasks.collectAsStateWithLifecycle()
     val todayMinutes by viewModel.todayFocusMinutes.collectAsStateWithLifecycle()
     val todaySessions by viewModel.todayCompletedSessions.collectAsStateWithLifecycle()
@@ -172,7 +242,7 @@ private fun FocusAppRoot(
         return
     }
 
-    // 2. First-Time Strict Setup (Permissions + Multi-Angle Owner Face Enrollment)
+    // 2. First-Time Strict Setup (Mandatory Permissions Gate + Fast Multi-Angle Owner Face Enrollment)
     if (!uiState.isOnboardingComplete || !uiState.hasOwnerFaceEnrolled) {
         OnboardingScreen(
             uiState = uiState,
@@ -185,19 +255,18 @@ private fun FocusAppRoot(
     }
 
     // Back press handling when Focus is NOT active
-    if (uiState.isHomeDrawerOpen) {
-        BackHandler(enabled = true) { viewModel.closeHomeDrawer() }
-    } else if (uiState.selectedTab != MainTab.FOCUS && !uiState.isReEnrollFaceOpen) {
+    if (uiState.selectedTab != MainTab.FOCUS && !uiState.isReEnrollFaceOpen) {
         BackHandler(enabled = true) { viewModel.selectTab(MainTab.FOCUS) }
     } else if (uiState.selectedTab == MainTab.FOCUS && !uiState.permissions.isDefaultHomeLauncher) {
         BackHandler(enabled = true) { onExitWhenIdle() }
     }
 
-    // 3. Main Adaptive Study Workspace (NavigationBar on handheld, NavigationRail on tablets/foldables)
+    // 3. Main Adaptive iOS-Style Workspace (4 Tabs: Home, Tasks, Shield, Settings)
     val navItems = listOf(
-        Triple(MainTab.FOCUS, "Focus", Icons.Rounded.Timer to Icons.Outlined.Timer),
+        Triple(MainTab.FOCUS, "Home", Icons.Rounded.Home to Icons.Outlined.Home),
         Triple(MainTab.TASKS, "Tasks", Icons.Rounded.FactCheck to Icons.Outlined.FactCheck),
-        Triple(MainTab.APPS, "Shield", Icons.Rounded.Shield to Icons.Outlined.Shield)
+        Triple(MainTab.APPS, "Shield", Icons.Rounded.Shield to Icons.Outlined.Shield),
+        Triple(MainTab.SETTINGS, "Settings", Icons.Rounded.Settings to Icons.Outlined.Settings)
     )
 
     FocusAtmosphereBackground {
@@ -215,7 +284,7 @@ private fun FocusAppRoot(
                             .padding(innerPadding)
                     ) {
                         NavigationRail(
-                            containerColor = DeepIndigoSurface.copy(alpha = 0.90f)
+                            containerColor = palette.navBarSurface
                         ) {
                             navItems.forEach { (tab, label, icons) ->
                                 val selected = uiState.selectedTab == tab
@@ -228,13 +297,20 @@ private fun FocusAppRoot(
                                             contentDescription = label
                                         )
                                     },
-                                    label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    label = {
+                                        Text(
+                                            text = label,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
                                     colors = NavigationRailItemDefaults.colors(
-                                        selectedIconColor = Color.White,
-                                        selectedTextColor = PearlInk,
-                                        indicatorColor = RoyalViolet.copy(alpha = 0.34f),
-                                        unselectedIconColor = MutedLavenderInk,
-                                        unselectedTextColor = MutedLavenderInk
+                                        selectedIconColor = if (palette.isLight) palette.accent else Color.White,
+                                        selectedTextColor = if (palette.isLight) palette.accent else palette.inkPrimary,
+                                        indicatorColor = palette.accent.copy(alpha = if (palette.isLight) 0.16f else 0.30f),
+                                        unselectedIconColor = palette.inkSecondary,
+                                        unselectedTextColor = palette.inkSecondary
                                     ),
                                     modifier = Modifier.testTag("nav_${tab.name.lowercase()}")
                                 )
@@ -255,31 +331,46 @@ private fun FocusAppRoot(
                     containerColor = Color.Transparent,
                     contentWindowInsets = WindowInsets.safeDrawing,
                     bottomBar = {
-                        NavigationBar(
-                            containerColor = DeepIndigoSurface.copy(alpha = 0.95f),
-                            tonalElevation = 0.dp
-                        ) {
-                            navItems.forEach { (tab, label, icons) ->
-                                val selected = uiState.selectedTab == tab
-                                NavigationBarItem(
-                                    selected = selected,
-                                    onClick = { viewModel.selectTab(tab) },
-                                    icon = {
-                                        Icon(
-                                            imageVector = if (selected) icons.first else icons.second,
-                                            contentDescription = label
-                                        )
-                                    },
-                                    label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                    colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = Color.White,
-                                        selectedTextColor = PearlInk,
-                                        indicatorColor = RoyalViolet.copy(alpha = 0.32f),
-                                        unselectedIconColor = MutedLavenderInk,
-                                        unselectedTextColor = MutedLavenderInk
-                                    ),
-                                    modifier = Modifier.testTag("nav_${tab.name.lowercase()}")
-                                )
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(0.8.dp)
+                                    .background(palette.border.copy(alpha = 0.50f))
+                            )
+                            NavigationBar(
+                                containerColor = palette.navBarSurface,
+                                tonalElevation = 0.dp
+                            ) {
+                                navItems.forEach { (tab, label, icons) ->
+                                    val selected = uiState.selectedTab == tab
+                                    NavigationBarItem(
+                                        selected = selected,
+                                        onClick = { viewModel.selectTab(tab) },
+                                        icon = {
+                                            Icon(
+                                                imageVector = if (selected) icons.first else icons.second,
+                                                contentDescription = label
+                                            )
+                                        },
+                                        label = {
+                                            Text(
+                                                text = label,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        },
+                                        colors = NavigationBarItemDefaults.colors(
+                                            selectedIconColor = if (palette.isLight) palette.accent else Color.White,
+                                            selectedTextColor = if (palette.isLight) palette.accent else palette.inkPrimary,
+                                            indicatorColor = palette.accent.copy(alpha = if (palette.isLight) 0.15f else 0.28f),
+                                            unselectedIconColor = palette.inkSecondary,
+                                            unselectedTextColor = palette.inkSecondary
+                                        ),
+                                        modifier = Modifier.testTag("nav_${tab.name.lowercase()}")
+                                    )
+                                }
                             }
                         }
                     }
@@ -305,58 +396,74 @@ private fun FocusAppRoot(
 
 @Composable
 private fun MainTabContent(
-    uiState: com.example.viewmodel.FocusUiState,
+    uiState: FocusUiState,
     tasks: List<com.example.data.StudyTask>,
     todayMinutes: Int,
     todaySessions: Int,
     viewModel: FocusViewModel
 ) {
-    when (uiState.selectedTab) {
-        MainTab.FOCUS -> DashboardScreen(
-            uiState = uiState,
-            tasks = tasks,
-            todayMinutes = todayMinutes,
-            todaySessions = todaySessions,
-            onSetHours = viewModel::setSelectedHours,
-            onSetMinutes = viewModel::setSelectedMinutes,
-            onApplyPreset = viewModel::applyDurationPreset,
-            onTogglePomodoro = viewModel::togglePomodoro,
-            onSelectTask = viewModel::selectTaskForSession,
-            onStartFocus = viewModel::startFocusSession,
-            onDismissCompletion = viewModel::dismissCompletionBanner,
-            onRefreshPermissions = viewModel::refreshPermissions,
-            onOpenTasksTab = { viewModel.selectTab(MainTab.TASKS) },
-            onOpenAppsTab = { viewModel.selectTab(MainTab.APPS) },
-            onOpenHomeDrawer = viewModel::openHomeDrawer,
-            onCloseHomeDrawer = viewModel::closeHomeDrawer,
-            onHomeDrawerQueryChange = viewModel::setHomeDrawerQuery
-        )
+    Crossfade(
+        targetState = uiState.selectedTab,
+        animationSpec = tween(durationMillis = 200),
+        label = "main_tab_crossfade"
+    ) { tab ->
+        when (tab) {
+            MainTab.FOCUS -> DashboardScreen(
+                uiState = uiState,
+                tasks = tasks,
+                todayMinutes = todayMinutes,
+                todaySessions = todaySessions,
+                onSetHours = viewModel::setSelectedHours,
+                onSetMinutes = viewModel::setSelectedMinutes,
+                onApplyPreset = viewModel::applyDurationPreset,
+                onTogglePomodoro = viewModel::togglePomodoro,
+                onSelectTask = viewModel::selectTaskForSession,
+                onStartFocus = viewModel::startFocusSession,
+                onDismissCompletion = viewModel::dismissCompletionBanner,
+                onOpenTasksTab = { viewModel.selectTab(MainTab.TASKS) },
+                onOpenAppsTab = { viewModel.selectTab(MainTab.APPS) },
+                onOpenSettingsTab = { viewModel.selectTab(MainTab.SETTINGS) },
+                onHomeDrawerQueryChange = viewModel::setHomeDrawerQuery,
+                onHomeCategoryFilterChange = viewModel::setHomeCategoryFilter
+            )
 
-        MainTab.TASKS -> TasksScreen(
-            tasks = tasks,
-            selectedTaskId = uiState.selectedTaskId,
-            onAddTask = viewModel::addTask,
-            onUpdateTask = viewModel::updateTask,
-            onToggleComplete = viewModel::toggleTaskComplete,
-            onDeleteTask = viewModel::deleteTask,
-            onClearCompleted = viewModel::clearCompletedTasks,
-            onFocusTask = viewModel::launchFocusForTask
-        )
+            MainTab.TASKS -> TasksScreen(
+                tasks = tasks,
+                selectedTaskId = uiState.selectedTaskId,
+                onAddTask = viewModel::addTask,
+                onUpdateTask = viewModel::updateTask,
+                onToggleComplete = viewModel::toggleTaskComplete,
+                onDeleteTask = viewModel::deleteTask,
+                onClearCompleted = viewModel::clearCompletedTasks,
+                onFocusTask = viewModel::launchFocusForTask
+            )
 
-        MainTab.APPS -> BlockedAppsScreen(
-            uiState = uiState,
-            onToggleAppAllowed = viewModel::toggleAppAllowed,
-            onSetCategoryAllowed = viewModel::setCategoryAllowed,
-            onBlockAllApps = viewModel::blockAllApps,
-            onSetLockInsideFocusApp = viewModel::setLockInsideFocusApp,
-            onSetSuppressNotifications = viewModel::setSuppressNotifications,
-            onSearchQueryChange = viewModel::setAppSearchQuery,
-            onCategoryFilterChange = viewModel::setAppCategoryFilter,
-            onStatusFilterChange = viewModel::setAppStatusFilter,
-            onRefreshPermissions = viewModel::refreshPermissions,
-            onOpenReEnrollFace = { viewModel.setReEnrollFaceOpen(true) },
-            onCloseReEnrollFace = { viewModel.setReEnrollFaceOpen(false) },
-            onOwnerFaceReEnrolled = viewModel::onOwnerFaceEnrolled
-        )
+            MainTab.APPS -> BlockedAppsScreen(
+                uiState = uiState,
+                onToggleAppAllowed = viewModel::toggleAppAllowed,
+                onSetCategoryAllowed = viewModel::setCategoryAllowed,
+                onBlockAllApps = viewModel::blockAllApps,
+                onSetLockInsideFocusApp = viewModel::setLockInsideFocusApp,
+                onSetSuppressNotifications = viewModel::setSuppressNotifications,
+                onSearchQueryChange = viewModel::setAppSearchQuery,
+                onCategoryFilterChange = viewModel::setAppCategoryFilter,
+                onStatusFilterChange = viewModel::setAppStatusFilter,
+                onRefreshPermissions = viewModel::refreshPermissions,
+                onOpenReEnrollFace = { viewModel.setReEnrollFaceOpen(true) },
+                onCloseReEnrollFace = { viewModel.setReEnrollFaceOpen(false) },
+                onOwnerFaceReEnrolled = viewModel::onOwnerFaceEnrolled
+            )
+
+            MainTab.SETTINGS -> SettingsScreen(
+                uiState = uiState,
+                onSelectTheme = viewModel::selectTheme,
+                onSetLockInsideFocusApp = viewModel::setLockInsideFocusApp,
+                onSetSuppressNotifications = viewModel::setSuppressNotifications,
+                onRefreshPermissions = viewModel::refreshPermissions,
+                onOpenReEnrollFace = { viewModel.setReEnrollFaceOpen(true) },
+                onCloseReEnrollFace = { viewModel.setReEnrollFaceOpen(false) },
+                onOwnerFaceReEnrolled = viewModel::onOwnerFaceEnrolled
+            )
+        }
     }
 }

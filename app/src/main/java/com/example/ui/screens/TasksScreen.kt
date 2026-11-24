@@ -69,16 +69,8 @@ import androidx.compose.ui.unit.dp
 import com.example.data.StudyTask
 import com.example.ui.components.FocusGradientButton
 import com.example.ui.components.GlassObsidianCard
-import com.example.ui.theme.CoralFocus
-import com.example.ui.theme.DeepIndigoSurface
-import com.example.ui.theme.ElevatedIndigoCard
-import com.example.ui.theme.EmeraldContainer
-import com.example.ui.theme.EmeraldShield
-import com.example.ui.theme.GoldArrow
-import com.example.ui.theme.MutedLavenderInk
-import com.example.ui.theme.PearlInk
-import com.example.ui.theme.RoyalViolet
-import com.example.ui.theme.SoftIndigoBorder
+import com.example.ui.components.iosSpringClick
+import com.example.ui.theme.LocalFocusPalette
 
 private val STUDY_SUBJECTS = listOf("General", "Math", "Science", "Reading", "Coding", "Exam")
 private val QUICK_TEMPLATES = listOf(
@@ -99,6 +91,7 @@ fun TasksScreen(
     onClearCompleted: () -> Unit,
     onFocusTask: (StudyTask) -> Unit
 ) {
+    val palette = LocalFocusPalette.current
     val haptics = LocalHapticFeedback.current
     var showCompleted by remember { mutableStateOf(false) }
 
@@ -146,7 +139,7 @@ fun TasksScreen(
                     Text(
                         text = "Study Tasks",
                         style = MaterialTheme.typography.headlineLarge,
-                        color = PearlInk,
+                        color = palette.inkPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -157,7 +150,7 @@ fun TasksScreen(
                             "${activeTasks.size} to do • ${completedTasks.size} completed"
                         },
                         style = MaterialTheme.typography.bodySmall,
-                        color = MutedLavenderInk
+                        color = palette.inkSecondary
                     )
                 }
 
@@ -165,14 +158,14 @@ fun TasksScreen(
                     Spacer(modifier = Modifier.width(8.dp))
                     Surface(
                         shape = RoundedCornerShape(16.dp),
-                        color = EmeraldContainer.copy(alpha = 0.65f),
-                        border = BorderStroke(1.dp, EmeraldShield.copy(alpha = 0.45f))
+                        color = palette.emeraldContainer.copy(alpha = 0.80f),
+                        border = BorderStroke(1.dp, palette.emerald.copy(alpha = 0.45f))
                     ) {
                         Text(
                             text = "${completedTasks.size}/${tasks.size} done",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
-                            color = EmeraldShield,
+                            color = palette.emerald,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                         )
                     }
@@ -187,14 +180,14 @@ fun TasksScreen(
                         .fillMaxWidth()
                         .height(5.dp)
                         .clip(RoundedCornerShape(4.dp)),
-                    color = EmeraldShield,
-                    trackColor = ElevatedIndigoCard
+                    color = palette.emerald,
+                    trackColor = palette.elevated
                 )
             }
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // 1-Tap Quick-Add Card (Instant task entry without opening a dialog)
+            // 1-Tap Quick-Add Card
             GlassObsidianCard(
                 modifier = Modifier.fillMaxWidth(),
                 cornerRadius = 22.dp
@@ -211,7 +204,14 @@ fun TasksScreen(
                         OutlinedTextField(
                             value = quickTitle,
                             onValueChange = { quickTitle = it },
-                            placeholder = { Text("Add a study task...", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            placeholder = {
+                                Text(
+                                    text = "Add a study task...",
+                                    color = palette.inkSubtle,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                             keyboardActions = KeyboardActions(onDone = { submitQuickTask() }),
@@ -223,19 +223,19 @@ fun TasksScreen(
                                     Icon(
                                         imageVector = Icons.Rounded.Tune,
                                         contentDescription = "Task options",
-                                        tint = if (showQuickOptions) RoyalViolet else MutedLavenderInk,
+                                        tint = if (showQuickOptions) palette.accent else palette.inkSecondary,
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
                             },
                             shape = RoundedCornerShape(16.dp),
                             colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = RoyalViolet,
-                                unfocusedBorderColor = SoftIndigoBorder,
-                                focusedContainerColor = ElevatedIndigoCard.copy(alpha = 0.72f),
-                                unfocusedContainerColor = ElevatedIndigoCard.copy(alpha = 0.55f),
-                                focusedTextColor = PearlInk,
-                                unfocusedTextColor = PearlInk
+                                focusedBorderColor = palette.accent,
+                                unfocusedBorderColor = palette.border,
+                                focusedContainerColor = palette.surface.copy(alpha = 0.85f),
+                                unfocusedContainerColor = palette.elevated.copy(alpha = 0.72f),
+                                focusedTextColor = palette.inkPrimary,
+                                unfocusedTextColor = palette.inkPrimary
                             ),
                             modifier = Modifier
                                 .weight(1f)
@@ -247,27 +247,27 @@ fun TasksScreen(
                             modifier = Modifier
                                 .size(52.dp)
                                 .clip(RoundedCornerShape(16.dp))
-                                .clickable(enabled = canAdd) { submitQuickTask() }
+                                .iosSpringClick(enabled = canAdd) { submitQuickTask() }
                                 .testTag("add_task_fab"),
                             shape = RoundedCornerShape(16.dp),
-                            color = if (canAdd) RoyalViolet else ElevatedIndigoCard,
+                            color = if (canAdd) palette.accent else palette.elevated,
                             border = BorderStroke(
                                 1.dp,
-                                if (canAdd) RoyalViolet else SoftIndigoBorder
+                                if (canAdd) palette.accent else palette.border
                             )
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.Rounded.Add,
                                     contentDescription = "Add study task",
-                                    tint = if (canAdd) Color.White else MutedLavenderInk,
+                                    tint = if (canAdd) Color.White else palette.inkSecondary,
                                     modifier = Modifier.size(24.dp)
                                 )
                             }
                         }
                     }
 
-                    // Expandable optional details (Subject, Pomodoros, Priority) — stays hidden until needed
+                    // Expandable optional details
                     AnimatedVisibility(visible = showQuickOptions) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -278,14 +278,14 @@ fun TasksScreen(
                                             .clip(RoundedCornerShape(12.dp))
                                             .clickable { quickSubject = item },
                                         shape = RoundedCornerShape(12.dp),
-                                        color = if (selected) RoyalViolet else ElevatedIndigoCard,
-                                        border = BorderStroke(1.dp, if (selected) RoyalViolet else SoftIndigoBorder)
+                                        color = if (selected) palette.accent else palette.elevated,
+                                        border = BorderStroke(1.dp, if (selected) palette.accent else palette.border)
                                     ) {
                                         Text(
                                             text = item,
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (selected) Color.White else MutedLavenderInk,
+                                            color = if (selected) Color.White else palette.inkSecondary,
                                             modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
                                         )
                                     }
@@ -297,35 +297,33 @@ fun TasksScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                // Priority compact chips
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     listOf(0 to "Low", 1 to "Med", 2 to "High").forEach { (level, label) ->
                                         val selected = quickPriority == level
                                         val tint = when (level) {
-                                            2 -> CoralFocus
-                                            1 -> GoldArrow
-                                            else -> EmeraldShield
+                                            2 -> palette.coral
+                                            1 -> palette.gold
+                                            else -> palette.emerald
                                         }
                                         Surface(
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(10.dp))
                                                 .clickable { quickPriority = level },
                                             shape = RoundedCornerShape(10.dp),
-                                            color = if (selected) tint.copy(alpha = 0.24f) else ElevatedIndigoCard,
-                                            border = BorderStroke(1.dp, if (selected) tint else SoftIndigoBorder)
+                                            color = if (selected) tint.copy(alpha = 0.22f) else palette.elevated,
+                                            border = BorderStroke(1.dp, if (selected) tint else palette.border)
                                         ) {
                                             Text(
                                                 text = label,
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                                color = if (selected) PearlInk else MutedLavenderInk,
+                                                color = if (selected) palette.inkPrimary else palette.inkSecondary,
                                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                             )
                                         }
                                     }
                                 }
 
-                                // Pomodoros compact stepper
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -335,27 +333,29 @@ fun TasksScreen(
                                             .size(34.dp)
                                             .clip(CircleShape)
                                             .clickable { quickPomodoros = (quickPomodoros - 1).coerceAtLeast(1) },
-                                        color = ElevatedIndigoCard
+                                        color = palette.elevated,
+                                        border = BorderStroke(1.dp, palette.border)
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
-                                            Text("-", color = PearlInk, fontWeight = FontWeight.Bold)
+                                            Text("-", color = palette.inkPrimary, fontWeight = FontWeight.Bold)
                                         }
                                     }
                                     Text(
                                         text = "${quickPomodoros}x",
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.Bold,
-                                        color = PearlInk
+                                        color = palette.inkPrimary
                                     )
                                     Surface(
                                         modifier = Modifier
                                             .size(34.dp)
                                             .clip(CircleShape)
                                             .clickable { quickPomodoros = (quickPomodoros + 1).coerceAtMost(8) },
-                                        color = RoyalViolet.copy(alpha = 0.28f)
+                                        color = palette.accent.copy(alpha = 0.22f),
+                                        border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.45f))
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
-                                            Text("+", color = PearlInk, fontWeight = FontWeight.Bold)
+                                            Text("+", color = palette.inkPrimary, fontWeight = FontWeight.Bold)
                                         }
                                     }
                                 }
@@ -372,7 +372,7 @@ fun TasksScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(18.dp))
-                    .background(ElevatedIndigoCard)
+                    .background(palette.elevated)
                     .padding(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
@@ -408,14 +408,14 @@ fun TasksScreen(
                         Icon(
                             imageVector = Icons.Rounded.DeleteOutline,
                             contentDescription = null,
-                            tint = CoralFocus,
+                            tint = palette.coral,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = "Clear Completed",
                             style = MaterialTheme.typography.labelMedium,
-                            color = CoralFocus,
+                            color = palette.coral,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
@@ -439,13 +439,13 @@ fun TasksScreen(
                             modifier = Modifier
                                 .size(66.dp)
                                 .clip(CircleShape)
-                                .background(RoyalViolet.copy(alpha = 0.16f)),
+                                .background(palette.accent.copy(alpha = 0.16f)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.FactCheck,
                                 contentDescription = null,
-                                tint = RoyalViolet,
+                                tint = palette.accent,
                                 modifier = Modifier.size(32.dp)
                             )
                         }
@@ -453,7 +453,7 @@ fun TasksScreen(
                         Text(
                             text = if (showCompleted) "No completed tasks yet" else "What will you study today?",
                             style = MaterialTheme.typography.titleMedium,
-                            color = PearlInk,
+                            color = palette.inkPrimary,
                             textAlign = TextAlign.Center
                         )
                         Spacer(modifier = Modifier.height(6.dp))
@@ -464,7 +464,7 @@ fun TasksScreen(
                                 "Type a task above or tap a quick starter below:"
                             },
                             style = MaterialTheme.typography.bodySmall,
-                            color = MutedLavenderInk,
+                            color = palette.inkSecondary,
                             textAlign = TextAlign.Center
                         )
 
@@ -478,13 +478,13 @@ fun TasksScreen(
                                     Surface(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(14.dp))
-                                            .clickable {
+                                            .iosSpringClick {
                                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                 onAddTask(templateTitle, templateSubject, 1, 1)
                                             },
                                         shape = RoundedCornerShape(14.dp),
-                                        color = ElevatedIndigoCard,
-                                        border = BorderStroke(1.dp, SoftIndigoBorder)
+                                        color = palette.surface,
+                                        border = BorderStroke(1.dp, palette.border)
                                     ) {
                                         Row(
                                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
@@ -493,14 +493,14 @@ fun TasksScreen(
                                             Icon(
                                                 imageVector = Icons.Rounded.Add,
                                                 contentDescription = null,
-                                                tint = RoyalViolet,
+                                                tint = palette.accent,
                                                 modifier = Modifier.size(16.dp)
                                             )
                                             Spacer(modifier = Modifier.width(5.dp))
                                             Text(
                                                 text = templateTitle,
                                                 style = MaterialTheme.typography.labelMedium,
-                                                color = PearlInk
+                                                color = palette.inkPrimary
                                             )
                                         }
                                     }
@@ -552,10 +552,11 @@ private fun FilterSegmentButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalFocusPalette.current
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
-            .background(if (selected) RoyalViolet else Color.Transparent)
+            .background(if (selected) palette.accent else Color.Transparent)
             .clickable(onClick = onClick)
             .padding(vertical = 10.dp, horizontal = 8.dp),
         contentAlignment = Alignment.Center
@@ -564,7 +565,7 @@ private fun FilterSegmentButton(
             text = label,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            color = if (selected) Color.White else MutedLavenderInk,
+            color = if (selected) Color.White else palette.inkSecondary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -581,16 +582,16 @@ private fun SimpleStudyTaskCard(
     onDelete: () -> Unit,
     onFocus: () -> Unit
 ) {
+    val palette = LocalFocusPalette.current
     val priorityColor = when (task.priority) {
-        2 -> CoralFocus
-        1 -> GoldArrow
-        else -> EmeraldShield
+        2 -> palette.coral
+        1 -> palette.gold
+        else -> palette.emerald
     }
 
     GlassObsidianCard(
         cornerRadius = 20.dp,
-        accentBorderColor = if (isSelectedForFocus && !task.isCompleted) RoyalViolet else null,
-        containerColor = ElevatedIndigoCard,
+        accentBorderColor = if (isSelectedForFocus && !task.isCompleted) palette.accent else null,
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onToggleComplete)
@@ -617,7 +618,7 @@ private fun SimpleStudyTaskCard(
                             Icons.Rounded.RadioButtonUnchecked
                         },
                         contentDescription = "Mark task complete",
-                        tint = if (task.isCompleted) EmeraldShield else RoyalViolet,
+                        tint = if (task.isCompleted) palette.emerald else palette.accent,
                         modifier = Modifier.size(24.dp)
                     )
                 }
@@ -627,7 +628,7 @@ private fun SimpleStudyTaskCard(
                         text = task.title,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (task.isCompleted) MutedLavenderInk else PearlInk,
+                        color = if (task.isCompleted) palette.inkSecondary else palette.inkPrimary,
                         textDecoration = if (task.isCompleted) TextDecoration.LineThrough else null,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
@@ -648,19 +649,18 @@ private fun SimpleStudyTaskCard(
                             Text(
                                 text = task.subject,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MutedLavenderInk
+                                color = palette.inkSecondary
                             )
                         }
                         Text(
                             text = "• ${task.completedPomodoros}/${task.estimatedPomodoros} sessions",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MutedLavenderInk
+                            color = palette.inkSecondary
                         )
                     }
                 }
             }
 
-            // Clear bottom action bar: Focus pill + Edit + Delete
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -670,11 +670,11 @@ private fun SimpleStudyTaskCard(
                     Surface(
                         modifier = Modifier
                             .clip(RoundedCornerShape(12.dp))
-                            .clickable(onClick = onFocus)
+                            .iosSpringClick(onClick = onFocus)
                             .testTag("focus_task_${task.id}"),
                         shape = RoundedCornerShape(12.dp),
-                        color = RoyalViolet.copy(alpha = 0.24f),
-                        border = BorderStroke(1.dp, RoyalViolet.copy(alpha = 0.50f))
+                        color = palette.accent.copy(alpha = if (palette.isLight) 0.14f else 0.24f),
+                        border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.50f))
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
@@ -683,7 +683,7 @@ private fun SimpleStudyTaskCard(
                             Icon(
                                 imageVector = Icons.Rounded.PlayArrow,
                                 contentDescription = null,
-                                tint = PearlInk,
+                                tint = if (palette.isLight) palette.accent else palette.inkPrimary,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
@@ -691,7 +691,7 @@ private fun SimpleStudyTaskCard(
                                 text = if (isSelectedForFocus) "Selected for Focus" else "Focus",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = PearlInk
+                                color = if (palette.isLight) palette.accent else palette.inkPrimary
                             )
                         }
                     }
@@ -707,7 +707,7 @@ private fun SimpleStudyTaskCard(
                         Icon(
                             imageVector = Icons.Rounded.Edit,
                             contentDescription = "Edit task",
-                            tint = MutedLavenderInk,
+                            tint = palette.inkSecondary,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -718,7 +718,7 @@ private fun SimpleStudyTaskCard(
                         Icon(
                             imageVector = Icons.Rounded.DeleteOutline,
                             contentDescription = "Delete task",
-                            tint = MutedLavenderInk,
+                            tint = palette.inkSecondary,
                             modifier = Modifier.size(19.dp)
                         )
                     }
@@ -734,6 +734,7 @@ private fun EditStudyTaskDialog(
     onDismiss: () -> Unit,
     onSave: (StudyTask) -> Unit
 ) {
+    val palette = LocalFocusPalette.current
     var title by remember { mutableStateOf(task.title) }
     var subject by remember { mutableStateOf(task.subject) }
     var estimatedPomodoros by remember { mutableIntStateOf(task.estimatedPomodoros) }
@@ -741,8 +742,8 @@ private fun EditStudyTaskDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = DeepIndigoSurface,
-        titleContentColor = PearlInk,
+        containerColor = palette.surface,
+        titleContentColor = palette.inkPrimary,
         shape = RoundedCornerShape(24.dp),
         title = { Text("Edit Task", style = MaterialTheme.typography.titleLarge) },
         text = {
@@ -756,10 +757,10 @@ private fun EditStudyTaskDialog(
                     label = { Text("Task name") },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = RoyalViolet,
-                        unfocusedBorderColor = SoftIndigoBorder,
-                        focusedTextColor = PearlInk,
-                        unfocusedTextColor = PearlInk
+                        focusedBorderColor = palette.accent,
+                        unfocusedBorderColor = palette.border,
+                        focusedTextColor = palette.inkPrimary,
+                        unfocusedTextColor = palette.inkPrimary
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -772,12 +773,13 @@ private fun EditStudyTaskDialog(
                                 .clip(RoundedCornerShape(12.dp))
                                 .clickable { subject = item },
                             shape = RoundedCornerShape(12.dp),
-                            color = if (selected) RoyalViolet else ElevatedIndigoCard
+                            color = if (selected) palette.accent else palette.elevated,
+                            border = BorderStroke(1.dp, if (selected) palette.accent else palette.border)
                         ) {
                             Text(
                                 text = item,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (selected) Color.White else MutedLavenderInk,
+                                color = if (selected) Color.White else palette.inkSecondary,
                                 modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
                             )
                         }
@@ -789,7 +791,7 @@ private fun EditStudyTaskDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Sessions", style = MaterialTheme.typography.labelMedium, color = MutedLavenderInk)
+                    Text("Sessions", style = MaterialTheme.typography.labelMedium, color = palette.inkSecondary)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -799,22 +801,24 @@ private fun EditStudyTaskDialog(
                                 .size(38.dp)
                                 .clip(CircleShape)
                                 .clickable { estimatedPomodoros = (estimatedPomodoros - 1).coerceAtLeast(1) },
-                            color = ElevatedIndigoCard
+                            color = palette.elevated,
+                            border = BorderStroke(1.dp, palette.border)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Text("-", color = PearlInk, fontWeight = FontWeight.Bold)
+                                Text("-", color = palette.inkPrimary, fontWeight = FontWeight.Bold)
                             }
                         }
-                        Text("$estimatedPomodoros", style = MaterialTheme.typography.titleMedium, color = PearlInk)
+                        Text("$estimatedPomodoros", style = MaterialTheme.typography.titleMedium, color = palette.inkPrimary)
                         Surface(
                             modifier = Modifier
                                 .size(38.dp)
                                 .clip(CircleShape)
                                 .clickable { estimatedPomodoros = (estimatedPomodoros + 1).coerceAtMost(10) },
-                            color = RoyalViolet.copy(alpha = 0.28f)
+                            color = palette.accent.copy(alpha = 0.24f),
+                            border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.45f))
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Text("+", color = PearlInk, fontWeight = FontWeight.Bold)
+                                Text("+", color = palette.inkPrimary, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -832,13 +836,13 @@ private fun EditStudyTaskDialog(
                                 .clip(RoundedCornerShape(12.dp))
                                 .clickable { priority = level },
                             shape = RoundedCornerShape(12.dp),
-                            color = if (selected) RoyalViolet.copy(alpha = 0.28f) else ElevatedIndigoCard,
-                            border = BorderStroke(1.dp, if (selected) RoyalViolet else SoftIndigoBorder)
+                            color = if (selected) palette.accent.copy(alpha = 0.22f) else palette.elevated,
+                            border = BorderStroke(1.dp, if (selected) palette.accent else palette.border)
                         ) {
                             Text(
                                 text = name,
                                 style = MaterialTheme.typography.labelMedium,
-                                color = if (selected) PearlInk else MutedLavenderInk,
+                                color = if (selected) palette.inkPrimary else palette.inkSecondary,
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.padding(vertical = 8.dp)
                             )
@@ -865,7 +869,7 @@ private fun EditStudyTaskDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel", color = MutedLavenderInk)
+                Text("Cancel", color = palette.inkSecondary)
             }
         }
     )

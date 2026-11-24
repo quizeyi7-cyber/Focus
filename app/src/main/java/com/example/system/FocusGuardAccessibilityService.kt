@@ -9,19 +9,19 @@ import android.view.accessibility.AccessibilityNodeInfo
 import com.example.data.FocusLockStore
 
 /**
- * Battery-optimized, call-safe, maximum-strictness Accessibility Guard:
+ * Battery-optimized, glitch-free, call-safe, maximum-strictness Accessibility Guard:
  *
  * ZERO-IDLE DESIGN:
  * - When Focus mode is NOT active, dynamically clears Accessibility eventTypes to 0 via
  *   setServiceInfo() so Android dispatches ZERO events and Focus consumes ZERO background CPU/battery.
- * - The instant a Focus session starts (observed via SharedPreferences listener), restores
- *   real-time window-state & anti-tamper monitoring immediately.
+ * - The instant a Focus session starts, restores real-time window-state & anti-tamper monitoring.
  *
- * ALLOW-ONLY PROTECTION:
+ * ALLOW-ONLY & AUTO-CLOSE PROTECTION:
  * - Always allows incoming/ongoing phone calls, dialers, emergency screens, keyboards, Focus,
  *   and apps explicitly enabled (Allowed) by the user in Shield.
- * - Instantly blocks all other apps, competing launchers, Recents, Notification Shade, Settings,
- *   Force Stop, Clear Data, Uninstall, Device Admin & Accessibility tampering.
+ * - Instantly dismisses & auto-closes any disallowed app, competing launcher, Recents,
+ *   Notification Shade, Settings, Force Stop, Clear Data, Uninstall, Device Admin & Accessibility tampering
+ *   via the unified glitch-free FocusOverlayController coordinator.
  */
 class FocusGuardAccessibilityService : AccessibilityService() {
 
@@ -30,7 +30,6 @@ class FocusGuardAccessibilityService : AccessibilityService() {
     @Volatile
     private var sessionActiveCached: Boolean = false
 
-    private var lastInterceptTimestampMs = 0L
     private var lastShadeDismissMs = 0L
     private var lastServicePingMs = 0L
 
@@ -118,12 +117,15 @@ class FocusGuardAccessibilityService : AccessibilityService() {
 
         val className = event.className?.toString()?.lowercase() ?: ""
 
-        // 2. Block Recents / Overview / Split-Screen / Close-App attempts
+        // 2. Block Recents / Overview / Split-Screen / Close-App attempts cleanly in 1 smooth step
         if (isRecentsOrTaskSwitcher(pkg, className)) {
-            interceptAction(
+            FocusOverlayController.interceptDisallowedApp(
+                context = this,
+                blockedPackage = null,
                 title = "Focus Cannot Be Closed",
-                subtitle = "Recents, split-screen, and closing Focus are locked until your session ends.",
-                goHomeFirst = false
+                subtitle = "Recents, split-screen, and closing Focus stay locked until your timer finishes.",
+                autoHideMs = 1500L,
+                performHomeAction = { performGlobalAction(GLOBAL_ACTION_HOME) }
             )
             return
         }
@@ -139,13 +141,16 @@ class FocusGuardAccessibilityService : AccessibilityService() {
             return
         }
 
-        // 4. Strictly block Settings, Force Stop, Clear Data, Uninstall, Admin & Accessibility tampering
+        // 4. Strictly block & auto-close Settings, Force Stop, Clear Data, Uninstall, Admin & Accessibility tampering
         if (isSettingsOrInstallerPackage(pkg)) {
             if (lockStore.lockInsideFocusApp || isTamperScreenDetected(pkg, className)) {
-                interceptAction(
+                FocusOverlayController.interceptDisallowedApp(
+                    context = this,
+                    blockedPackage = pkg,
                     title = "Strict Protection Active",
                     subtitle = "Settings, Force Stop, Clear Data, and Uninstall are locked during Focus.",
-                    goHomeFirst = true
+                    autoHideMs = 1650L,
+                    performHomeAction = { performGlobalAction(GLOBAL_ACTION_HOME) }
                 )
             }
             return
@@ -156,16 +161,21 @@ class FocusGuardAccessibilityService : AccessibilityService() {
             return
         }
 
-        // 6. Block competing launchers & every non-allowed app
+        // 6. Auto-close competing launchers & every non-allowed app smoothly with zero screen-return glitch
         if (pkg != "com.android.systemui" &&
             (lockStore.shouldBlockPackage(pkg, packageName) || (lockStore.lockInsideFocusApp && pkg.lowercase().contains("launcher")))
         ) {
-            lockStore.incrementBlockedAppAttempts()
-            interceptAction(
-                title = "App Locked During Focus",
-                subtitle = "Only manually allowed study apps can open until your Focus timer ends.",
-                goHomeFirst = false
+            val intercepted = FocusOverlayController.interceptDisallowedApp(
+                context = this,
+                blockedPackage = pkg,
+                title = "App Auto-Closed",
+                subtitle = "Only manually allowed study apps can open until your Focus session ends.",
+                autoHideMs = 1550L,
+                performHomeAction = { performGlobalAction(GLOBAL_ACTION_HOME) }
             )
+            if (intercepted) {
+                lockStore.incrementBlockedAppAttempts()
+            }
         }
     }
 
@@ -175,32 +185,13 @@ class FocusGuardAccessibilityService : AccessibilityService() {
 
     private fun dismissNotificationShadeSafe() {
         val now = System.currentTimeMillis()
-        if (now - lastShadeDismissMs < 400L) return
+        if (now - lastShadeDismissMs < 450L) return
         lastShadeDismissMs = now
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
         } else {
             performGlobalAction(GLOBAL_ACTION_BACK)
         }
-    }
-
-    private fun interceptAction(title: String, subtitle: String, goHomeFirst: Boolean) {
-        val now = System.currentTimeMillis()
-        if (now - lastInterceptTimestampMs < 420L) return
-        lastInterceptTimestampMs = now
-
-        performGlobalAction(GLOBAL_ACTION_BACK)
-        if (goHomeFirst) {
-            performGlobalAction(GLOBAL_ACTION_HOME)
-        }
-
-        FocusOverlayController.showBlockedShield(
-            context = this,
-            title = title,
-            subtitle = subtitle,
-            autoHideMs = 2100L
-        )
-        FocusOverlayController.bringFocusToFront(this)
     }
 
     private fun isNotificationShadeOrQuickSettings(className: String): Boolean {

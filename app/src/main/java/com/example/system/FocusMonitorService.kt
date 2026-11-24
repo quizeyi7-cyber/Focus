@@ -280,6 +280,7 @@ class FocusMonitorService : Service() {
         // 1. Strict Anti-Uninstall, Anti-Clear-Data, Anti-Force-Stop & Settings Guard
         if (isProtectedSettingsOrInstaller(activePkg, detectedClass)) {
             triggerStrictBlock(
+                blockedPackage = activePkg,
                 title = "Strict Protection Active",
                 subtitle = "Settings, Clear Data, Force Stop & Uninstall are locked until Focus ends."
             )
@@ -289,30 +290,30 @@ class FocusMonitorService : Service() {
         // 2. Always respect apps manually allowed by the user in Shield
         if (lockStore.isPackageAllowed(activePkg)) return
 
-        // 3. Block all other apps (and competing launchers if Lock Inside Focus is enabled)
+        // 3. Block & auto-close all other apps (and competing launchers if Lock Inside Focus is enabled)
         if (activePkg != "com.android.systemui" &&
             (lockStore.shouldBlockPackage(activePkg, packageName) ||
                 (lockStore.lockInsideFocusApp && activePkg.lowercase().contains("launcher")))
         ) {
             triggerStrictBlock(
-                title = "App Locked During Focus",
+                blockedPackage = activePkg,
+                title = "App Auto-Closed",
                 subtitle = "Only manually allowed study apps can open until your Focus session ends."
             )
         }
     }
 
-    private fun triggerStrictBlock(title: String, subtitle: String) {
-        val now = System.currentTimeMillis()
-        if (now - lastBlockedNotifyMs > 850L) {
-            lastBlockedNotifyMs = now
+    private fun triggerStrictBlock(blockedPackage: String?, title: String, subtitle: String) {
+        val intercepted = FocusOverlayController.interceptDisallowedApp(
+            context = this,
+            blockedPackage = blockedPackage,
+            title = title,
+            subtitle = subtitle,
+            autoHideMs = 1600L
+        )
+        if (intercepted) {
+            lastBlockedNotifyMs = System.currentTimeMillis()
             lockStore.incrementBlockedAppAttempts()
-            FocusOverlayController.showBlockedShield(
-                context = this,
-                title = title,
-                subtitle = subtitle,
-                autoHideMs = 2100L
-            )
-            FocusOverlayController.bringFocusToFront(this)
         }
     }
 
