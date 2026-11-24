@@ -12,6 +12,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -131,7 +132,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        FocusOverlayController.isMainActivityResumed = true
+        FocusOverlayController.onMainActivityResumed(this)
         if (viewModel.repository.lockStore.isSessionActive()) {
             suppressReturnTransition()
         }
@@ -168,24 +169,26 @@ class MainActivity : ComponentActivity() {
         super.onUserLeaveHint()
         val store = viewModel.repository.lockStore
         if (store.isSessionActive()) {
+            FocusOverlayController.isMainActivityResumed = false
             FocusMonitorService.start(applicationContext)
             // Respect active phone calls AND intentional launches of manually allowed study apps
             val isOpeningAllowedAppOrCall =
                 PermissionHelper.isPhoneCallActiveOrRinging(applicationContext) ||
                     PermissionHelper.isReturningFromExternalNavigation(windowMs = 3_500L)
 
-            // Only act as a fallback when Accessibility Guard isn't already handling window events,
-            // preventing racing overlays & screen-return flicker!
+            val isDefaultHome = PermissionHelper.isDefaultHomeLauncher(applicationContext)
             val hasAccessibilityGuard =
                 PermissionHelper.isAccessibilityServiceEnabled(applicationContext)
 
-            if (store.lockInsideFocusApp && !isOpeningAllowedAppOrCall && !hasAccessibilityGuard) {
+            // When Focus is NOT the default Home Launcher, immediately engage the shield on Home press
+            // so the external system launcher can never be used to open disallowed apps!
+            if (!isOpeningAllowedAppOrCall && (!isDefaultHome || (store.lockInsideFocusApp && !hasAccessibilityGuard))) {
                 FocusOverlayController.interceptDisallowedApp(
                     context = applicationContext,
                     title = "Focus Cannot Be Closed",
                     subtitle = "Strict Lock keeps Focus open until your study timer ends.",
-                    blockedPackage = null,
-                    autoHideMs = 1_650L
+                    blockedPackage = if (!isDefaultHome) "external_home_leave" else null,
+                    autoHideMs = 1_400L
                 )
             }
         }
@@ -292,7 +295,44 @@ private fun FocusAppRoot(
     }
 
     FocusAtmosphereBackground {
-        if (!uiState.isFocusHubOpen) {
+        androidx.compose.animation.AnimatedContent(
+            targetState = uiState.isFocusHubOpen,
+            transitionSpec = {
+                if (targetState) {
+                    // Opening Focus App from Home Launcher: spring zoom-in + fade
+                    (androidx.compose.animation.scaleIn(
+                        initialScale = 0.91f,
+                        animationSpec = androidx.compose.animation.core.spring(
+                            dampingRatio = 0.82f,
+                            stiffness = 480f
+                        )
+                    ) + androidx.compose.animation.fadeIn(tween(180)))
+                        .togetherWith(
+                            androidx.compose.animation.scaleOut(
+                                targetScale = 1.04f,
+                                animationSpec = tween(180)
+                            ) + androidx.compose.animation.fadeOut(tween(150))
+                        )
+                } else {
+                    // Returning from Focus App to Home Launcher: smooth zoom-out to home
+                    (androidx.compose.animation.scaleIn(
+                        initialScale = 1.03f,
+                        animationSpec = androidx.compose.animation.core.spring(
+                            dampingRatio = 0.85f,
+                            stiffness = 460f
+                        )
+                    ) + androidx.compose.animation.fadeIn(tween(180)))
+                        .togetherWith(
+                            androidx.compose.animation.scaleOut(
+                                targetScale = 0.90f,
+                                animationSpec = tween(170)
+                            ) + androidx.compose.animation.fadeOut(tween(140))
+                        )
+                }
+            },
+            label = "launcher_to_focus_app_transition"
+        ) { isFocusAppOpen ->
+        if (!isFocusAppOpen) {
             // Pure Android Home Launcher (NO Focus/Tasks/Shield/Settings bottom navigation bar on Home Screen!)
             Scaffold(
                 containerColor = Color.Transparent,
@@ -480,6 +520,7 @@ private fun FocusAppRoot(
                     }
                 }
             }
+        }
         }
     }
 }

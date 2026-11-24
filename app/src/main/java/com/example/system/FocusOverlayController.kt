@@ -24,17 +24,23 @@ import kotlin.math.roundToInt
 /**
  * Unified, glitch-free Focus Shield overlay & disallowed-app auto-close coordinator.
  *
- * Eliminates screen-return flickering / glitch loops by:
- * 1) Sharing a single atomic intercept cooldown across AccessibilityService, MonitorService & Activity
- * 2) Tracking MainActivity foreground state so Focus is never redundantly re-launched over itself
- * 3) Updating an already-visible shield overlay in-place with smooth alpha fade instead of remove+re-add
- * 4) Using FLAG_ACTIVITY_NO_ANIMATION for crisp, instantaneous returns to Focus
- * 5) Auto-closing disallowed app processes via ActivityManager.killBackgroundProcesses() once dismissed
+ * Works seamlessly whether Focus IS or IS NOT the Default Home Launcher:
+ * 1) Never calls GLOBAL_ACTION_HOME when Focus is not the Default Home Launcher (preventing Android
+ *    from opening the external system launcher instead of Focus).
+ * 2) Bypasses the intercept cooldown immediately whenever a different disallowed package is detected
+ *    so tapping an app from an external launcher is blocked in 0ms.
+ * 3) Keeps the full-screen shield overlay locked while MainActivity is not resumed so the user can
+ *    never see or tap apps on an external launcher during Focus Mode, then smoothly fades out
+ *    once MainActivity resumes.
+ * 4) Auto-closes disallowed app processes via ActivityManager.killBackgroundProcesses().
  */
 object FocusOverlayController {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val lastGlobalInterceptElapsedMs = AtomicLong(0L)
+
+    @Volatile
+    private var lastInterceptedPkg: String? = null
 
     @Volatile
     var isMainActivityResumed: Boolean = false
@@ -43,32 +49,55 @@ object FocusOverlayController {
     private var titleTextView: TextView? = null
     private var subtitleTextView: TextView? = null
     private var autoDismissRunnable: Runnable? = null
+    private var bringToFrontRetryRunnable: Runnable? = null
+
+    /**
+     * Called from MainActivity.onResume() so any active shield overlay smoothly fades out
+     * once Focus is safely back in the foreground.
+     */
+    fun onMainActivityResumed(context: Context) {
+        isMainActivityResumed = true
+        bringToFrontRetryRunnable?.let { mainHandler.removeCallbacks(it) }
+        bringToFrontRetryRunnable = null
+        val appContext = context.applicationContext
+        if (overlayView != null) {
+            scheduleAutoDismiss(appContext, 380L)
+        }
+    }
 
     /**
      * Unified entry point used by AccessibilityGuard, MonitorService & Activity leave-hint.
-     * Guarantees at most one smooth intercept per cooldown window, auto-closes the disallowed app,
-     * and returns cleanly to Focus with zero flicker or double-relaunch glitch.
+     * Guarantees instantaneous blocking and auto-closing of disallowed apps and external launchers.
      */
     fun interceptDisallowedApp(
         context: Context,
         blockedPackage: String?,
         title: String,
         subtitle: String,
-        autoHideMs: Long = 1650L,
-        cooldownMs: Long = 700L,
-        performHomeAction: (() -> Unit)? = null
+        autoHideMs: Long = 1400L,
+        cooldownMs: Long = 480L,
+        performHomeAction: (() -> Unit)? = null,
+        performBackAction: (() -> Unit)? = null
     ): Boolean {
         val now = SystemClock.elapsedRealtime()
         val prev = lastGlobalInterceptElapsedMs.get()
-        if (now - prev < cooldownMs) return false
-        if (!lastGlobalInterceptElapsedMs.compareAndSet(prev, now)) return false
+        val pkgChanged = !blockedPackage.isNullOrBlank() && blockedPackage != lastInterceptedPkg
+
+        if (!pkgChanged && now - prev < cooldownMs) {
+            return false
+        }
+        lastGlobalInterceptElapsedMs.set(now)
+        if (!blockedPackage.isNullOrBlank()) {
+            lastInterceptedPkg = blockedPackage
+        }
 
         val appContext = context.applicationContext
+        val isFocusDefaultHome = PermissionHelper.isDefaultHomeLauncher(appContext)
+        val isExternalLauncher = !blockedPackage.isNullOrBlank() &&
+            PermissionHelper.isExternalHomeLauncher(appContext, blockedPackage)
 
-        // 1. Dismiss the disallowed app cleanly to Home in a single step
-        performHomeAction?.invoke()
-
-        // 2. Show or smoothly update the shield overlay (zero tear-down flash)
+        // 1. Show or smoothly update the full-screen blocking shield FIRST so the user can never
+        //    interact with the external launcher or disallowed app underneath.
         showBlockedShield(
             context = appContext,
             title = title,
@@ -76,33 +105,63 @@ object FocusOverlayController {
             autoHideMs = autoHideMs
         )
 
+        // 2. Dismiss the disallowed app cleanly:
+        //    - If Focus IS the Default Home Launcher, GLOBAL_ACTION_HOME returns directly to Focus.
+        //    - If Focus is NOT the Default Home Launcher, do NOT invoke GLOBAL_ACTION_HOME
+        //      (because GLOBAL_ACTION_HOME opens the external system launcher!). Instead, pop the
+        //      disallowed app with GLOBAL_ACTION_BACK and bring Focus directly to the front.
+        if (isFocusDefaultHome) {
+            performHomeAction?.invoke()
+        } else if (!isExternalLauncher) {
+            performBackAction?.invoke()
+        }
+
         // 3. Bring Focus smoothly to front without window transition flicker
-        //    (if Focus is already the Default Home Launcher and performHomeAction ran,
-        //    only reinforce if Focus isn't already resumed after 90ms)
         if (!isMainActivityResumed) {
-            if (performHomeAction != null && PermissionHelper.isDefaultHomeLauncher(appContext)) {
+            if (isFocusDefaultHome && performHomeAction != null) {
                 mainHandler.postDelayed({
                     if (!isMainActivityResumed) {
                         bringFocusToFront(appContext)
                     }
-                }, 90L)
+                }, 70L)
             } else {
                 bringFocusToFront(appContext)
+                scheduleBringToFrontRetry(appContext)
             }
         }
 
         // 4. Auto-close the disallowed app's process right after pushing it out of foreground
         if (!blockedPackage.isNullOrBlank() &&
             blockedPackage != appContext.packageName &&
-            blockedPackage != "com.android.systemui" &&
-            !blockedPackage.lowercase().contains("launcher")
+            blockedPackage != "com.android.systemui"
         ) {
+            autoCloseDisallowedPackage(appContext, blockedPackage)
             mainHandler.postDelayed({
                 autoCloseDisallowedPackage(appContext, blockedPackage)
-            }, 180L)
+            }, 160L)
         }
 
         return true
+    }
+
+    private fun scheduleBringToFrontRetry(appContext: Context) {
+        bringToFrontRetryRunnable?.let { mainHandler.removeCallbacks(it) }
+        val retryTask = object : Runnable {
+            var attempts = 0
+            override fun run() {
+                if (isMainActivityResumed || attempts >= 4) {
+                    bringToFrontRetryRunnable = null
+                    return
+                }
+                attempts++
+                if (!PermissionHelper.isPhoneCallActiveOrRinging(appContext)) {
+                    bringFocusToFront(appContext)
+                }
+                mainHandler.postDelayed(this, 320L)
+            }
+        }
+        bringToFrontRetryRunnable = retryTask
+        mainHandler.postDelayed(retryTask, 260L)
     }
 
     /**
@@ -122,7 +181,7 @@ object FocusOverlayController {
         context: Context,
         title: String,
         subtitle: String,
-        autoHideMs: Long = 1650L
+        autoHideMs: Long = 1400L
     ) {
         val appContext = context.applicationContext
         if (!PermissionHelper.hasOverlayPermission(appContext)) return
@@ -150,20 +209,22 @@ object FocusOverlayController {
                 val root = LinearLayout(appContext).apply {
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER
+                    isClickable = true
+                    isFocusable = true
                     setPadding(dp(32), dp(48), dp(32), dp(48))
                     alpha = 0f
                     background = GradientDrawable(
                         GradientDrawable.Orientation.TL_BR,
                         intArrayOf(
-                            Color.parseColor("#F4080814"),
-                            Color.parseColor("#F414122D"),
-                            Color.parseColor("#F41E102C")
+                            Color.parseColor("#FA080814"),
+                            Color.parseColor("#FA14122D"),
+                            Color.parseColor("#FA1E102C")
                         )
                     )
                 }
 
                 val badge = TextView(appContext).apply {
-                    text = "FOCUS SHIELD • APP CLOSED"
+                    text = "FOCUS SHIELD • STRICT LOCK"
                     setTextColor(Color.parseColor("#FFFF5C8A"))
                     textSize = 11.5f
                     letterSpacing = 0.14f
@@ -210,10 +271,12 @@ object FocusOverlayController {
                         cornerRadius = dp(28).toFloat()
                     }
                     setOnClickListener {
-                        dismiss(appContext)
-                        if (!isMainActivityResumed) {
-                            bringFocusToFront(appContext)
-                        }
+                        bringFocusToFront(appContext)
+                        mainHandler.postDelayed({
+                            if (isMainActivityResumed) {
+                                dismiss(appContext)
+                            }
+                        }, 180L)
                     }
                 }
 
@@ -234,7 +297,8 @@ object FocusOverlayController {
                     WindowManager.LayoutParams.MATCH_PARENT,
                     windowType,
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                        WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                        WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
                     PixelFormat.TRANSLUCENT
                 ).apply {
                     gravity = Gravity.CENTER
@@ -247,7 +311,7 @@ object FocusOverlayController {
 
                 root.animate()
                     .alpha(1f)
-                    .setDuration(140L)
+                    .setDuration(110L)
                     .start()
 
                 scheduleAutoDismiss(appContext, autoHideMs)
@@ -268,6 +332,7 @@ object FocusOverlayController {
                 addFlags(
                     Intent.FLAG_ACTIVITY_NEW_TASK or
                         Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
                         Intent.FLAG_ACTIVITY_SINGLE_TOP or
                         Intent.FLAG_ACTIVITY_NO_ANIMATION
                 )
@@ -279,7 +344,21 @@ object FocusOverlayController {
 
     private fun scheduleAutoDismiss(appContext: Context, autoHideMs: Long) {
         autoDismissRunnable?.let { mainHandler.removeCallbacks(it) }
-        val hideTask = Runnable { dismissSmooth(appContext) }
+        val hideTask = object : Runnable {
+            override fun run() {
+                // Keep the full-screen blocking shield locked if Focus hasn't resumed yet
+                // (unless the user is on an active phone call or intentionally inside an allowed app)
+                val sessionStillActive = com.example.data.FocusLockStore(appContext).isSessionActiveFast()
+                val inAllowedNavigation = PermissionHelper.isReturningFromExternalNavigation(windowMs = 3_500L)
+                val inCall = PermissionHelper.isPhoneCallActiveOrRinging(appContext)
+                if (sessionStillActive && !isMainActivityResumed && !inAllowedNavigation && !inCall) {
+                    bringFocusToFront(appContext)
+                    mainHandler.postDelayed(this, 450L)
+                    return
+                }
+                dismissSmooth(appContext)
+            }
+        }
         autoDismissRunnable = hideTask
         mainHandler.postDelayed(hideTask, autoHideMs)
     }
@@ -287,11 +366,13 @@ object FocusOverlayController {
     private fun dismissSmooth(appContext: Context) {
         autoDismissRunnable?.let { mainHandler.removeCallbacks(it) }
         autoDismissRunnable = null
+        bringToFrontRetryRunnable?.let { mainHandler.removeCallbacks(it) }
+        bringToFrontRetryRunnable = null
         val view = overlayView ?: return
         view.animate().cancel()
         view.animate()
             .alpha(0f)
-            .setDuration(140L)
+            .setDuration(120L)
             .withEndAction {
                 if (overlayView === view) {
                     dismissInternalImmediate(appContext)

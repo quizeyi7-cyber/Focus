@@ -124,8 +124,9 @@ class FocusGuardAccessibilityService : AccessibilityService() {
                 blockedPackage = null,
                 title = "Focus Cannot Be Closed",
                 subtitle = "Recents, split-screen, and closing Focus stay locked until your timer finishes.",
-                autoHideMs = 1500L,
-                performHomeAction = { performGlobalAction(GLOBAL_ACTION_HOME) }
+                autoHideMs = 1400L,
+                performHomeAction = { performGlobalAction(GLOBAL_ACTION_HOME) },
+                performBackAction = { performGlobalAction(GLOBAL_ACTION_BACK) }
             )
             return
         }
@@ -136,8 +137,13 @@ class FocusGuardAccessibilityService : AccessibilityService() {
             return
         }
 
-        // Ignore noisy content changes outside Settings/PackageInstaller
-        if (type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED && !isSettingsOrInstallerPackage(pkg)) {
+        val isExternalLauncher = PermissionHelper.isExternalHomeLauncher(this, pkg)
+
+        // Ignore noisy content changes outside Settings/PackageInstaller/ExternalLauncher
+        if (type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
+            !isSettingsOrInstallerPackage(pkg) &&
+            !isExternalLauncher
+        ) {
             return
         }
 
@@ -149,29 +155,43 @@ class FocusGuardAccessibilityService : AccessibilityService() {
                     blockedPackage = pkg,
                     title = "Strict Protection Active",
                     subtitle = "Settings, Force Stop, Clear Data, and Uninstall are locked during Focus.",
-                    autoHideMs = 1650L,
-                    performHomeAction = { performGlobalAction(GLOBAL_ACTION_HOME) }
+                    autoHideMs = 1500L,
+                    performHomeAction = { performGlobalAction(GLOBAL_ACTION_HOME) },
+                    performBackAction = { performGlobalAction(GLOBAL_ACTION_BACK) }
                 )
             }
             return
         }
 
-        // 5. Explicitly allowed apps (manually enabled by user in Shield) are ALWAYS allowed
+        // 5. Block external Home Launchers immediately during Focus Mode so disallowed apps can never be opened
+        if (isExternalLauncher) {
+            FocusOverlayController.interceptDisallowedApp(
+                context = this,
+                blockedPackage = pkg,
+                title = "Focus Home Active",
+                subtitle = "External launcher is locked during Focus. Open your allowed apps from the Focus Home Grid.",
+                autoHideMs = 1350L,
+                performHomeAction = { performGlobalAction(GLOBAL_ACTION_HOME) },
+                performBackAction = { performGlobalAction(GLOBAL_ACTION_BACK) }
+            )
+            return
+        }
+
+        // 6. Explicitly allowed apps (manually enabled by user in Shield) are ALWAYS allowed
         if (lockStore.isPackageAllowed(pkg)) {
             return
         }
 
-        // 6. Auto-close competing launchers & every non-allowed app smoothly with zero screen-return glitch
-        if (pkg != "com.android.systemui" &&
-            (lockStore.shouldBlockPackage(pkg, packageName) || (lockStore.lockInsideFocusApp && pkg.lowercase().contains("launcher")))
-        ) {
+        // 7. Auto-close every non-allowed app smoothly with zero screen-return glitch
+        if (pkg != "com.android.systemui" && lockStore.shouldBlockPackage(pkg, packageName)) {
             val intercepted = FocusOverlayController.interceptDisallowedApp(
                 context = this,
                 blockedPackage = pkg,
                 title = "App Auto-Closed",
                 subtitle = "Only manually allowed study apps can open until your Focus session ends.",
-                autoHideMs = 1550L,
-                performHomeAction = { performGlobalAction(GLOBAL_ACTION_HOME) }
+                autoHideMs = 1450L,
+                performHomeAction = { performGlobalAction(GLOBAL_ACTION_HOME) },
+                performBackAction = { performGlobalAction(GLOBAL_ACTION_BACK) }
             )
             if (intercepted) {
                 lockStore.incrementBlockedAppAttempts()

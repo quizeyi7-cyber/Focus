@@ -8,15 +8,26 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.net.Uri
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -24,13 +35,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -56,7 +67,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
@@ -79,7 +89,6 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -98,21 +107,31 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
-import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -123,6 +142,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import com.example.data.AppIconCache
@@ -148,6 +168,7 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 
 private data class StudyPreset(
     val label: String,
@@ -174,12 +195,13 @@ data class LauncherFolderGroup(
 )
 
 /**
- * Pure 120 FPS iOS / Realme Inspired Home Launcher:
- * - Shows NO bottom tab bar ("Home | Tasks | Shield | Settings" is shown ONLY inside the Focus App).
- * - Zero nested LazyColumn inside HorizontalPager pages so swiping pages is instant and lag-free.
- * - Includes Realme Launcher Edit Mode (move apps across pages, swap positions, create folders,
- *   auto-organize like system launcher, and add real Android System Widgets via AppWidgetHost).
- * - Includes Frosted Glass 2x2 Mini-Icon Smart & Custom Folders.
+ * Pure 120 FPS Android / Realme UI 6 / iOS 18 Inspired Home Launcher:
+ * - Clean top clock, date & weather section (NO upper "Ready" button clutter).
+ * - Multi-layered live aurora mesh wallpaper canvas with smooth page-scroll parallax.
+ * - Real Hold-and-Move (`detectDragGesturesAfterLongPress`) app reordering across grid slots,
+ *   across pages, into folders, or into the Floating Glass Dock.
+ * - Silky-smooth GPU page transitions, animated page indicator pills, and spring-animated
+ *   Folder Popup, Smart Search, and App Library overlays.
  */
 @OptIn(
     ExperimentalFoundationApi::class,
@@ -232,7 +254,8 @@ fun DashboardScreen(
     val palette = LocalFocusPalette.current
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
-    val fontScale = LocalDensity.current.fontScale
+    val density = LocalDensity.current
+    val fontScale = density.fontScale
     val scope = rememberCoroutineScope()
     val prefs = uiState.launcherPrefs
 
@@ -241,6 +264,20 @@ fun DashboardScreen(
     var showCreateFolderDialog by remember { mutableStateOf(false) }
     var newFolderTitle by remember { mutableStateOf("") }
     var assignFolderTargetApp by remember { mutableStateOf<InstalledAppInfo?>(null) }
+
+    // Hold-and-Move (Long-Press & Drag) Real Launcher State
+    val tileBoundsInRoot = remember { mutableStateMapOf<String, Rect>() }
+    val folderBoundsInRoot = remember { mutableStateMapOf<String, Rect>() }
+    var dockBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
+    var rootBoundsWidthPx by remember { mutableFloatStateOf(1080f) }
+
+    var draggingApp by remember { mutableStateOf<InstalledAppInfo?>(null) }
+    var dragFingerInRoot by remember { mutableStateOf(Offset.Zero) }
+    var hoveredFolderTarget by remember { mutableStateOf<String?>(null) }
+    var isDockHovered by remember { mutableStateOf(false) }
+    var lastLiveSwapAtMs by remember { mutableLongStateOf(0L) }
+    var lastEdgePageFlipAtMs by remember { mutableLongStateOf(0L) }
+    var quickMenuForPackage by remember { mutableStateOf<String?>(null) }
 
     // Native Android AppWidgetHost for hosting real system Android widgets on Home Page 1
     val appWidgetManager = remember(context) { AppWidgetManager.getInstance(context) }
@@ -254,20 +291,6 @@ fun DashboardScreen(
         onDispose {
             try {
                 appWidgetHost.stopListening()
-            } catch (_: Exception) {
-            }
-        }
-    }
-
-    val widgetBindLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        val widgetId = result.data?.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, -1) ?: -1
-        if (result.resultCode == Activity.RESULT_OK && widgetId != -1) {
-            onSetActiveAppWidgetId(widgetId)
-        } else if (widgetId != -1) {
-            try {
-                appWidgetHost.deleteAppWidgetId(widgetId)
             } catch (_: Exception) {
             }
         }
@@ -302,7 +325,7 @@ fun DashboardScreen(
         }
     }
 
-    // Zero-polling iOS Clock powered by Android's native ACTION_TIME_TICK broadcast
+    // Zero-polling Clock powered by Android's native ACTION_TIME_TICK broadcast
     var currentTimeMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     DisposableEffect(context) {
         val receiver = object : BroadcastReceiver() {
@@ -390,6 +413,93 @@ fun DashboardScreen(
         }
     }
 
+    // Hold-and-Move Live Drag Handler (works like Realme Launcher / Pixel Launcher / iOS)
+    val edgeThresholdPx = with(density) { 38.dp.toPx() }
+    fun handleHoldDragMove(dragged: InstalledAppInfo, fingerRootPos: Offset) {
+        dragFingerInRoot = fingerRootPos
+        val now = SystemClock.elapsedRealtime()
+
+        // 1. Check if hovering over a Folder tile
+        val matchedFolder = folderBoundsInRoot.entries.firstOrNull { (_, rect) ->
+            rect.contains(fingerRootPos)
+        }?.key
+        if (matchedFolder != hoveredFolderTarget) {
+            hoveredFolderTarget = matchedFolder
+            if (matchedFolder != null) {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            }
+        }
+
+        // 2. Check if hovering over the Floating Glass Dock
+        val overDock = dockBoundsInRoot?.contains(fingerRootPos) == true
+        if (overDock != isDockHovered) {
+            isDockHovered = overDock
+            if (overDock) {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            }
+        }
+
+        // 3. Auto-flip Home Page when dragging near left/right screen edge
+        if (totalPages > 1 && now - lastEdgePageFlipAtMs > 650L) {
+            if (fingerRootPos.x < edgeThresholdPx && pagerState.currentPage > 0) {
+                lastEdgePageFlipAtMs = now
+                val prevPage = pagerState.currentPage - 1
+                onMoveHomeAppToPage(dragged.packageName, prevPage, firstPageCapacity, appsPerPage)
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                scope.launch { pagerState.animateScrollToPage(prevPage) }
+                return
+            } else if (fingerRootPos.x > (rootBoundsWidthPx - edgeThresholdPx) &&
+                pagerState.currentPage < totalPages - 1
+            ) {
+                lastEdgePageFlipAtMs = now
+                val nextPage = pagerState.currentPage + 1
+                onMoveHomeAppToPage(dragged.packageName, nextPage, firstPageCapacity, appsPerPage)
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                scope.launch { pagerState.animateScrollToPage(nextPage) }
+                return
+            }
+        }
+
+        // 4. Live reorder / swap when dragging over another app slot on the Home Grid
+        if (matchedFolder == null && !overDock && now - lastLiveSwapAtMs > 155L) {
+            val hoveredEntry = tileBoundsInRoot.entries.firstOrNull { (pkg, rect) ->
+                pkg != dragged.packageName && rect.contains(fingerRootPos)
+            }
+            if (hoveredEntry != null) {
+                lastLiveSwapAtMs = now
+                onSwapHomeAppOrder(dragged.packageName, hoveredEntry.key)
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            }
+        }
+    }
+
+    fun handleHoldDragRelease(dragged: InstalledAppInfo, totalDragDistancePx: Float) {
+        val folderDrop = hoveredFolderTarget
+        val dockDrop = isDockHovered
+        draggingApp = null
+        hoveredFolderTarget = null
+        isDockHovered = false
+
+        // Stationary long-press (< 18px movement) opens the App Quick-Action Menu
+        if (totalDragDistancePx < 18f) {
+            quickMenuForPackage = dragged.packageName
+            return
+        }
+
+        // Dropped onto a Folder tile
+        if (folderDrop != null && !dragged.isFocusVirtualApp) {
+            onAssignAppToFolder(dragged.packageName, folderDrop)
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            return
+        }
+
+        // Dropped onto the Floating Glass Dock
+        if (dockDrop && !dockPackages.contains(dragged.packageName)) {
+            onTogglePinToDock(dragged.packageName)
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
+    }
+
     val dockApps = remember(uiState.homeDrawerApps, dockPackages) {
         dockPackages.mapNotNull { pkg ->
             uiState.homeDrawerApps.firstOrNull { it.packageName == pkg }
@@ -405,9 +515,32 @@ fun DashboardScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(wallpaperBrush(prefs.wallpaperStyle, palette.isLight)),
+            .onGloballyPositioned { coords ->
+                rootBoundsWidthPx = coords.size.width.toFloat().coerceAtLeast(360f)
+            }
+            .combinedClickable(
+                interactionSource = null,
+                indication = null,
+                onClick = {
+                    if (uiState.isLauncherEditMode && selectedEditPackage != null) {
+                        selectedEditPackage = null
+                    }
+                },
+                onLongClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onSetLauncherEditMode(!uiState.isLauncherEditMode)
+                }
+            ),
         contentAlignment = Alignment.TopCenter
     ) {
+        // Multi-layered Android / Realme / iOS Live Mesh Wallpaper with Page-Swipe Parallax
+        LauncherWallpaperBackdrop(
+            style = prefs.wallpaperStyle,
+            isLight = palette.isLight,
+            pageOffset = pagerState.currentPage + pagerState.currentPageOffsetFraction,
+            modifier = Modifier.fillMaxSize()
+        )
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -415,175 +548,15 @@ fun DashboardScreen(
                 .padding(horizontal = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Top Launcher Bar: Search Pill + Realme Edit Pill + Focus App Pill + Guard Status
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp, bottom = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Surface(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(18.dp))
-                            .iosSpringClick { onSetSmartSearchOpen(true) }
-                            .testTag("home_spotlight_trigger"),
-                        shape = RoundedCornerShape(18.dp),
-                        color = palette.surface.copy(alpha = if (palette.isLight) 0.88f else 0.72f),
-                        border = BorderStroke(1.dp, palette.specularBorder)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Search,
-                                contentDescription = "Smart Search",
-                                tint = palette.accent,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Text(
-                                text = "Search",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = palette.inkPrimary
-                            )
-                        }
-                    }
-
-                    Surface(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(18.dp))
-                            .iosSpringClick {
-                                val nextEdit = !uiState.isLauncherEditMode
-                                onSetLauncherEditMode(nextEdit)
-                                if (!nextEdit) selectedEditPackage = null
-                            }
-                            .testTag("home_realme_edit_button"),
-                        shape = RoundedCornerShape(18.dp),
-                        color = if (uiState.isLauncherEditMode) {
-                            palette.accent
-                        } else {
-                            palette.surface.copy(alpha = if (palette.isLight) 0.88f else 0.72f)
-                        },
-                        border = BorderStroke(
-                            1.dp,
-                            if (uiState.isLauncherEditMode) palette.accent else palette.specularBorder
-                        )
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = if (uiState.isLauncherEditMode) Icons.Rounded.Check else Icons.Rounded.Edit,
-                                contentDescription = "Edit Home Screen",
-                                tint = if (uiState.isLauncherEditMode) Color.White else palette.inkPrimary,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = if (uiState.isLauncherEditMode) "Done" else "Edit",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (uiState.isLauncherEditMode) Color.White else palette.inkPrimary
-                            )
-                        }
-                    }
-                }
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Surface(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(18.dp))
-                            .iosSpringClick { onSetFocusHubOpen(true) }
-                            .testTag("home_focus_hub_pill"),
-                        shape = RoundedCornerShape(18.dp),
-                        color = palette.accent.copy(alpha = if (palette.isLight) 0.90f else 0.26f),
-                        border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.65f))
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Lock,
-                                contentDescription = "Open Focus App",
-                                tint = if (palette.isLight) Color.White else palette.accent,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Text(
-                                text = "Focus",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = if (palette.isLight) Color.White else palette.inkPrimary
-                            )
-                        }
-                    }
-
-                    Surface(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(18.dp))
-                            .iosSpringClick(onClick = onOpenSettingsTab)
-                            .testTag("shield_status_pill"),
-                        shape = RoundedCornerShape(18.dp),
-                        color = if (uiState.permissions.allRequiredGranted) {
-                            palette.emeraldContainer.copy(alpha = if (palette.isLight) 0.9f else 0.72f)
-                        } else {
-                            palette.coralContainer.copy(alpha = 0.85f)
-                        },
-                        border = BorderStroke(
-                            1.dp,
-                            if (uiState.permissions.allRequiredGranted) {
-                                palette.emerald.copy(alpha = 0.50f)
-                            } else {
-                                palette.coral.copy(alpha = 0.55f)
-                            }
-                        )
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.VerifiedUser,
-                                contentDescription = "Protection status",
-                                tint = if (uiState.permissions.allRequiredGranted) palette.emerald else palette.coral,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = if (uiState.permissions.allRequiredGranted) {
-                                    "Ready"
-                                } else {
-                                    "${uiState.permissions.coreGrantedCount}/${uiState.permissions.coreTotalCount}"
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = palette.inkPrimary
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Realme Launcher Edit Mode Bar (Move apps across pages, folders, widgets & smart order)
+            // Realme Launcher Edit Mode Bar (Only appears when holding/editing home screen)
             AnimatedVisibility(
-                visible = uiState.isLauncherEditMode || selectedEditApp != null,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut()
+                visible = uiState.isLauncherEditMode || selectedEditApp != null || draggingApp != null,
+                enter = expandVertically(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
+                exit = shrinkVertically(animationSpec = spring(stiffness = Spring.StiffnessMedium)) + fadeOut()
             ) {
                 RealmeLauncherEditToolbar(
-                    selectedApp = selectedEditApp,
+                    selectedApp = draggingApp ?: selectedEditApp,
+                    isDraggingLive = draggingApp != null,
                     totalPages = totalPages,
                     currentPage = pagerState.currentPage,
                     showSmartFolders = prefs.showSmartFolders,
@@ -630,35 +603,50 @@ fun DashboardScreen(
                 )
             }
 
-            // Ultra-Smooth 120 FPS HorizontalPager (beyondViewportPageCount = 1 & zero nested LazyColumn on app pages)
+            // Ultra-Smooth 120 FPS HorizontalPager with GPU Page Depth & Fade Animation
             HorizontalPager(
                 state = pagerState,
                 beyondViewportPageCount = 1,
+                userScrollEnabled = draggingApp == null,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
             ) { pageIndex ->
-                if (pageIndex == 0) {
-                    val firstRows = remember(firstPageApps, columns) { firstPageApps.chunked(columns) }
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
-                            .padding(top = 4.dp, bottom = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        // 1. Clean Top Section: Time, Date & Compact Weather Pill
+                val pageRowsOnThisPage = if (pageIndex == 0) {
+                    remember(firstPageApps, columns) { firstPageApps.chunked(columns) }
+                } else {
+                    val pageApps = remainingAppPages.getOrNull(pageIndex - 1).orEmpty()
+                    remember(pageApps, columns) { pageApps.chunked(columns) }
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val pageOffset = (
+                                (pagerState.currentPage - pageIndex) + pagerState.currentPageOffsetFraction
+                            ).let { abs(it) }.coerceIn(0f, 1f)
+                            val scale = lerp(1f, 0.93f, pageOffset)
+                            scaleX = scale
+                            scaleY = scale
+                            alpha = lerp(1f, 0.68f, pageOffset)
+                        }
+                        .padding(top = 8.dp, bottom = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (pageIndex == 0) {
+                        // 1. Authentic Android / iOS Top Clock, Date & Weather Section (No "Ready" pill clutter)
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 2.dp),
+                                .padding(top = 6.dp, bottom = 2.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text(
                                 text = clockLabel,
                                 fontFamily = JetBrainsMonoFamily,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = if (fontScale >= 1.35f) 44.sp else 56.sp,
+                                fontSize = if (fontScale >= 1.35f) 46.sp else 58.sp,
                                 color = palette.inkPrimary,
                                 letterSpacing = (-2).sp,
                                 maxLines = 1
@@ -694,7 +682,11 @@ fun DashboardScreen(
                         }
 
                         // Completion Celebration Banner if a session just finished
-                        if (uiState.showCompletionBanner) {
+                        AnimatedVisibility(
+                            visible = uiState.showCompletionBanner,
+                            enter = expandVertically() + fadeIn(),
+                            exit = shrinkVertically() + fadeOut()
+                        ) {
                             Surface(
                                 shape = RoundedCornerShape(20.dp),
                                 color = palette.emeraldContainer.copy(alpha = 0.88f),
@@ -745,7 +737,13 @@ fun DashboardScreen(
                                     LauncherFolderTile(
                                         folder = folder,
                                         prefs = prefs,
+                                        isDropTargetHighlighted = hoveredFolderTarget == folder.name,
                                         onClick = { activeFolderName = folder.name },
+                                        onPositionedInRoot = { rect ->
+                                            if (pagerState.currentPage == 0) {
+                                                folderBoundsInRoot[folder.name] = rect
+                                            }
+                                        },
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
@@ -754,172 +752,284 @@ fun DashboardScreen(
                                 }
                             }
                         }
-
-                        // 3. First Page Applications Grid (Includes built-in "Focus" app icon + daily essentials)
-                        firstRows.forEach { rowApps ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                rowApps.forEach { app ->
-                                    LauncherAppIconTile(
-                                        app = app,
-                                        prefs = prefs,
-                                        isEditMode = uiState.isLauncherEditMode,
-                                        isSwapSelected = selectedEditPackage == app.packageName,
-                                        isPinnedInDock = dockPackages.contains(app.packageName),
-                                        onClick = { handleAppClick(app) },
-                                        onToggleAllowed = { onToggleAppAllowed(app) },
-                                        onTogglePinDock = { onTogglePinToDock(app.packageName) },
-                                        onStartSwap = {
-                                            selectedEditPackage = app.packageName
-                                            onSetLauncherEditMode(true)
-                                        },
-                                        onMoveStep = { delta -> onMoveHomeAppStep(app.packageName, delta) },
-                                        onAssignFolder = { assignFolderTargetApp = app },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                                repeat((columns - rowApps.size).coerceAtLeast(0)) {
-                                    Spacer(modifier = Modifier.weight(1f))
-                                }
-                            }
-                        }
+                    } else {
+                        Spacer(modifier = Modifier.height(6.dp))
                     }
-                } else {
-                    val pageApps = remainingAppPages.getOrNull(pageIndex - 1).orEmpty()
-                    val pageRows = remember(pageApps, columns) { pageApps.chunked(columns) }
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(top = 12.dp, bottom = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        pageRows.forEach { rowApps ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                rowApps.forEach { app ->
-                                    LauncherAppIconTile(
-                                        app = app,
-                                        prefs = prefs,
-                                        isEditMode = uiState.isLauncherEditMode,
-                                        isSwapSelected = selectedEditPackage == app.packageName,
-                                        isPinnedInDock = dockPackages.contains(app.packageName),
-                                        onClick = { handleAppClick(app) },
-                                        onToggleAllowed = { onToggleAppAllowed(app) },
-                                        onTogglePinDock = { onTogglePinToDock(app.packageName) },
-                                        onStartSwap = {
-                                            selectedEditPackage = app.packageName
-                                            onSetLauncherEditMode(true)
-                                        },
-                                        onMoveStep = { delta -> onMoveHomeAppStep(app.packageName, delta) },
-                                        onAssignFolder = { assignFolderTargetApp = app },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                                repeat((columns - rowApps.size).coerceAtLeast(0)) {
-                                    Spacer(modifier = Modifier.weight(1f))
-                                }
+
+                    // Applications Grid Rows (supports real Hold-and-Move dragging across grid, folders & pages!)
+                    pageRowsOnThisPage.forEach { rowApps ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            rowApps.forEach { app ->
+                                LauncherAppIconTile(
+                                    app = app,
+                                    prefs = prefs,
+                                    isEditMode = uiState.isLauncherEditMode,
+                                    isSwapSelected = selectedEditPackage == app.packageName,
+                                    isBeingDragged = draggingApp?.packageName == app.packageName,
+                                    isPinnedInDock = dockPackages.contains(app.packageName),
+                                    showQuickMenu = quickMenuForPackage == app.packageName,
+                                    onDismissQuickMenu = {
+                                        if (quickMenuForPackage == app.packageName) {
+                                            quickMenuForPackage = null
+                                        }
+                                    },
+                                    onClick = { handleAppClick(app) },
+                                    onPositionedInRoot = { rect ->
+                                        if (pagerState.currentPage == pageIndex) {
+                                            tileBoundsInRoot[app.packageName] = rect
+                                        }
+                                    },
+                                    onHoldDragStart = { startFingerInRoot ->
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        quickMenuForPackage = null
+                                        draggingApp = app
+                                        dragFingerInRoot = startFingerInRoot
+                                    },
+                                    onHoldDragMove = { fingerInRoot ->
+                                        handleHoldDragMove(app, fingerInRoot)
+                                    },
+                                    onHoldDragEnd = { totalDistancePx ->
+                                        handleHoldDragRelease(app, totalDistancePx)
+                                    },
+                                    onToggleAllowed = { onToggleAppAllowed(app) },
+                                    onTogglePinDock = { onTogglePinToDock(app.packageName) },
+                                    onStartSwap = {
+                                        selectedEditPackage = app.packageName
+                                        onSetLauncherEditMode(true)
+                                    },
+                                    onMoveStep = { delta -> onMoveHomeAppStep(app.packageName, delta) },
+                                    onAssignFolder = { assignFolderTargetApp = app },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            repeat((columns - rowApps.size).coerceAtLeast(0)) {
+                                Spacer(modifier = Modifier.weight(1f))
                             }
                         }
                     }
                 }
             }
 
-            // Minimal Page Indicator Dots + All Apps Drawer Pill
+            // Sleek Bottom Launcher Bar: Search Pill + Animated Page Indicator Dots + All Apps Pill
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(vertical = 6.dp),
-                horizontalArrangement = Arrangement.Center,
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                repeat(totalPages) { index ->
-                    val isCurrent = pagerState.currentPage == index
-                    Box(
-                        modifier = Modifier
-                            .padding(horizontal = 3.dp)
-                            .height(7.dp)
-                            .width(if (isCurrent) 18.dp else 7.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (isCurrent) palette.accent else palette.inkSecondary.copy(alpha = 0.38f)
-                            )
-                            .clickable {
-                                scope.launch { pagerState.animateScrollToPage(index) }
-                            }
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(12.dp))
-
                 Surface(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .iosSpringClick { onSetAppLibraryOpen(true) }
-                        .testTag("open_app_library_pill"),
-                    shape = RoundedCornerShape(12.dp),
-                    color = palette.surface.copy(alpha = 0.76f),
-                    border = BorderStroke(1.dp, palette.border)
+                        .clip(RoundedCornerShape(14.dp))
+                        .iosSpringClick { onSetSmartSearchOpen(true) }
+                        .testTag("home_spotlight_trigger"),
+                    shape = RoundedCornerShape(14.dp),
+                    color = palette.surface.copy(alpha = 0.74f),
+                    border = BorderStroke(1.dp, palette.specularBorder)
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.KeyboardArrowUp,
-                            contentDescription = "Open App Library",
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = "Smart Search",
                             tint = palette.accent,
                             modifier = Modifier.size(14.dp)
                         )
-                        Spacer(modifier = Modifier.width(3.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "All Apps",
+                            text = "Search",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
                             color = palette.inkPrimary
                         )
                     }
                 }
+
+                // Spring-Animated Page Indicator Dots
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    repeat(totalPages) { index ->
+                        val isCurrent = pagerState.currentPage == index
+                        val dotWidth by animateDpAsState(
+                            targetValue = if (isCurrent) 22.dp else 7.dp,
+                            animationSpec = spring(
+                                dampingRatio = 0.74f,
+                                stiffness = 500f
+                            ),
+                            label = "page_dot_width"
+                        )
+                        val dotColor by animateColorAsState(
+                            targetValue = if (isCurrent) {
+                                palette.accent
+                            } else {
+                                palette.inkSecondary.copy(alpha = 0.36f)
+                            },
+                            animationSpec = tween(180),
+                            label = "page_dot_color"
+                        )
+                        Box(
+                            modifier = Modifier
+                                .padding(horizontal = 3.dp)
+                                .height(7.dp)
+                                .width(dotWidth)
+                                .clip(CircleShape)
+                                .background(dotColor)
+                                .clickable {
+                                    scope.launch { pagerState.animateScrollToPage(index) }
+                                }
+                        )
+                    }
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .iosSpringClick {
+                                val nextEdit = !uiState.isLauncherEditMode
+                                onSetLauncherEditMode(nextEdit)
+                                if (!nextEdit) selectedEditPackage = null
+                            }
+                            .testTag("home_realme_edit_button"),
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (uiState.isLauncherEditMode) {
+                            palette.accent
+                        } else {
+                            palette.surface.copy(alpha = 0.74f)
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            if (uiState.isLauncherEditMode) palette.accent else palette.specularBorder
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (uiState.isLauncherEditMode) Icons.Rounded.Check else Icons.Rounded.Edit,
+                                contentDescription = "Edit Home Screen",
+                                tint = if (uiState.isLauncherEditMode) Color.White else palette.inkSecondary,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            if (uiState.isLauncherEditMode) {
+                                Spacer(modifier = Modifier.width(3.dp))
+                                Text(
+                                    text = "Done",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                            }
+                        }
+                    }
+
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .iosSpringClick { onSetAppLibraryOpen(true) }
+                            .testTag("open_app_library_pill"),
+                        shape = RoundedCornerShape(14.dp),
+                        color = palette.surface.copy(alpha = 0.74f),
+                        border = BorderStroke(1.dp, palette.specularBorder)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.KeyboardArrowUp,
+                                contentDescription = "Open App Library",
+                                tint = palette.accent,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = "All Apps",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.inkPrimary
+                            )
+                        }
+                    }
+                }
             }
 
-            // Floating Translucent Pill Dock (4 customizable favorite apps)
+            // Floating Translucent Pill Dock (4 customizable favorite apps; accepts dragged apps!)
             FloatingIosGlassDock(
                 dockApps = dockApps,
                 prefs = prefs,
+                isDropTargetHighlighted = isDockHovered,
                 onAppClick = { handleAppClick(it) },
+                onPositionedInRoot = { rect -> dockBoundsInRoot = rect },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 8.dp)
             )
         }
+
+        // Floating 120 FPS Ghost Icon rendered under the user's finger during Hold-and-Move
+        val currentDragged = draggingApp
+        if (currentDragged != null) {
+            FloatingDraggedAppGhost(
+                app = currentDragged,
+                prefs = prefs,
+                fingerInRoot = dragFingerInRoot
+            )
+        }
     }
 
-    // --- Open Folder Popup Overlay ---
+    // --- Spring-Animated Open Folder Popup Overlay ---
     val activeFolder = remember(activeFolderName, folderGroups) {
         activeFolderName?.let { name -> folderGroups.firstOrNull { it.name == name } }
     }
+    var lastOpenedFolder by remember { mutableStateOf<LauncherFolderGroup?>(null) }
     if (activeFolder != null) {
-        LauncherFolderPopupOverlay(
-            folder = activeFolder,
-            prefs = prefs,
-            onDismiss = { activeFolderName = null },
-            onAppClick = { app ->
-                activeFolderName = null
-                handleAppClick(app)
-            },
-            onRemoveFromFolder = { app ->
-                onAssignAppToFolder(app.packageName, null)
-            },
-            onDeleteFolder = if (activeFolder.isCustom) {
-                {
-                    onDeleteCustomFolder(activeFolder.name)
+        lastOpenedFolder = activeFolder
+    }
+
+    AnimatedVisibility(
+        visible = activeFolder != null,
+        enter = scaleIn(
+            initialScale = 0.85f,
+            animationSpec = spring(dampingRatio = 0.76f, stiffness = 520f)
+        ) + fadeIn(tween(150)),
+        exit = scaleOut(
+            targetScale = 0.88f,
+            animationSpec = tween(150)
+        ) + fadeOut(tween(140))
+    ) {
+        val folderToRender = activeFolder ?: lastOpenedFolder
+        if (folderToRender != null) {
+            LauncherFolderPopupOverlay(
+                folder = folderToRender,
+                prefs = prefs,
+                onDismiss = { activeFolderName = null },
+                onAppClick = { app ->
                     activeFolderName = null
-                }
-            } else null
-        )
+                    handleAppClick(app)
+                },
+                onRemoveFromFolder = { app ->
+                    onAssignAppToFolder(app.packageName, null)
+                },
+                onDeleteFolder = if (folderToRender.isCustom) {
+                    {
+                        onDeleteCustomFolder(folderToRender.name)
+                        activeFolderName = null
+                    }
+                } else null
+            )
+        }
     }
 
     // --- Assign App to Folder Dialog ---
@@ -1067,8 +1177,18 @@ fun DashboardScreen(
         )
     }
 
-    // --- Smart Search Full-Screen Overlay ---
-    if (uiState.isSmartSearchOpen) {
+    // --- Spring-Animated Smart Search Full-Screen Overlay ---
+    AnimatedVisibility(
+        visible = uiState.isSmartSearchOpen,
+        enter = slideInVertically(
+            initialOffsetY = { -it / 5 },
+            animationSpec = spring(dampingRatio = 0.82f, stiffness = 460f)
+        ) + fadeIn(tween(160)),
+        exit = slideOutVertically(
+            targetOffsetY = { -it / 6 },
+            animationSpec = tween(150)
+        ) + fadeOut(tween(140))
+    ) {
         SmartSearchOverlay(
             uiState = uiState,
             prefs = prefs,
@@ -1081,8 +1201,18 @@ fun DashboardScreen(
         )
     }
 
-    // --- App Library Full-Screen Drawer ---
-    if (uiState.isAppLibraryOpen) {
+    // --- Spring-Animated App Library Full-Screen Drawer ---
+    AnimatedVisibility(
+        visible = uiState.isAppLibraryOpen,
+        enter = slideInVertically(
+            initialOffsetY = { it / 3 },
+            animationSpec = spring(dampingRatio = 0.82f, stiffness = 460f)
+        ) + fadeIn(tween(170)),
+        exit = slideOutVertically(
+            targetOffsetY = { it / 3 },
+            animationSpec = tween(160)
+        ) + fadeOut(tween(150))
+    ) {
         AppLibraryDrawerOverlay(
             uiState = uiState,
             prefs = prefs,
@@ -1102,14 +1232,181 @@ fun DashboardScreen(
 }
 
 /**
- * Realme UI 6.0 Inspired Home Screen Edit Toolbar:
- * Provides instant one-tap app page moving, left/right stepping, folder creation,
- * native Android AppWidget placement, and smart auto-organization.
+ * Multi-layered GPU Wallpaper Canvas with smooth horizontal page-swipe parallax
+ */
+@Composable
+private fun LauncherWallpaperBackdrop(
+    style: LauncherWallpaperStyle,
+    isLight: Boolean,
+    pageOffset: Float,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalFocusPalette.current
+    val baseBrush = remember(style, isLight) { wallpaperBrush(style, isLight) }
+    val primaryOrbColor = remember(style, isLight, palette) {
+        if (isLight || style == LauncherWallpaperStyle.FROSTED_PEARL) {
+            Color(0xFF96B7FF).copy(alpha = 0.36f)
+        } else {
+            when (style) {
+                LauncherWallpaperStyle.IOS_CUPERTINO -> Color(0xFF7B61FF).copy(alpha = 0.32f)
+                LauncherWallpaperStyle.REALME_UI_6 -> Color(0xFF00B4D8).copy(alpha = 0.28f)
+                LauncherWallpaperStyle.AURORA_MESH -> Color(0xFFD946EF).copy(alpha = 0.30f)
+                LauncherWallpaperStyle.EMERALD_SILK -> Color(0xFF10B981).copy(alpha = 0.28f)
+                LauncherWallpaperStyle.FROSTED_PEARL -> Color(0xFF96B7FF).copy(alpha = 0.36f)
+            }
+        }
+    }
+    val secondaryOrbColor = remember(style, isLight, palette) {
+        if (isLight || style == LauncherWallpaperStyle.FROSTED_PEARL) {
+            Color(0xFFC4B5FD).copy(alpha = 0.30f)
+        } else {
+            when (style) {
+                LauncherWallpaperStyle.IOS_CUPERTINO -> Color(0xFFFF4D7D).copy(alpha = 0.22f)
+                LauncherWallpaperStyle.REALME_UI_6 -> Color(0xFF6366F1).copy(alpha = 0.25f)
+                LauncherWallpaperStyle.AURORA_MESH -> Color(0xFF6366F1).copy(alpha = 0.26f)
+                LauncherWallpaperStyle.EMERALD_SILK -> Color(0xFF06B6D4).copy(alpha = 0.22f)
+                LauncherWallpaperStyle.FROSTED_PEARL -> Color(0xFFC4B5FD).copy(alpha = 0.30f)
+            }
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .background(baseBrush)
+            .drawBehind {
+                val parallaxShiftX = -pageOffset * size.width * 0.12f
+                val orb1Center = Offset(
+                    x = size.width * 0.22f + parallaxShiftX,
+                    y = size.height * 0.18f
+                )
+                val orb2Center = Offset(
+                    x = size.width * 0.82f + parallaxShiftX * 0.75f,
+                    y = size.height * 0.46f
+                )
+                val orb3Center = Offset(
+                    x = size.width * 0.34f + parallaxShiftX * 0.5f,
+                    y = size.height * 0.82f
+                )
+
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(primaryOrbColor, Color.Transparent),
+                        center = orb1Center,
+                        radius = size.minDimension * 0.72f
+                    ),
+                    radius = size.minDimension * 0.72f,
+                    center = orb1Center
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(secondaryOrbColor, Color.Transparent),
+                        center = orb2Center,
+                        radius = size.minDimension * 0.65f
+                    ),
+                    radius = size.minDimension * 0.65f,
+                    center = orb2Center
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(primaryOrbColor.copy(alpha = 0.18f), Color.Transparent),
+                        center = orb3Center,
+                        radius = size.minDimension * 0.60f
+                    ),
+                    radius = size.minDimension * 0.60f,
+                    center = orb3Center
+                )
+            }
+    )
+}
+
+/**
+ * Floating 120 FPS Elevated Ghost Icon rendered under the user's finger during Hold-and-Move
+ */
+@Composable
+private fun FloatingDraggedAppGhost(
+    app: InstalledAppInfo,
+    prefs: LauncherPreferences,
+    fingerInRoot: Offset
+) {
+    val palette = LocalFocusPalette.current
+    val density = LocalDensity.current
+    val iconBoxDp = prefs.iconSize.sizeDp.dp
+    val halfSizePx = with(density) { (iconBoxDp / 2).toPx() }
+    val cornerShape = RoundedCornerShape(percent = prefs.iconPack.cornerPercent)
+    val iconBitmap = remember(app.packageName) { AppIconCache.getCached(app.packageName) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                translationX = fingerInRoot.x - halfSizePx
+                translationY = fingerInRoot.y - halfSizePx * 1.25f
+            }
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Surface(
+                modifier = Modifier
+                    .size(iconBoxDp)
+                    .graphicsLayer {
+                        scaleX = 1.18f
+                        scaleY = 1.18f
+                    }
+                    .shadow(18.dp, cornerShape),
+                shape = cornerShape,
+                color = if (app.isFocusVirtualApp) Color.Transparent else palette.elevated,
+                border = BorderStroke(2.dp, palette.gold)
+            ) {
+                if (app.isFocusVirtualApp) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(palette.accent, palette.accentDeep, palette.coral)
+                                )
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lock,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(iconBoxDp * 0.48f)
+                        )
+                    }
+                } else if (iconBitmap != null) {
+                    Image(
+                        bitmap = iconBitmap,
+                        contentDescription = app.label,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(cornerShape)
+                    )
+                } else {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Apps,
+                            contentDescription = app.label,
+                            tint = palette.accent,
+                            modifier = Modifier.size(iconBoxDp * 0.46f)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Realme UI 6.0 Inspired Home Screen Edit Toolbar
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RealmeLauncherEditToolbar(
     selectedApp: InstalledAppInfo?,
+    isDraggingLive: Boolean,
     totalPages: Int,
     currentPage: Int,
     showSmartFolders: Boolean,
@@ -1132,7 +1429,7 @@ private fun RealmeLauncherEditToolbar(
         border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.65f)),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp)
+            .padding(top = 6.dp, bottom = 2.dp)
             .testTag("realme_edit_toolbar")
     ) {
         Column(
@@ -1146,7 +1443,11 @@ private fun RealmeLauncherEditToolbar(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Moving \"${selectedApp.label}\" • Tap another icon to swap",
+                        text = if (isDraggingLive) {
+                            "Dragging \"${selectedApp.label}\" • Move over any icon, folder, dock, or screen edge"
+                        } else {
+                            "Moving \"${selectedApp.label}\" • Hold & drag any icon or tap to swap"
+                        },
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = palette.inkPrimary,
@@ -1164,36 +1465,38 @@ private fun RealmeLauncherEditToolbar(
                     )
                 }
 
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    item {
-                        EditActionChip(
-                            label = "◄ Left",
-                            icon = null,
-                            onClick = onMoveLeft
-                        )
-                    }
-                    item {
-                        EditActionChip(
-                            label = "Right ►",
-                            icon = null,
-                            onClick = onMoveRight
-                        )
-                    }
-                    items(totalPages) { pageIdx ->
-                        EditActionChip(
-                            label = "Page ${pageIdx + 1}",
-                            icon = null,
-                            highlighted = pageIdx == currentPage,
-                            onClick = { onMoveToPage(pageIdx) }
-                        )
-                    }
-                    if (!selectedApp.isFocusVirtualApp) {
+                if (!isDraggingLive) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         item {
                             EditActionChip(
-                                label = "To Folder",
-                                icon = Icons.Rounded.Folder,
-                                onClick = onAssignFolder
+                                label = "◄ Left",
+                                icon = null,
+                                onClick = onMoveLeft
                             )
+                        }
+                        item {
+                            EditActionChip(
+                                label = "Right ►",
+                                icon = null,
+                                onClick = onMoveRight
+                            )
+                        }
+                        items(totalPages) { pageIdx ->
+                            EditActionChip(
+                                label = "Page ${pageIdx + 1}",
+                                icon = null,
+                                highlighted = pageIdx == currentPage,
+                                onClick = { onMoveToPage(pageIdx) }
+                            )
+                        }
+                        if (!selectedApp.isFocusVirtualApp) {
+                            item {
+                                EditActionChip(
+                                    label = "To Folder",
+                                    icon = Icons.Rounded.Folder,
+                                    onClick = onAssignFolder
+                                )
+                            }
                         }
                     }
                 }
@@ -1204,7 +1507,7 @@ private fun RealmeLauncherEditToolbar(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Realme Home Edit • Tap any app icon to move or swap",
+                        text = "Home Screen Edit • Hold & drag any app to move",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = palette.inkSecondary,
@@ -1307,7 +1610,6 @@ private fun AndroidSystemWidgetHostCard(
     onRemoveWidget: () -> Unit
 ) {
     val palette = LocalFocusPalette.current
-    val context = LocalContext.current
     val widgetInfo = remember(appWidgetId) {
         try {
             appWidgetManager.getAppWidgetInfo(appWidgetId)
@@ -1370,22 +1672,36 @@ private fun AndroidSystemWidgetHostCard(
 }
 
 /**
- * Realme / iOS Frosted Glass 2x2 Mini-Icon Folder Tile
+ * Realme / iOS Frosted Glass 2x2 Mini-Icon Folder Tile (Supports Hold-and-Drop!)
  */
 @Composable
 private fun LauncherFolderTile(
     folder: LauncherFolderGroup,
     prefs: LauncherPreferences,
+    isDropTargetHighlighted: Boolean = false,
     onClick: () -> Unit,
+    onPositionedInRoot: ((Rect) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalFocusPalette.current
     val iconBoxDp = prefs.iconSize.sizeDp.dp
     val cornerShape = RoundedCornerShape(percent = prefs.iconPack.cornerPercent)
     val previewApps = remember(folder.apps) { folder.apps.take(4) }
+    val scale by animateFloatAsState(
+        targetValue = if (isDropTargetHighlighted) 1.12f else 1f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 460f),
+        label = "folder_drop_scale"
+    )
 
     Column(
         modifier = modifier
+            .onGloballyPositioned { coords ->
+                onPositionedInRoot?.invoke(coords.boundsInRoot())
+            }
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(RoundedCornerShape(16.dp))
             .iosSpringClick(onClick = onClick)
             .padding(vertical = 4.dp, horizontal = 2.dp)
@@ -1395,8 +1711,15 @@ private fun LauncherFolderTile(
         Surface(
             modifier = Modifier.size(iconBoxDp),
             shape = cornerShape,
-            color = palette.surface.copy(alpha = 0.84f),
-            border = BorderStroke(1.dp, palette.specularBorder)
+            color = if (isDropTargetHighlighted) {
+                palette.accent.copy(alpha = 0.28f)
+            } else {
+                palette.surface.copy(alpha = 0.84f)
+            },
+            border = BorderStroke(
+                width = if (isDropTargetHighlighted) 2.dp else 1.dp,
+                color = if (isDropTargetHighlighted) palette.gold else palette.specularBorder
+            )
         ) {
             Column(
                 modifier = Modifier
@@ -1609,8 +1932,8 @@ private fun LauncherFolderPopupOverlay(
 }
 
 /**
- * Lightweight, 120 FPS Rounded-Square Application Icon Tile:
- * Reads synchronously from AppIconCache first to eliminate coroutine overhead during page swiping.
+ * 120 FPS Rounded-Square Application Icon Tile with Native Hold-and-Move (`detectDragGesturesAfterLongPress`)
+ * and Spring Scale Animation.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -1619,8 +1942,15 @@ private fun LauncherAppIconTile(
     prefs: LauncherPreferences,
     isEditMode: Boolean,
     isSwapSelected: Boolean,
+    isBeingDragged: Boolean = false,
     isPinnedInDock: Boolean,
+    showQuickMenu: Boolean = false,
+    onDismissQuickMenu: (() -> Unit)? = null,
     onClick: () -> Unit,
+    onPositionedInRoot: ((Rect) -> Unit)? = null,
+    onHoldDragStart: ((Offset) -> Unit)? = null,
+    onHoldDragMove: ((Offset) -> Unit)? = null,
+    onHoldDragEnd: ((Float) -> Unit)? = null,
     onToggleAllowed: () -> Unit,
     onTogglePinDock: () -> Unit,
     onStartSwap: () -> Unit,
@@ -1631,7 +1961,18 @@ private fun LauncherAppIconTile(
     val palette = LocalFocusPalette.current
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
-    var showContextMenu by remember { mutableStateOf(false) }
+    var localContextMenu by remember { mutableStateOf(false) }
+    val isMenuExpanded = showQuickMenu || localContextMenu
+
+    fun closeMenu() {
+        localContextMenu = false
+        onDismissQuickMenu?.invoke()
+    }
+
+    var tileOriginInRoot by remember { mutableStateOf(Offset.Zero) }
+    val currentOnHoldDragStart by rememberUpdatedState(onHoldDragStart)
+    val currentOnHoldDragMove by rememberUpdatedState(onHoldDragMove)
+    val currentOnHoldDragEnd by rememberUpdatedState(onHoldDragEnd)
 
     var iconBitmap by remember(app.packageName) {
         mutableStateOf(AppIconCache.getCached(app.packageName))
@@ -1642,6 +1983,22 @@ private fun LauncherAppIconTile(
         }
     }
 
+    val tileScale by animateFloatAsState(
+        targetValue = when {
+            isBeingDragged -> 0.86f
+            isSwapSelected -> 1.08f
+            isEditMode -> 0.96f
+            else -> 1f
+        },
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 480f),
+        label = "app_tile_scale"
+    )
+    val tileAlpha by animateFloatAsState(
+        targetValue = if (isBeingDragged) 0.32f else 1f,
+        animationSpec = tween(120),
+        label = "app_tile_alpha"
+    )
+
     val iconBoxDp = prefs.iconSize.sizeDp.dp
     val cornerShape = RoundedCornerShape(percent = prefs.iconPack.cornerPercent)
     val monoColorFilter = remember(prefs.iconPack) {
@@ -1650,18 +2007,60 @@ private fun LauncherAppIconTile(
         } else null
     }
 
-    Box(modifier = modifier, contentAlignment = Alignment.TopCenter) {
+    Box(
+        modifier = modifier
+            .onGloballyPositioned { coords ->
+                tileOriginInRoot = coords.positionInRoot()
+                onPositionedInRoot?.invoke(coords.boundsInRoot())
+            },
+        contentAlignment = Alignment.TopCenter
+    ) {
+        val gestureModifier = if (onHoldDragStart != null && onHoldDragMove != null && onHoldDragEnd != null) {
+            Modifier
+                .clickable(onClick = onClick)
+                .pointerInput(app.packageName) {
+                    var currentFingerLocal = Offset.Zero
+                    var accumulatedDistancePx = 0f
+                    detectDragGesturesAfterLongPress(
+                        onDragStart = { startOffset ->
+                            currentFingerLocal = startOffset
+                            accumulatedDistancePx = 0f
+                            currentOnHoldDragStart?.invoke(tileOriginInRoot + startOffset)
+                        },
+                        onDrag = { change, dragAmount ->
+                            change.consume()
+                            currentFingerLocal += dragAmount
+                            accumulatedDistancePx += dragAmount.getDistance()
+                            currentOnHoldDragMove?.invoke(tileOriginInRoot + currentFingerLocal)
+                        },
+                        onDragEnd = {
+                            currentOnHoldDragEnd?.invoke(accumulatedDistancePx)
+                        },
+                        onDragCancel = {
+                            currentOnHoldDragEnd?.invoke(accumulatedDistancePx)
+                        }
+                    )
+                }
+        } else {
+            Modifier.combinedClickable(
+                onClick = onClick,
+                onLongClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    localContextMenu = true
+                }
+            )
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .graphicsLayer {
+                    scaleX = tileScale
+                    scaleY = tileScale
+                    alpha = tileAlpha
+                }
                 .clip(RoundedCornerShape(16.dp))
-                .combinedClickable(
-                    onClick = onClick,
-                    onLongClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        showContextMenu = true
-                    }
-                )
+                .then(gestureModifier)
                 .padding(vertical = 4.dp, horizontal = 2.dp)
                 .testTag("home_app_${app.packageName}"),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -1759,8 +2158,8 @@ private fun LauncherAppIconTile(
         }
 
         DropdownMenu(
-            expanded = showContextMenu,
-            onDismissRequest = { showContextMenu = false },
+            expanded = isMenuExpanded,
+            onDismissRequest = { closeMenu() },
             modifier = Modifier.background(palette.surface)
         ) {
             DropdownMenuItem(
@@ -1779,7 +2178,7 @@ private fun LauncherAppIconTile(
                     )
                 },
                 onClick = {
-                    showContextMenu = false
+                    closeMenu()
                     onClick()
                 }
             )
@@ -1800,7 +2199,7 @@ private fun LauncherAppIconTile(
                         )
                     },
                     onClick = {
-                        showContextMenu = false
+                        closeMenu()
                         onToggleAllowed()
                     }
                 )
@@ -1815,7 +2214,7 @@ private fun LauncherAppIconTile(
                         )
                     },
                     onClick = {
-                        showContextMenu = false
+                        closeMenu()
                         onAssignFolder()
                     }
                 )
@@ -1836,13 +2235,13 @@ private fun LauncherAppIconTile(
                     )
                 },
                 onClick = {
-                    showContextMenu = false
+                    closeMenu()
                     onTogglePinDock()
                 }
             )
 
             DropdownMenuItem(
-                text = { Text("Move / Swap Icon (Realme Mode)", color = palette.inkPrimary) },
+                text = { Text("Edit Home / Move Across Pages", color = palette.inkPrimary) },
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Rounded.SwapHoriz,
@@ -1851,7 +2250,7 @@ private fun LauncherAppIconTile(
                     )
                 },
                 onClick = {
-                    showContextMenu = false
+                    closeMenu()
                     onStartSwap()
                 }
             )
@@ -1866,7 +2265,7 @@ private fun LauncherAppIconTile(
                     )
                 },
                 onClick = {
-                    showContextMenu = false
+                    closeMenu()
                     onMoveStep(-1)
                 }
             )
@@ -1881,7 +2280,7 @@ private fun LauncherAppIconTile(
                     )
                 },
                 onClick = {
-                    showContextMenu = false
+                    closeMenu()
                     onMoveStep(1)
                 }
             )
@@ -1897,7 +2296,7 @@ private fun LauncherAppIconTile(
                         )
                     },
                     onClick = {
-                        showContextMenu = false
+                        closeMenu()
                         try {
                             PermissionHelper.markExternalNavigation()
                             val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
@@ -1915,21 +2314,35 @@ private fun LauncherAppIconTile(
 }
 
 /**
- * Premium Floating Pill-Shaped Frosted Glass Dock (4 customizable favorite apps)
+ * Premium Floating Pill-Shaped Frosted Glass Dock (4 customizable favorite apps; accepts dragged apps)
  */
 @Composable
 private fun FloatingIosGlassDock(
     dockApps: List<InstalledAppInfo>,
     prefs: LauncherPreferences,
+    isDropTargetHighlighted: Boolean = false,
     onAppClick: (InstalledAppInfo) -> Unit,
+    onPositionedInRoot: ((Rect) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalFocusPalette.current
     val context = LocalContext.current
     val cornerShape = RoundedCornerShape(percent = prefs.iconPack.cornerPercent)
+    val dockScale by animateFloatAsState(
+        targetValue = if (isDropTargetHighlighted) 1.03f else 1f,
+        animationSpec = spring(dampingRatio = 0.74f, stiffness = 460f),
+        label = "dock_drop_scale"
+    )
 
     Surface(
         modifier = modifier
+            .onGloballyPositioned { coords ->
+                onPositionedInRoot?.invoke(coords.boundsInRoot())
+            }
+            .graphicsLayer {
+                scaleX = dockScale
+                scaleY = dockScale
+            }
             .shadow(
                 elevation = 10.dp,
                 shape = RoundedCornerShape(30.dp),
@@ -1937,8 +2350,15 @@ private fun FloatingIosGlassDock(
             )
             .testTag("floating_ios_dock"),
         shape = RoundedCornerShape(30.dp),
-        color = palette.dockSurface,
-        border = BorderStroke(1.dp, palette.specularBorder)
+        color = if (isDropTargetHighlighted) {
+            palette.accent.copy(alpha = 0.25f)
+        } else {
+            palette.dockSurface
+        },
+        border = BorderStroke(
+            width = if (isDropTargetHighlighted) 2.dp else 1.dp,
+            color = if (isDropTargetHighlighted) palette.gold else palette.specularBorder
+        )
     ) {
         Row(
             modifier = Modifier
@@ -2016,7 +2436,7 @@ private fun FloatingIosGlassDock(
 /**
  * Vertically Scrollable Focus Mode Sanctuary (Tab 1 inside the Focus App):
  * Preserves all 8 layout, stepper, preset, task selector, statistics, and bottom button fixes,
- * and shows a clean "Home Launcher" button to return to the Android Home Screen.
+ * and shows a clean "Launcher" button to return to the Android Home Screen.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -2678,7 +3098,7 @@ fun FocusSanctuaryScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "• Allowed apps stay accessible in a clean Focus Home Grid; all disallowed apps are strictly blocked.",
+                        text = "• Allowed apps stay accessible in a clean Focus Home Grid; all disallowed apps are strictly blocked and auto-closed.",
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Text(

@@ -117,6 +117,12 @@ object PermissionHelper {
         )
     }
 
+    @Volatile
+    private var cachedHomeLauncherPackages: Set<String> = emptySet()
+
+    @Volatile
+    private var cachedHomeLaunchersAtElapsedMs: Long = 0L
+
     fun isDefaultHomeLauncher(context: Context): Boolean {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -136,6 +142,63 @@ object PermissionHelper {
         } catch (_: Exception) {
             return false
         }
+    }
+
+    /**
+     * Returns all installed packages that declare CATEGORY_HOME (plus common OEM launcher packages),
+     * cached for 60s so accessibility/monitor checks run in O(1) time with zero binder overhead.
+     */
+    fun getInstalledHomeLauncherPackages(context: Context): Set<String> {
+        val now = SystemClock.elapsedRealtime()
+        val existing = cachedHomeLauncherPackages
+        if (existing.isNotEmpty() && now - cachedHomeLaunchersAtElapsedMs < 60_000L) {
+            return existing
+        }
+        return try {
+            val homeIntent = Intent(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_HOME)
+            }
+            val resolved = context.packageManager.queryIntentActivities(
+                homeIntent,
+                PackageManager.MATCH_ALL
+            )
+            val pkgs = HashSet<String>(resolved.size + 8)
+            for (info in resolved) {
+                val pkg = info.activityInfo?.packageName
+                if (!pkg.isNullOrBlank()) {
+                    pkgs.add(pkg)
+                }
+            }
+            cachedHomeLauncherPackages = pkgs
+            cachedHomeLaunchersAtElapsedMs = now
+            pkgs
+        } catch (_: Exception) {
+            existing
+        }
+    }
+
+    /**
+     * Returns true if [packageName] is another Home Launcher (e.g. Realme UI Launcher, Pixel Launcher,
+     * One UI Home, MIUI Home, Nova, Lawnchair) and NOT Focus itself.
+     */
+    fun isExternalHomeLauncher(context: Context, packageName: String): Boolean {
+        if (packageName.isBlank() || packageName == context.packageName) return false
+        if (getInstalledHomeLauncherPackages(context).contains(packageName)) return true
+        val lower = packageName.lowercase()
+        return lower.contains("launcher") ||
+            lower == "com.miui.home" ||
+            lower == "com.bbk.launcher2" ||
+            lower == "com.vivo.upslide" ||
+            lower == "com.sec.android.app.launcher" ||
+            lower == "com.huawei.android.launcher" ||
+            lower == "com.hihonor.android.launcher" ||
+            lower == "com.oppo.launcher" ||
+            lower == "com.android.launcher" ||
+            lower == "com.android.launcher3" ||
+            lower == "com.google.android.apps.nexuslauncher" ||
+            lower.contains("trebuchet") ||
+            lower.contains("lawnchair") ||
+            lower.contains("quickstep")
     }
 
     fun requestDefaultHomeLauncherIntent(context: Context): Intent {

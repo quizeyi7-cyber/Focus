@@ -154,6 +154,9 @@ class FocusLockStore(context: Context) {
 
     fun isPackageAllowed(packageName: String): Boolean {
         if (packageName.isBlank()) return false
+        if (com.example.system.PermissionHelper.isExternalHomeLauncher(appContext, packageName)) {
+            return false
+        }
         return getAllowedPackages().contains(packageName)
     }
 
@@ -270,7 +273,8 @@ class FocusLockStore(context: Context) {
 
     /**
      * Allow-Only Enforcement:
-     * Every app is BLOCKED during an active Focus session UNLESS:
+     * Every app (including any external Home Launcher when Focus is not the default Home Launcher)
+     * is BLOCKED during an active Focus session UNLESS:
      *  - It is Focus itself
      *  - It is an active phone/dialer/emergency/keyboard/system-UI component
      *  - The user manually enabled (allowed) it in Shield
@@ -278,6 +282,9 @@ class FocusLockStore(context: Context) {
     fun shouldBlockPackage(packageName: String, ownPackageName: String): Boolean {
         if (!isSessionActive()) return false
         if (packageName.isBlank() || packageName == ownPackageName) return false
+        if (com.example.system.PermissionHelper.isExternalHomeLauncher(appContext, packageName)) {
+            return true
+        }
         if (isCallOrKeyboardPackage(packageName)) return false
         if (isCoreSystemUiOrEssential(packageName)) return false
         return !getAllowedPackages().contains(packageName)

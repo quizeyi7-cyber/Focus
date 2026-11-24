@@ -228,9 +228,14 @@ class FocusMonitorService : Service() {
 
                 checkForegroundViaUsageStats()
 
-                // Accessibility Guard handles real-time blocking; UsageStats is lightweight backup
+                // Accessibility Guard handles real-time blocking; UsageStats runs faster when Focus is not Default Home
                 val accessibilityActive = PermissionHelper.isAccessibilityServiceEnabled(applicationContext)
-                val pollDelayMs = if (accessibilityActive) 1_500L else 700L
+                val isDefaultHome = PermissionHelper.isDefaultHomeLauncher(applicationContext)
+                val pollDelayMs = when {
+                    !isDefaultHome -> 450L
+                    accessibilityActive -> 1_400L
+                    else -> 650L
+                }
                 delay(minOf(pollDelayMs, snapshot.remainingMs.coerceAtLeast(250L)))
             }
         }
@@ -287,14 +292,23 @@ class FocusMonitorService : Service() {
             return
         }
 
-        // 2. Always respect apps manually allowed by the user in Shield
+        // 2. Block any external Home Launcher immediately when Focus is not set as Default Home Launcher
+        if (PermissionHelper.isExternalHomeLauncher(this, activePkg)) {
+            FocusOverlayController.interceptDisallowedApp(
+                context = this,
+                blockedPackage = activePkg,
+                title = "Focus Home Active",
+                subtitle = "External launcher is locked during Focus. Open your allowed apps from the Focus Home Grid.",
+                autoHideMs = 1350L
+            )
+            return
+        }
+
+        // 3. Always respect apps manually allowed by the user in Shield
         if (lockStore.isPackageAllowed(activePkg)) return
 
-        // 3. Block & auto-close all other apps (and competing launchers if Lock Inside Focus is enabled)
-        if (activePkg != "com.android.systemui" &&
-            (lockStore.shouldBlockPackage(activePkg, packageName) ||
-                (lockStore.lockInsideFocusApp && activePkg.lowercase().contains("launcher")))
-        ) {
+        // 4. Block & auto-close all other apps
+        if (activePkg != "com.android.systemui" && lockStore.shouldBlockPackage(activePkg, packageName)) {
             triggerStrictBlock(
                 blockedPackage = activePkg,
                 title = "App Auto-Closed",

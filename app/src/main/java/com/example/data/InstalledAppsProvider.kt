@@ -75,6 +75,7 @@ class InstalledAppsProvider(private val context: Context) {
             val pkg = info.activityInfo?.packageName ?: continue
             if (pkg == ownPkg || !seen.add(pkg)) continue
             if (FocusLockStore.isAlwaysAllowedSystemPackage(pkg)) continue
+            if (com.example.system.PermissionHelper.isExternalHomeLauncher(context, pkg)) continue
             if (pkg == "com.android.settings") continue
 
             val label = try {
@@ -138,7 +139,7 @@ class InstalledAppsProvider(private val context: Context) {
         for (info in resolved) {
             val pkg = info.activityInfo?.packageName ?: continue
             if (pkg == ownPkg || !seen.add(pkg)) continue
-            if (pkg.lowercase().contains("launcher")) continue
+            if (com.example.system.PermissionHelper.isExternalHomeLauncher(context, pkg)) continue
 
             val label = try {
                 info.loadLabel(pm).toString().ifBlank { pkg }
