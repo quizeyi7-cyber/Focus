@@ -119,6 +119,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -126,9 +127,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -271,8 +274,8 @@ fun DashboardScreen(
     var newFolderTitle by remember { mutableStateOf("") }
     var assignFolderTargetApp by remember { mutableStateOf<InstalledAppInfo?>(null) }
 
-    // Hold-and-Move (Long-Press & Drag) Non-Reactive Layout Maps (Zero recomposition on page swipe!)
-    val tileBoundsInRoot = remember { HashMap<String, Rect>(48) }
+    // Hold-and-Move (Long-Press & Drag) Non-Reactive Layout Maps (Zero recomposition & zero bounds math on page swipe!)
+    val tileCoordsMap = remember { HashMap<String, androidx.compose.ui.layout.LayoutCoordinates>(64) }
     val folderBoundsInRoot = remember { HashMap<String, Rect>(12) }
     val rootHolder = remember { RootCoordinateHolder() }
 
@@ -283,6 +286,7 @@ fun DashboardScreen(
     var lastLiveSwapAtMs by remember { mutableLongStateOf(0L) }
     var lastEdgePageFlipAtMs by remember { mutableLongStateOf(0L) }
     var quickMenuForPackage by remember { mutableStateOf<String?>(null) }
+    val isDraggingActive = draggingApp != null
 
     // Native Android AppWidgetHost for hosting real system Android widgets on Home Page 1
     val appWidgetManager = remember(context) { AppWidgetManager.getInstance(context) }
@@ -467,8 +471,8 @@ fun DashboardScreen(
 
         // 4. Live reorder / swap when dragging over another app slot on the Home Grid
         if (matchedFolder == null && !overDock && now - lastLiveSwapAtMs > 155L) {
-            val hoveredEntry = tileBoundsInRoot.entries.firstOrNull { (pkg, rect) ->
-                pkg != dragged.packageName && rect.contains(fingerRootPos)
+            val hoveredEntry = tileCoordsMap.entries.firstOrNull { (pkg, coords) ->
+                pkg != dragged.packageName && coords.isAttached && coords.boundsInRoot().contains(fingerRootPos)
             }
             if (hoveredEntry != null) {
                 lastLiveSwapAtMs = now
@@ -517,11 +521,36 @@ fun DashboardScreen(
         }
     }
 
+    val verticalSwipeThresholdPx = with(density) { 54.dp.toPx() }
     Box(
         modifier = Modifier
             .fillMaxSize()
             .onGloballyPositioned { coords ->
                 rootHolder.widthPx = coords.size.width.toFloat().coerceAtLeast(360f)
+            }
+            .pointerInput(isDraggingActive) {
+                if (isDraggingActive) return@pointerInput
+                var verticalDragSum = 0f
+                var triggered = false
+                detectVerticalDragGestures(
+                    onDragStart = {
+                        verticalDragSum = 0f
+                        triggered = false
+                    },
+                    onVerticalDrag = { _, dragAmount ->
+                        if (triggered) return@detectVerticalDragGestures
+                        verticalDragSum += dragAmount
+                        if (verticalDragSum < -verticalSwipeThresholdPx) {
+                            triggered = true
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSetAppLibraryOpen(true)
+                        } else if (verticalDragSum > verticalSwipeThresholdPx) {
+                            triggered = true
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSetSmartSearchOpen(true)
+                        }
+                    }
+                )
             }
             .combinedClickable(
                 interactionSource = null,
@@ -743,11 +772,10 @@ fun DashboardScreen(
                                         folder = folder,
                                         prefs = prefs,
                                         isDropTargetHighlighted = hoveredFolderTarget == folder.name,
+                                        trackDragBounds = isDraggingActive && pagerState.currentPage == 0,
                                         onClick = { activeFolderName = folder.name },
                                         onPositionedInRoot = { rect ->
-                                            if (pagerState.currentPage == 0) {
-                                                folderBoundsInRoot[folder.name] = rect
-                                            }
+                                            folderBoundsInRoot[folder.name] = rect
                                         },
                                         modifier = Modifier.weight(1f)
                                     )
@@ -782,10 +810,8 @@ fun DashboardScreen(
                                         }
                                     },
                                     onClick = { handleAppClick(app) },
-                                    onPositionedInRoot = { rect ->
-                                        if (pagerState.currentPage == pageIndex) {
-                                            tileBoundsInRoot[app.packageName] = rect
-                                        }
+                                    onCoordsUpdated = { coords ->
+                                        tileCoordsMap[app.packageName] = coords
                                     },
                                     onHoldDragStart = { startFingerInRoot ->
                                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -1238,8 +1264,8 @@ fun DashboardScreen(
 
 /**
  * Multi-layered GPU Wallpaper Canvas with smooth horizontal page-swipe parallax.
- * Reads pageOffsetProvider inside drawBehind so page swiping stays 100% in the draw phase
- * with zero DashboardScreen recompositions.
+ * Caches native RadialGradient shaders via drawWithCache and translates the canvas during draw
+ * so swiping across Home pages allocates ZERO native shader objects per frame!
  */
 @Composable
 private fun LauncherWallpaperBackdrop(
@@ -1280,49 +1306,57 @@ private fun LauncherWallpaperBackdrop(
     Box(
         modifier = modifier
             .background(baseBrush)
-            .drawBehind {
-                val pageOffset = pageOffsetProvider()
-                val parallaxShiftX = -pageOffset * size.width * 0.12f
-                val orb1Center = Offset(
-                    x = size.width * 0.22f + parallaxShiftX,
-                    y = size.height * 0.18f
-                )
-                val orb2Center = Offset(
-                    x = size.width * 0.82f + parallaxShiftX * 0.75f,
-                    y = size.height * 0.46f
-                )
-                val orb3Center = Offset(
-                    x = size.width * 0.34f + parallaxShiftX * 0.5f,
-                    y = size.height * 0.82f
+            .drawWithCache {
+                val orb1Base = Offset(size.width * 0.22f, size.height * 0.18f)
+                val orb1Radius = (size.minDimension * 0.72f).coerceAtLeast(1f)
+                val orb1Brush = Brush.radialGradient(
+                    colors = listOf(primaryOrbColor, Color.Transparent),
+                    center = orb1Base,
+                    radius = orb1Radius
                 )
 
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(primaryOrbColor, Color.Transparent),
-                        center = orb1Center,
-                        radius = size.minDimension * 0.72f
-                    ),
-                    radius = size.minDimension * 0.72f,
-                    center = orb1Center
+                val orb2Base = Offset(size.width * 0.82f, size.height * 0.46f)
+                val orb2Radius = (size.minDimension * 0.65f).coerceAtLeast(1f)
+                val orb2Brush = Brush.radialGradient(
+                    colors = listOf(secondaryOrbColor, Color.Transparent),
+                    center = orb2Base,
+                    radius = orb2Radius
                 )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(secondaryOrbColor, Color.Transparent),
-                        center = orb2Center,
-                        radius = size.minDimension * 0.65f
-                    ),
-                    radius = size.minDimension * 0.65f,
-                    center = orb2Center
+
+                val orb3Base = Offset(size.width * 0.34f, size.height * 0.82f)
+                val orb3Radius = (size.minDimension * 0.60f).coerceAtLeast(1f)
+                val orb3Brush = Brush.radialGradient(
+                    colors = listOf(primaryOrbColor.copy(alpha = 0.18f), Color.Transparent),
+                    center = orb3Base,
+                    radius = orb3Radius
                 )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(primaryOrbColor.copy(alpha = 0.18f), Color.Transparent),
-                        center = orb3Center,
-                        radius = size.minDimension * 0.60f
-                    ),
-                    radius = size.minDimension * 0.60f,
-                    center = orb3Center
-                )
+
+                onDrawBehind {
+                    val pageOffset = pageOffsetProvider()
+                    val parallaxShiftX = -pageOffset * size.width * 0.12f
+
+                    withTransform({ translate(left = parallaxShiftX, top = 0f) }) {
+                        drawCircle(
+                            brush = orb1Brush,
+                            radius = orb1Radius,
+                            center = orb1Base
+                        )
+                    }
+                    withTransform({ translate(left = parallaxShiftX * 0.75f, top = 0f) }) {
+                        drawCircle(
+                            brush = orb2Brush,
+                            radius = orb2Radius,
+                            center = orb2Base
+                        )
+                    }
+                    withTransform({ translate(left = parallaxShiftX * 0.5f, top = 0f) }) {
+                        drawCircle(
+                            brush = orb3Brush,
+                            radius = orb3Radius,
+                            center = orb3Base
+                        )
+                    }
+                }
             }
     )
 }
@@ -1687,13 +1721,16 @@ private fun LauncherFolderTile(
     folder: LauncherFolderGroup,
     prefs: LauncherPreferences,
     isDropTargetHighlighted: Boolean = false,
+    trackDragBounds: Boolean = false,
     onClick: () -> Unit,
     onPositionedInRoot: ((Rect) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalFocusPalette.current
     val iconBoxDp = prefs.iconSize.sizeDp.dp
-    val cornerShape = RoundedCornerShape(percent = prefs.iconPack.cornerPercent)
+    val cornerShape = remember(prefs.iconPack.cornerPercent) {
+        RoundedCornerShape(percent = prefs.iconPack.cornerPercent)
+    }
     val previewApps = remember(folder.apps) { folder.apps.take(4) }
     val scale by animateFloatAsState(
         targetValue = if (isDropTargetHighlighted) 1.12f else 1f,
@@ -1703,9 +1740,15 @@ private fun LauncherFolderTile(
 
     Column(
         modifier = modifier
-            .onGloballyPositioned { coords ->
-                onPositionedInRoot?.invoke(coords.boundsInRoot())
-            }
+            .then(
+                if (trackDragBounds && onPositionedInRoot != null) {
+                    Modifier.onGloballyPositioned { coords ->
+                        onPositionedInRoot(coords.boundsInRoot())
+                    }
+                } else {
+                    Modifier
+                }
+            )
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -1939,9 +1982,13 @@ private fun LauncherFolderPopupOverlay(
     }
 }
 
+private class TileLayoutRef(
+    var coords: androidx.compose.ui.layout.LayoutCoordinates? = null
+)
+
 /**
- * 120 FPS Rounded-Square Application Icon Tile with Native Hold-and-Move (`detectDragGesturesAfterLongPress`)
- * and Spring Scale Animation.
+ * 120 FPS Rounded-Square Application Icon Tile with Native Hold-and-Move (`detectDragGesturesAfterLongPress`),
+ * zero-subcomposition Box container, and zero per-frame coordinate calculations while swiping pages.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -1955,7 +2002,7 @@ private fun LauncherAppIconTile(
     showQuickMenu: Boolean = false,
     onDismissQuickMenu: (() -> Unit)? = null,
     onClick: () -> Unit,
-    onPositionedInRoot: ((Rect) -> Unit)? = null,
+    onCoordsUpdated: ((androidx.compose.ui.layout.LayoutCoordinates) -> Unit)? = null,
     onHoldDragStart: ((Offset) -> Unit)? = null,
     onHoldDragMove: ((Offset) -> Unit)? = null,
     onHoldDragEnd: ((Float) -> Unit)? = null,
@@ -1977,7 +2024,7 @@ private fun LauncherAppIconTile(
         onDismissQuickMenu?.invoke()
     }
 
-    val tileCoordHolder = remember { RootCoordinateHolder() }
+    val layoutRef = remember { TileLayoutRef() }
     val currentOnHoldDragStart by rememberUpdatedState(onHoldDragStart)
     val currentOnHoldDragMove by rememberUpdatedState(onHoldDragMove)
     val currentOnHoldDragEnd by rememberUpdatedState(onHoldDragEnd)
@@ -2016,12 +2063,15 @@ private fun LauncherAppIconTile(
             ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
         } else null
     }
+    val focusTileBrush = remember(palette) {
+        Brush.linearGradient(listOf(palette.accent, palette.accentDeep, palette.coral))
+    }
 
     Box(
-        modifier = if (onPositionedInRoot != null || onHoldDragStart != null) {
+        modifier = if (onCoordsUpdated != null || onHoldDragStart != null) {
             modifier.onGloballyPositioned { coords ->
-                tileCoordHolder.origin = coords.positionInRoot()
-                onPositionedInRoot?.invoke(coords.boundsInRoot())
+                layoutRef.coords = coords
+                onCoordsUpdated?.invoke(coords)
             }
         } else {
             modifier
@@ -2034,17 +2084,28 @@ private fun LauncherAppIconTile(
                 .pointerInput(app.packageName) {
                     var currentFingerLocal = Offset.Zero
                     var accumulatedDistancePx = 0f
+                    var originAtDragStart = Offset.Zero
                     detectDragGesturesAfterLongPress(
                         onDragStart = { startOffset ->
                             currentFingerLocal = startOffset
                             accumulatedDistancePx = 0f
-                            currentOnHoldDragStart?.invoke(tileCoordHolder.origin + startOffset)
+                            val liveCoords = layoutRef.coords
+                            originAtDragStart = if (liveCoords != null && liveCoords.isAttached) {
+                                liveCoords.positionInRoot()
+                            } else {
+                                Offset.Zero
+                            }
+                            currentOnHoldDragStart?.invoke(originAtDragStart + startOffset)
                         },
                         onDrag = { change, dragAmount ->
                             change.consume()
                             currentFingerLocal += dragAmount
                             accumulatedDistancePx += dragAmount.getDistance()
-                            currentOnHoldDragMove?.invoke(tileCoordHolder.origin + currentFingerLocal)
+                            val liveCoords = layoutRef.coords
+                            if (liveCoords != null && liveCoords.isAttached) {
+                                originAtDragStart = liveCoords.positionInRoot()
+                            }
+                            currentOnHoldDragMove?.invoke(originAtDragStart + currentFingerLocal)
                         },
                         onDragEnd = {
                             currentOnHoldDragEnd?.invoke(accumulatedDistancePx)
@@ -2062,6 +2123,25 @@ private fun LauncherAppIconTile(
                     localContextMenu = true
                 }
             )
+        }
+
+        val tileContainerColor = when {
+            app.isFocusVirtualApp -> Color.Transparent
+            prefs.iconPack == LauncherIconPack.FROSTED_GLASS ->
+                palette.surface.copy(alpha = 0.84f)
+            else -> palette.elevated.copy(alpha = 0.92f)
+        }
+        val tileBorderColor = when {
+            isSwapSelected -> palette.gold
+            isEditMode -> palette.accent.copy(alpha = 0.70f)
+            app.isFocusVirtualApp -> palette.specularBorder
+            app.isAllowed -> palette.emerald.copy(alpha = 0.55f)
+            else -> palette.specularBorder
+        }
+        val bgModifier = if (app.isFocusVirtualApp) {
+            Modifier.background(focusTileBrush)
+        } else {
+            Modifier.background(tileContainerColor)
         }
 
         Column(
@@ -2082,44 +2162,25 @@ private fun LauncherAppIconTile(
                 modifier = Modifier.size(iconBoxDp),
                 contentAlignment = Alignment.Center
             ) {
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    shape = cornerShape,
-                    color = when {
-                        app.isFocusVirtualApp -> Color.Transparent
-                        prefs.iconPack == LauncherIconPack.FROSTED_GLASS ->
-                            palette.surface.copy(alpha = 0.84f)
-                        else -> palette.elevated.copy(alpha = 0.92f)
-                    },
-                    border = BorderStroke(
-                        width = if (isSwapSelected || isEditMode) 2.dp else 1.dp,
-                        color = when {
-                            isSwapSelected -> palette.gold
-                            isEditMode -> palette.accent.copy(alpha = 0.70f)
-                            app.isFocusVirtualApp -> palette.specularBorder
-                            app.isAllowed -> palette.emerald.copy(alpha = 0.55f)
-                            else -> palette.specularBorder
-                        }
-                    )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(cornerShape)
+                        .then(bgModifier)
+                        .border(
+                            width = if (isSwapSelected || isEditMode) 2.dp else 1.dp,
+                            color = tileBorderColor,
+                            shape = cornerShape
+                        ),
+                    contentAlignment = Alignment.Center
                 ) {
                     if (app.isFocusVirtualApp) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    Brush.linearGradient(
-                                        listOf(palette.accent, palette.accentDeep, palette.coral)
-                                    )
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Lock,
-                                contentDescription = "Open Focus App",
-                                tint = Color.White,
-                                modifier = Modifier.size(iconBoxDp * 0.48f)
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Rounded.Lock,
+                            contentDescription = "Open Focus App",
+                            tint = Color.White,
+                            modifier = Modifier.size(iconBoxDp * 0.48f)
+                        )
                     } else if (iconBitmap != null) {
                         val imgPad = if (prefs.iconPack == LauncherIconPack.FROSTED_GLASS) 7.dp else 0.dp
                         Image(
@@ -2132,14 +2193,12 @@ private fun LauncherAppIconTile(
                                 .clip(cornerShape)
                         )
                     } else {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.Apps,
-                                contentDescription = app.label,
-                                tint = palette.accent,
-                                modifier = Modifier.size(iconBoxDp * 0.46f)
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Rounded.Apps,
+                            contentDescription = app.label,
+                            tint = palette.accent,
+                            modifier = Modifier.size(iconBoxDp * 0.46f)
+                        )
                     }
                 }
 

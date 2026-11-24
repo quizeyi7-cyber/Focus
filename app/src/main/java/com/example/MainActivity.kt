@@ -152,7 +152,6 @@ class MainActivity : ComponentActivity() {
             // Zero background footprint when Focus mode is OFF
             FocusWatchdogReceiver.cancel(applicationContext)
             FocusMonitorService.stopIfInactive(applicationContext)
-            AppIconCache.trim()
 
             // Auto-close cleanly when leaving Focus while Focus mode is NOT enabled
             // (skipped if rotating, returning from Settings/Permissions, or serving as Default Home Launcher)
@@ -162,6 +161,13 @@ class MainActivity : ComponentActivity() {
             ) {
                 finishAndRemoveTask()
             }
+        }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_BACKGROUND) {
+            AppIconCache.trim()
         }
     }
 
@@ -294,44 +300,43 @@ private fun FocusAppRoot(
         )
     }
 
-    FocusAtmosphereBackground {
-        androidx.compose.animation.AnimatedContent(
-            targetState = uiState.isFocusHubOpen,
-            transitionSpec = {
-                if (targetState) {
-                    // Opening Focus App from Home Launcher: spring zoom-in + fade
-                    (androidx.compose.animation.scaleIn(
-                        initialScale = 0.91f,
-                        animationSpec = androidx.compose.animation.core.spring(
-                            dampingRatio = 0.82f,
-                            stiffness = 480f
-                        )
-                    ) + androidx.compose.animation.fadeIn(tween(180)))
-                        .togetherWith(
-                            androidx.compose.animation.scaleOut(
-                                targetScale = 1.04f,
-                                animationSpec = tween(180)
-                            ) + androidx.compose.animation.fadeOut(tween(150))
-                        )
-                } else {
-                    // Returning from Focus App to Home Launcher: smooth zoom-out to home
-                    (androidx.compose.animation.scaleIn(
-                        initialScale = 1.03f,
-                        animationSpec = androidx.compose.animation.core.spring(
-                            dampingRatio = 0.85f,
-                            stiffness = 460f
-                        )
-                    ) + androidx.compose.animation.fadeIn(tween(180)))
-                        .togetherWith(
-                            androidx.compose.animation.scaleOut(
-                                targetScale = 0.90f,
-                                animationSpec = tween(170)
-                            ) + androidx.compose.animation.fadeOut(tween(140))
-                        )
-                }
-            },
-            label = "launcher_to_focus_app_transition"
-        ) { isFocusAppOpen ->
+    androidx.compose.animation.AnimatedContent(
+        targetState = uiState.isFocusHubOpen,
+        transitionSpec = {
+            if (targetState) {
+                // Opening Focus App from Home Launcher: spring zoom-in + fade
+                (androidx.compose.animation.scaleIn(
+                    initialScale = 0.91f,
+                    animationSpec = androidx.compose.animation.core.spring(
+                        dampingRatio = 0.82f,
+                        stiffness = 480f
+                    )
+                ) + androidx.compose.animation.fadeIn(tween(180)))
+                    .togetherWith(
+                        androidx.compose.animation.scaleOut(
+                            targetScale = 1.04f,
+                            animationSpec = tween(180)
+                        ) + androidx.compose.animation.fadeOut(tween(150))
+                    )
+            } else {
+                // Returning from Focus App to Home Launcher: smooth zoom-out to home
+                (androidx.compose.animation.scaleIn(
+                    initialScale = 1.03f,
+                    animationSpec = androidx.compose.animation.core.spring(
+                        dampingRatio = 0.85f,
+                        stiffness = 460f
+                    )
+                ) + androidx.compose.animation.fadeIn(tween(180)))
+                    .togetherWith(
+                        androidx.compose.animation.scaleOut(
+                            targetScale = 0.90f,
+                            animationSpec = tween(170)
+                        ) + androidx.compose.animation.fadeOut(tween(140))
+                    )
+            }
+        },
+        label = "launcher_to_focus_app_transition"
+    ) { isFocusAppOpen ->
         if (!isFocusAppOpen) {
             // Pure Android Home Launcher (NO Focus/Tasks/Shield/Settings bottom navigation bar on Home Screen!)
             Scaffold(
@@ -389,6 +394,7 @@ private fun FocusAppRoot(
                 }
             }
         } else {
+            FocusAtmosphereBackground {
             // Inside Focus App (4 Tabs: Focus, Tasks, Shield, Settings — only shown when Focus App is opened!)
             val navItems = listOf(
                 Triple(MainTab.FOCUS, "Focus", Icons.Rounded.Home to Icons.Outlined.Home),
