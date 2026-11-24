@@ -100,13 +100,17 @@ data class LauncherPreferences(
     val dockPackages: List<String> = emptyList(),
     val customAppOrder: List<String> = emptyList(),
     val recentPackages: List<String> = emptyList(),
-    val activeAppWidgetId: Int = -1
+    val activeAppWidgetId: Int = -1,
+    val showSmartFolders: Boolean = true,
+    val customFolderNames: List<String> = emptyList(),
+    val appFolderAssignments: Map<String, String> = emptyMap()
 )
 
 /**
  * Reactive Jetpack DataStore backing all iOS + Realme UI 6.0 launcher customizations:
  * wallpapers, icon packs, icon size, grid columns, app label visibility, widget sizes,
- * floating 4-icon dock favorites, drag/swap custom icon positions, and recent apps.
+ * floating 4-icon dock favorites, drag/swap custom icon positions, recent apps,
+ * Android AppWidget IDs, and Smart / Custom Folders.
  */
 class LauncherPreferencesDataStore(private val context: Context) {
 
@@ -129,7 +133,10 @@ class LauncherPreferencesDataStore(private val context: Context) {
             dockPackages = parseList(prefs[KEY_DOCK_PACKAGES]),
             customAppOrder = parseList(prefs[KEY_CUSTOM_APP_ORDER]),
             recentPackages = parseList(prefs[KEY_RECENT_PACKAGES]),
-            activeAppWidgetId = prefs[KEY_ACTIVE_APP_WIDGET_ID] ?: -1
+            activeAppWidgetId = prefs[KEY_ACTIVE_APP_WIDGET_ID] ?: -1,
+            showSmartFolders = prefs[KEY_SHOW_SMART_FOLDERS] ?: true,
+            customFolderNames = parseList(prefs[KEY_CUSTOM_FOLDER_NAMES]),
+            appFolderAssignments = parseMap(prefs[KEY_APP_FOLDER_ASSIGNMENTS])
         )
     }
 
@@ -214,9 +221,78 @@ class LauncherPreferencesDataStore(private val context: Context) {
         }
     }
 
+    suspend fun setShowSmartFolders(show: Boolean) {
+        context.launcherDataStore.edit { prefs ->
+            prefs[KEY_SHOW_SMART_FOLDERS] = show
+        }
+    }
+
+    suspend fun createCustomFolder(folderName: String) {
+        val clean = folderName.trim().replace(",", "").replace(":", "").replace(";", "")
+        if (clean.isBlank()) return
+        context.launcherDataStore.edit { prefs ->
+            val list = parseList(prefs[KEY_CUSTOM_FOLDER_NAMES]).toMutableList()
+            if (list.none { it.equals(clean, ignoreCase = true) }) {
+                list.add(clean)
+                prefs[KEY_CUSTOM_FOLDER_NAMES] = list.joinToString(",")
+            }
+            prefs[KEY_SHOW_SMART_FOLDERS] = true
+        }
+    }
+
+    suspend fun deleteCustomFolder(folderName: String) {
+        context.launcherDataStore.edit { prefs ->
+            val list = parseList(prefs[KEY_CUSTOM_FOLDER_NAMES]).toMutableList()
+            list.removeAll { it.equals(folderName, ignoreCase = true) }
+            prefs[KEY_CUSTOM_FOLDER_NAMES] = list.joinToString(",")
+
+            val map = parseMap(prefs[KEY_APP_FOLDER_ASSIGNMENTS]).toMutableMap()
+            val toRemove = map.filterValues { it.equals(folderName, ignoreCase = true) }.keys
+            toRemove.forEach { map.remove(it) }
+            prefs[KEY_APP_FOLDER_ASSIGNMENTS] = serializeMap(map)
+        }
+    }
+
+    suspend fun assignAppToFolder(packageName: String, folderName: String?) {
+        context.launcherDataStore.edit { prefs ->
+            val map = parseMap(prefs[KEY_APP_FOLDER_ASSIGNMENTS]).toMutableMap()
+            if (folderName.isNullOrBlank()) {
+                map.remove(packageName)
+            } else {
+                val clean = folderName.trim().replace(",", "").replace(":", "").replace(";", "")
+                map[packageName] = clean
+                val folders = parseList(prefs[KEY_CUSTOM_FOLDER_NAMES]).toMutableList()
+                val defaultFolders = listOf("Study", "Social", "Video", "Games", "Browser", "Apps")
+                if (defaultFolders.none { it.equals(clean, ignoreCase = true) } &&
+                    folders.none { it.equals(clean, ignoreCase = true) }
+                ) {
+                    folders.add(clean)
+                    prefs[KEY_CUSTOM_FOLDER_NAMES] = folders.joinToString(",")
+                }
+            }
+            prefs[KEY_APP_FOLDER_ASSIGNMENTS] = serializeMap(map)
+        }
+    }
+
     private fun parseList(raw: String?): List<String> {
         if (raw.isNullOrBlank()) return emptyList()
         return raw.split(",").filter { it.isNotBlank() }
+    }
+
+    private fun parseMap(raw: String?): Map<String, String> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        val result = LinkedHashMap<String, String>()
+        raw.split(";").forEach { entry ->
+            val parts = entry.split(":")
+            if (parts.size == 2 && parts[0].isNotBlank() && parts[1].isNotBlank()) {
+                result[parts[0]] = parts[1]
+            }
+        }
+        return result
+    }
+
+    private fun serializeMap(map: Map<String, String>): String {
+        return map.entries.joinToString(";") { "${it.key}:${it.value}" }
     }
 
     companion object {
@@ -233,5 +309,8 @@ class LauncherPreferencesDataStore(private val context: Context) {
         private val KEY_CUSTOM_APP_ORDER = stringPreferencesKey("custom_app_order")
         private val KEY_RECENT_PACKAGES = stringPreferencesKey("recent_packages")
         private val KEY_ACTIVE_APP_WIDGET_ID = intPreferencesKey("active_app_widget_id")
+        private val KEY_SHOW_SMART_FOLDERS = booleanPreferencesKey("show_smart_folders")
+        private val KEY_CUSTOM_FOLDER_NAMES = stringPreferencesKey("custom_folder_names")
+        private val KEY_APP_FOLDER_ASSIGNMENTS = stringPreferencesKey("app_folder_assignments")
     }
 }

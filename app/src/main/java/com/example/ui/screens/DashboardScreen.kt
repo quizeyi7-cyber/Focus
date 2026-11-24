@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import android.app.Activity
+import android.appwidget.AppWidgetHost
+import android.appwidget.AppWidgetManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -7,6 +10,8 @@ import android.content.IntentFilter
 import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -31,6 +36,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -50,12 +56,20 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Contacts
+import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FactCheck
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Lock
@@ -66,6 +80,7 @@ import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -81,11 +96,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -104,8 +120,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import com.example.data.AppIconCache
 import com.example.data.BuiltInWidgetType
@@ -126,6 +144,7 @@ import com.example.ui.theme.FocusAppTheme
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalFocusPalette
 import com.example.viewmodel.FocusUiState
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -146,16 +165,21 @@ private val STUDY_PRESETS = listOf(
 )
 
 private val HOME_APP_CATEGORIES = listOf("All", "Study", "Social", "Video", "Games", "Browser", "Apps")
+private const val LAUNCHER_APPWIDGET_HOST_ID = 2048
+
+data class LauncherFolderGroup(
+    val name: String,
+    val apps: List<InstalledAppInfo>,
+    val isCustom: Boolean
+)
 
 /**
- * Clean, 60+ FPS iOS / Realme Inspired Home Launcher & Focus Mode Sanctuary:
- * - Zero widget clutter or duplicate customization controls on the main Home Screen
- *   (Advanced Home Launcher customization lives cleanly in Settings -> Advanced).
- * - Zero conflicting touch/drag gesture interceptors on the parent container so HorizontalPager
- *   and LazyColumn scroll at native 60-120 FPS.
- * - Tapping the built-in "Focus" app icon (or the Focus Sanctuary quick bar) opens the full-screen,
- *   vertically scrollable Focus Mode Sanctuary with responsive presets, non-overlapping steppers,
- *   aligned statistics, clickable task selector, and unclipped bottom action button.
+ * Pure 120 FPS iOS / Realme Inspired Home Launcher:
+ * - Shows NO bottom tab bar ("Home | Tasks | Shield | Settings" is shown ONLY inside the Focus App).
+ * - Zero nested LazyColumn inside HorizontalPager pages so swiping pages is instant and lag-free.
+ * - Includes Realme Launcher Edit Mode (move apps across pages, swap positions, create folders,
+ *   auto-organize like system launcher, and add real Android System Widgets via AppWidgetHost).
+ * - Includes Frosted Glass 2x2 Mini-Icon Smart & Custom Folders.
  */
 @OptIn(
     ExperimentalFoundationApi::class,
@@ -188,6 +212,7 @@ fun DashboardScreen(
     onTogglePinToDock: (String) -> Unit,
     onSwapHomeAppOrder: (String, String) -> Unit,
     onMoveHomeAppStep: (String, Int) -> Unit,
+    onMoveHomeAppToPage: (String, Int, Int, Int) -> Unit,
     onRecordAppLaunched: (String) -> Unit,
     onSetWallpaperStyle: (LauncherWallpaperStyle) -> Unit,
     onSetIconPack: (LauncherIconPack) -> Unit,
@@ -197,17 +222,85 @@ fun DashboardScreen(
     onSetWidgetSize: (LauncherWidgetSize) -> Unit,
     onToggleBuiltInWidget: (BuiltInWidgetType) -> Unit,
     onSelectTheme: (FocusAppTheme) -> Unit,
-    onSetActiveAppWidgetId: (Int) -> Unit
+    onSetActiveAppWidgetId: (Int) -> Unit,
+    onSetShowSmartFolders: (Boolean) -> Unit,
+    onCreateCustomFolder: (String) -> Unit,
+    onDeleteCustomFolder: (String) -> Unit,
+    onAssignAppToFolder: (String, String?) -> Unit,
+    onResetToSmartLauncherOrder: () -> Unit
 ) {
     val palette = LocalFocusPalette.current
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     val fontScale = LocalDensity.current.fontScale
+    val scope = rememberCoroutineScope()
     val prefs = uiState.launcherPrefs
 
-    var showConfirmStartDialog by remember { mutableStateOf(false) }
-    var showMissingPermDialog by remember { mutableStateOf(false) }
-    var swapCandidatePackage by remember { mutableStateOf<String?>(null) }
+    var selectedEditPackage by remember { mutableStateOf<String?>(null) }
+    var activeFolderName by remember { mutableStateOf<String?>(null) }
+    var showCreateFolderDialog by remember { mutableStateOf(false) }
+    var newFolderTitle by remember { mutableStateOf("") }
+    var assignFolderTargetApp by remember { mutableStateOf<InstalledAppInfo?>(null) }
+
+    // Native Android AppWidgetHost for hosting real system Android widgets on Home Page 1
+    val appWidgetManager = remember(context) { AppWidgetManager.getInstance(context) }
+    val appWidgetHost = remember(context) { AppWidgetHost(context.applicationContext, LAUNCHER_APPWIDGET_HOST_ID) }
+
+    DisposableEffect(appWidgetHost) {
+        try {
+            appWidgetHost.startListening()
+        } catch (_: Exception) {
+        }
+        onDispose {
+            try {
+                appWidgetHost.stopListening()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    val widgetBindLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val widgetId = result.data?.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, -1) ?: -1
+        if (result.resultCode == Activity.RESULT_OK && widgetId != -1) {
+            onSetActiveAppWidgetId(widgetId)
+        } else if (widgetId != -1) {
+            try {
+                appWidgetHost.deleteAppWidgetId(widgetId)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    val widgetPickLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val widgetId = result.data?.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, -1) ?: -1
+        if (result.resultCode == Activity.RESULT_OK && widgetId != -1) {
+            val info = appWidgetManager.getAppWidgetInfo(widgetId)
+            if (info != null) {
+                onSetActiveAppWidgetId(widgetId)
+            }
+        } else if (widgetId != -1) {
+            try {
+                appWidgetHost.deleteAppWidgetId(widgetId)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    fun launchSystemWidgetPicker() {
+        try {
+            PermissionHelper.markExternalNavigation()
+            val appWidgetId = appWidgetHost.allocateAppWidgetId()
+            val pickIntent = Intent(AppWidgetManager.ACTION_APPWIDGET_PICK).apply {
+                putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+            }
+            widgetPickLauncher.launch(pickIntent)
+        } catch (_: Exception) {
+        }
+    }
 
     // Zero-polling iOS Clock powered by Android's native ACTION_TIME_TICK broadcast
     var currentTimeMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -241,9 +334,24 @@ fun DashboardScreen(
         SimpleDateFormat("EEEE, MMMM d", Locale.getDefault()).format(Date(currentTimeMs))
     }
 
+    // Build Smart + Custom Folders
+    val folderGroups = remember(
+        uiState.homeDrawerApps,
+        prefs.customFolderNames,
+        prefs.appFolderAssignments
+    ) {
+        buildLauncherFolders(
+            allApps = uiState.homeDrawerApps,
+            customFolders = prefs.customFolderNames,
+            assignments = prefs.appFolderAssignments
+        )
+    }
+
     val columns = prefs.gridColumns.coerceIn(4, 5)
-    val firstPageCapacity = columns * 3 // 3 clean rows on Home Page 1 below the clock & Focus Sanctuary card
+    val firstPageRowsCount = if (prefs.showSmartFolders && folderGroups.isNotEmpty()) 2 else 3
+    val firstPageCapacity = columns * firstPageRowsCount
     val appsPerPage = columns * 4
+
     val firstPageApps = remember(uiState.homeDrawerApps, firstPageCapacity) {
         uiState.homeDrawerApps.take(firstPageCapacity)
     }
@@ -256,9 +364,21 @@ fun DashboardScreen(
 
     fun handleAppClick(app: InstalledAppInfo) {
         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        if (swapCandidatePackage != null) {
-            val fromPkg = swapCandidatePackage!!
-            swapCandidatePackage = null
+        if (uiState.isLauncherEditMode) {
+            val currentSelected = selectedEditPackage
+            if (currentSelected == null) {
+                selectedEditPackage = app.packageName
+            } else if (currentSelected == app.packageName) {
+                selectedEditPackage = null
+            } else {
+                onSwapHomeAppOrder(currentSelected, app.packageName)
+                selectedEditPackage = null
+            }
+            return
+        }
+        if (selectedEditPackage != null) {
+            val fromPkg = selectedEditPackage!!
+            selectedEditPackage = null
             onSwapHomeAppOrder(fromPkg, app.packageName)
             return
         }
@@ -276,6 +396,12 @@ fun DashboardScreen(
         }
     }
 
+    val selectedEditApp = remember(selectedEditPackage, uiState.homeDrawerApps) {
+        selectedEditPackage?.let { pkg ->
+            uiState.homeDrawerApps.firstOrNull { it.packageName == pkg }
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -289,40 +415,85 @@ fun DashboardScreen(
                 .padding(horizontal = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Top Bar: Search Pill + Focus Mode Pill + Guard Ready Status Pill
+            // Top Launcher Bar: Search Pill + Realme Edit Pill + Focus App Pill + Guard Status
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 10.dp, bottom = 4.dp),
+                    .padding(top = 8.dp, bottom = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(18.dp))
-                        .iosSpringClick { onSetSmartSearchOpen(true) }
-                        .testTag("home_spotlight_trigger"),
-                    shape = RoundedCornerShape(18.dp),
-                    color = palette.surface.copy(alpha = if (palette.isLight) 0.88f else 0.72f),
-                    border = BorderStroke(1.dp, palette.specularBorder)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(18.dp))
+                            .iosSpringClick { onSetSmartSearchOpen(true) }
+                            .testTag("home_spotlight_trigger"),
+                        shape = RoundedCornerShape(18.dp),
+                        color = palette.surface.copy(alpha = if (palette.isLight) 0.88f else 0.72f),
+                        border = BorderStroke(1.dp, palette.specularBorder)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Search,
-                            contentDescription = "Smart Search",
-                            tint = palette.accent,
-                            modifier = Modifier.size(15.dp)
+                        Row(
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = "Smart Search",
+                                tint = palette.accent,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = "Search",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.inkPrimary
+                            )
+                        }
+                    }
+
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(18.dp))
+                            .iosSpringClick {
+                                val nextEdit = !uiState.isLauncherEditMode
+                                onSetLauncherEditMode(nextEdit)
+                                if (!nextEdit) selectedEditPackage = null
+                            }
+                            .testTag("home_realme_edit_button"),
+                        shape = RoundedCornerShape(18.dp),
+                        color = if (uiState.isLauncherEditMode) {
+                            palette.accent
+                        } else {
+                            palette.surface.copy(alpha = if (palette.isLight) 0.88f else 0.72f)
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            if (uiState.isLauncherEditMode) palette.accent else palette.specularBorder
                         )
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text(
-                            text = "Search",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = palette.inkPrimary
-                        )
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (uiState.isLauncherEditMode) Icons.Rounded.Check else Icons.Rounded.Edit,
+                                contentDescription = "Edit Home Screen",
+                                tint = if (uiState.isLauncherEditMode) Color.White else palette.inkPrimary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = if (uiState.isLauncherEditMode) "Done" else "Edit",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (uiState.isLauncherEditMode) Color.White else palette.inkPrimary
+                            )
+                        }
                     }
                 }
 
@@ -345,13 +516,13 @@ fun DashboardScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Lock,
-                                contentDescription = "Open Focus Mode Sanctuary",
+                                contentDescription = "Open Focus App",
                                 tint = if (palette.isLight) Color.White else palette.accent,
                                 modifier = Modifier.size(14.dp)
                             )
                             Spacer(modifier = Modifier.width(5.dp))
                             Text(
-                                text = "Focus Mode",
+                                text = "Focus",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = if (palette.isLight) Color.White else palette.inkPrimary
@@ -380,7 +551,7 @@ fun DashboardScreen(
                         )
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
@@ -392,7 +563,7 @@ fun DashboardScreen(
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 text = if (uiState.permissions.allRequiredGranted) {
-                                    "Guard Ready"
+                                    "Ready"
                                 } else {
                                     "${uiState.permissions.coreGrantedCount}/${uiState.permissions.coreTotalCount}"
                                 },
@@ -405,205 +576,187 @@ fun DashboardScreen(
                 }
             }
 
-            if (swapCandidatePackage != null) {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = palette.accent.copy(alpha = 0.24f),
-                    border = BorderStroke(1.dp, palette.accent),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "Tap any app icon to swap positions",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = palette.inkPrimary,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "Cancel",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = palette.coral,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.clickable { swapCandidatePackage = null }
-                        )
+            // Realme Launcher Edit Mode Bar (Move apps across pages, folders, widgets & smart order)
+            AnimatedVisibility(
+                visible = uiState.isLauncherEditMode || selectedEditApp != null,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                RealmeLauncherEditToolbar(
+                    selectedApp = selectedEditApp,
+                    totalPages = totalPages,
+                    currentPage = pagerState.currentPage,
+                    showSmartFolders = prefs.showSmartFolders,
+                    hasActiveWidget = prefs.activeAppWidgetId != -1,
+                    onMoveLeft = {
+                        selectedEditApp?.let { onMoveHomeAppStep(it.packageName, -1) }
+                    },
+                    onMoveRight = {
+                        selectedEditApp?.let { onMoveHomeAppStep(it.packageName, 1) }
+                    },
+                    onMoveToPage = { targetPage ->
+                        selectedEditApp?.let { app ->
+                            onMoveHomeAppToPage(app.packageName, targetPage, firstPageCapacity, appsPerPage)
+                            scope.launch { pagerState.animateScrollToPage(targetPage) }
+                        }
+                    },
+                    onAssignFolder = {
+                        selectedEditApp?.let { assignFolderTargetApp = it }
+                    },
+                    onCreateFolder = {
+                        newFolderTitle = ""
+                        showCreateFolderDialog = true
+                    },
+                    onToggleFolders = { onSetShowSmartFolders(!prefs.showSmartFolders) },
+                    onAddOrRemoveWidget = {
+                        if (prefs.activeAppWidgetId != -1) {
+                            try {
+                                appWidgetHost.deleteAppWidgetId(prefs.activeAppWidgetId)
+                            } catch (_: Exception) {
+                            }
+                            onSetActiveAppWidgetId(-1)
+                        } else {
+                            launchSystemWidgetPicker()
+                        }
+                    },
+                    onAutoOrganize = {
+                        onResetToSmartLauncherOrder()
+                        selectedEditPackage = null
+                    },
+                    onClearSelection = {
+                        selectedEditPackage = null
+                        onSetLauncherEditMode(false)
                     }
-                }
+                )
             }
 
-            // Smooth 60+ FPS HorizontalPager (Page 0 = Clock + Focus Sanctuary Quick Banner + Apps; Page 1..N = Apps)
+            // Ultra-Smooth 120 FPS HorizontalPager (beyondViewportPageCount = 1 & zero nested LazyColumn on app pages)
             HorizontalPager(
                 state = pagerState,
+                beyondViewportPageCount = 1,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
             ) { pageIndex ->
                 if (pageIndex == 0) {
                     val firstRows = remember(firstPageApps, columns) { firstPageApps.chunked(columns) }
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                        contentPadding = PaddingValues(top = 6.dp, bottom = 12.dp)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(top = 4.dp, bottom = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         // 1. Clean Top Section: Time, Date & Compact Weather Pill
-                        item(key = "top_hero_clock_weather") {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 2.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Text(
-                                    text = clockLabel,
-                                    fontFamily = JetBrainsMonoFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = if (fontScale >= 1.35f) 46.sp else 58.sp,
-                                    color = palette.inkPrimary,
-                                    letterSpacing = (-2).sp,
-                                    maxLines = 1
-                                )
-                                Text(
-                                    text = dateLabel,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Medium,
-                                    color = palette.inkSecondary
-                                )
-                                Spacer(modifier = Modifier.height(8.dp))
-                                CompactTopWeatherPill(
-                                    currentTimeMs = currentTimeMs,
-                                    onClick = { onSetFocusHubOpen(true) }
-                                )
-                            }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 2.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = clockLabel,
+                                fontFamily = JetBrainsMonoFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = if (fontScale >= 1.35f) 44.sp else 56.sp,
+                                color = palette.inkPrimary,
+                                letterSpacing = (-2).sp,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = dateLabel,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Medium,
+                                color = palette.inkSecondary
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            CompactTopWeatherPill(
+                                currentTimeMs = currentTimeMs,
+                                onClick = { onSetFocusHubOpen(true) }
+                            )
+                        }
+
+                        // Native Android AppWidget Host Slot (if user added an Android system widget)
+                        if (prefs.activeAppWidgetId != -1) {
+                            AndroidSystemWidgetHostCard(
+                                appWidgetId = prefs.activeAppWidgetId,
+                                appWidgetManager = appWidgetManager,
+                                appWidgetHost = appWidgetHost,
+                                onReplaceWidget = { launchSystemWidgetPicker() },
+                                onRemoveWidget = {
+                                    try {
+                                        appWidgetHost.deleteAppWidgetId(prefs.activeAppWidgetId)
+                                    } catch (_: Exception) {
+                                    }
+                                    onSetActiveAppWidgetId(-1)
+                                }
+                            )
                         }
 
                         // Completion Celebration Banner if a session just finished
                         if (uiState.showCompletionBanner) {
-                            item(key = "completion_banner") {
-                                Surface(
-                                    shape = RoundedCornerShape(20.dp),
-                                    color = palette.emeraldContainer.copy(alpha = 0.88f),
-                                    border = BorderStroke(1.dp, palette.emerald.copy(alpha = 0.52f)),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(14.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.CheckCircle,
-                                            contentDescription = null,
-                                            tint = palette.emerald,
-                                            modifier = Modifier.size(24.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(10.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = "Focus Session Complete!",
-                                                style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = palette.inkPrimary
-                                            )
-                                            Text(
-                                                text = "Locked in for ${uiState.lastCompletedMinutes} min.",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = palette.inkSecondary
-                                            )
-                                        }
-                                        TextButton(onClick = onDismissCompletion) {
-                                            Text("Nice", color = palette.emerald, fontWeight = FontWeight.Bold)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // 2. Compact Focus Mode Sanctuary Quick Launch Card
-                        item(key = "focus_sanctuary_quick_card") {
-                            GlassObsidianCard(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onSetFocusHubOpen(true) }
-                                    .testTag("focus_sanctuary_quick_card"),
-                                cornerRadius = 22.dp,
-                                accentBorderColor = palette.accent.copy(alpha = 0.55f)
+                            Surface(
+                                shape = RoundedCornerShape(20.dp),
+                                color = palette.emeraldContainer.copy(alpha = 0.88f),
+                                border = BorderStroke(1.dp, palette.emerald.copy(alpha = 0.52f)),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(40.dp)
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .background(
-                                                    Brush.linearGradient(
-                                                        listOf(palette.accent, palette.accentDeep, palette.coral)
-                                                    )
-                                                ),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Lock,
-                                                contentDescription = null,
-                                                tint = Color.White,
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.width(12.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = "Focus Mode Sanctuary",
-                                                style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = palette.inkPrimary,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text(
-                                                text = "${formatHoursMinutes(uiState.selectedHours, uiState.selectedMinutes)} timer • ${uiState.allowedAppsCount} Allowed • ${todayMinutes}m today",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = palette.inkSecondary,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Surface(
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = palette.accent,
-                                        border = BorderStroke(1.dp, palette.specularBorder)
-                                    ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CheckCircle,
+                                        contentDescription = null,
+                                        tint = palette.emerald,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = "Start",
-                                            style = MaterialTheme.typography.labelMedium,
+                                            text = "Focus Session Complete!",
+                                            style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.Bold,
-                                            color = Color.White,
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                            color = palette.inkPrimary
                                         )
+                                        Text(
+                                            text = "Locked in for ${uiState.lastCompletedMinutes} min.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = palette.inkSecondary
+                                        )
+                                    }
+                                    TextButton(onClick = onDismissCompletion) {
+                                        Text("Nice", color = palette.emerald, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
                         }
 
-                        // 3. First Page Applications Grid (Includes built-in "Focus" app icon)
-                        items(
-                            items = firstRows,
-                            key = { row -> row.joinToString("|") { it.packageName } },
-                            contentType = { "home_app_row" }
-                        ) { rowApps ->
+                        // 2. Smart & Custom Folders Row (Realme / iOS Frosted 2x2 Mini-Icon Folders)
+                        if (prefs.showSmartFolders && folderGroups.isNotEmpty()) {
+                            val displayedFolders = remember(folderGroups, columns) {
+                                folderGroups.take(columns)
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                displayedFolders.forEach { folder ->
+                                    LauncherFolderTile(
+                                        folder = folder,
+                                        prefs = prefs,
+                                        onClick = { activeFolderName = folder.name },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                repeat((columns - displayedFolders.size).coerceAtLeast(0)) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
+                        }
+
+                        // 3. First Page Applications Grid (Includes built-in "Focus" app icon + daily essentials)
+                        firstRows.forEach { rowApps ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -612,17 +765,22 @@ fun DashboardScreen(
                                     LauncherAppIconTile(
                                         app = app,
                                         prefs = prefs,
-                                        isSwapSelected = swapCandidatePackage == app.packageName,
+                                        isEditMode = uiState.isLauncherEditMode,
+                                        isSwapSelected = selectedEditPackage == app.packageName,
                                         isPinnedInDock = dockPackages.contains(app.packageName),
                                         onClick = { handleAppClick(app) },
                                         onToggleAllowed = { onToggleAppAllowed(app) },
                                         onTogglePinDock = { onTogglePinToDock(app.packageName) },
-                                        onStartSwap = { swapCandidatePackage = app.packageName },
+                                        onStartSwap = {
+                                            selectedEditPackage = app.packageName
+                                            onSetLauncherEditMode(true)
+                                        },
                                         onMoveStep = { delta -> onMoveHomeAppStep(app.packageName, delta) },
+                                        onAssignFolder = { assignFolderTargetApp = app },
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
-                                repeat(columns - rowApps.size) {
+                                repeat((columns - rowApps.size).coerceAtLeast(0)) {
                                     Spacer(modifier = Modifier.weight(1f))
                                 }
                             }
@@ -631,16 +789,13 @@ fun DashboardScreen(
                 } else {
                     val pageApps = remainingAppPages.getOrNull(pageIndex - 1).orEmpty()
                     val pageRows = remember(pageApps, columns) { pageApps.chunked(columns) }
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                        contentPadding = PaddingValues(top = 12.dp, bottom = 12.dp)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(top = 12.dp, bottom = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        items(
-                            items = pageRows,
-                            key = { row -> row.joinToString("|") { it.packageName } },
-                            contentType = { "home_app_row" }
-                        ) { rowApps ->
+                        pageRows.forEach { rowApps ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -649,17 +804,22 @@ fun DashboardScreen(
                                     LauncherAppIconTile(
                                         app = app,
                                         prefs = prefs,
-                                        isSwapSelected = swapCandidatePackage == app.packageName,
+                                        isEditMode = uiState.isLauncherEditMode,
+                                        isSwapSelected = selectedEditPackage == app.packageName,
                                         isPinnedInDock = dockPackages.contains(app.packageName),
                                         onClick = { handleAppClick(app) },
                                         onToggleAllowed = { onToggleAppAllowed(app) },
                                         onTogglePinDock = { onTogglePinToDock(app.packageName) },
-                                        onStartSwap = { swapCandidatePackage = app.packageName },
+                                        onStartSwap = {
+                                            selectedEditPackage = app.packageName
+                                            onSetLauncherEditMode(true)
+                                        },
                                         onMoveStep = { delta -> onMoveHomeAppStep(app.packageName, delta) },
+                                        onAssignFolder = { assignFolderTargetApp = app },
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
-                                repeat(columns - rowApps.size) {
+                                repeat((columns - rowApps.size).coerceAtLeast(0)) {
                                     Spacer(modifier = Modifier.weight(1f))
                                 }
                             }
@@ -668,7 +828,7 @@ fun DashboardScreen(
                 }
             }
 
-            // Minimal Page Indicator Dots + App Library Pill
+            // Minimal Page Indicator Dots + All Apps Drawer Pill
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -687,6 +847,9 @@ fun DashboardScreen(
                             .background(
                                 if (isCurrent) palette.accent else palette.inkSecondary.copy(alpha = 0.38f)
                             )
+                            .clickable {
+                                scope.launch { pagerState.animateScrollToPage(index) }
+                            }
                     )
                 }
 
@@ -734,33 +897,171 @@ fun DashboardScreen(
         }
     }
 
-    // --- Full-Screen Scrollable Focus Mode Sanctuary (Opens when tapping "Focus" app icon or Focus Mode button) ---
-    if (uiState.isFocusHubOpen) {
-        FocusControlHubModal(
-            uiState = uiState,
-            tasks = tasks,
-            todayMinutes = todayMinutes,
-            todaySessions = todaySessions,
-            currentTimeMs = currentTimeMs,
-            onDismiss = { onSetFocusHubOpen(false) },
-            onSetHours = onSetHours,
-            onSetMinutes = onSetMinutes,
-            onApplyPreset = onApplyPreset,
-            onTogglePomodoro = onTogglePomodoro,
-            onSelectTask = onSelectTask,
-            onOpenTasksTab = {
-                onSetFocusHubOpen(false)
-                onOpenTasksTab()
+    // --- Open Folder Popup Overlay ---
+    val activeFolder = remember(activeFolderName, folderGroups) {
+        activeFolderName?.let { name -> folderGroups.firstOrNull { it.name == name } }
+    }
+    if (activeFolder != null) {
+        LauncherFolderPopupOverlay(
+            folder = activeFolder,
+            prefs = prefs,
+            onDismiss = { activeFolderName = null },
+            onAppClick = { app ->
+                activeFolderName = null
+                handleAppClick(app)
             },
-            onOpenAppsTab = {
-                onSetFocusHubOpen(false)
-                onOpenAppsTab()
+            onRemoveFromFolder = { app ->
+                onAssignAppToFolder(app.packageName, null)
             },
-            onRequestStartFocus = {
-                if (uiState.permissions.allRequiredGranted) {
-                    showConfirmStartDialog = true
-                } else {
-                    showMissingPermDialog = true
+            onDeleteFolder = if (activeFolder.isCustom) {
+                {
+                    onDeleteCustomFolder(activeFolder.name)
+                    activeFolderName = null
+                }
+            } else null
+        )
+    }
+
+    // --- Assign App to Folder Dialog ---
+    if (assignFolderTargetApp != null) {
+        val targetApp = assignFolderTargetApp!!
+        val folderNames = remember(folderGroups) {
+            (folderGroups.map { it.name } + listOf("Study", "Social", "Video", "Games", "Tools")).distinct()
+        }
+        AlertDialog(
+            onDismissRequest = { assignFolderTargetApp = null },
+            containerColor = palette.surface,
+            titleContentColor = palette.inkPrimary,
+            textContentColor = palette.inkSecondary,
+            shape = RoundedCornerShape(24.dp),
+            title = {
+                Text(
+                    text = "Move \"${targetApp.label}\" to Folder",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    folderNames.forEach { folderName ->
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable {
+                                    onAssignAppToFolder(targetApp.packageName, folderName)
+                                    assignFolderTargetApp = null
+                                },
+                            shape = RoundedCornerShape(14.dp),
+                            color = palette.elevated,
+                            border = BorderStroke(1.dp, palette.border)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Folder,
+                                    contentDescription = null,
+                                    tint = palette.accent,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(
+                                    text = folderName,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = palette.inkPrimary
+                                )
+                            }
+                        }
+                    }
+
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable {
+                                assignFolderTargetApp = null
+                                newFolderTitle = ""
+                                showCreateFolderDialog = true
+                            },
+                        shape = RoundedCornerShape(14.dp),
+                        color = palette.accent.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, palette.accent)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CreateNewFolder,
+                                contentDescription = null,
+                                tint = palette.accent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = "+ Create New Folder",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.accent
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { assignFolderTargetApp = null }) {
+                    Text("Close", color = palette.inkSecondary)
+                }
+            }
+        )
+    }
+
+    // --- Create Custom Folder Dialog ---
+    if (showCreateFolderDialog) {
+        AlertDialog(
+            onDismissRequest = { showCreateFolderDialog = false },
+            containerColor = palette.surface,
+            titleContentColor = palette.inkPrimary,
+            textContentColor = palette.inkSecondary,
+            shape = RoundedCornerShape(24.dp),
+            title = {
+                Text(
+                    text = "New Home Folder",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                OutlinedTextField(
+                    value = newFolderTitle,
+                    onValueChange = { newFolderTitle = it },
+                    placeholder = { Text("Folder name (e.g. Exam Prep, Work)") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                FocusGradientButton(
+                    text = "Create Folder",
+                    onClick = {
+                        if (newFolderTitle.isNotBlank()) {
+                            val createdName = newFolderTitle.trim()
+                            onCreateCustomFolder(createdName)
+                            selectedEditApp?.let { app ->
+                                onAssignAppToFolder(app.packageName, createdName)
+                            }
+                        }
+                        showCreateFolderDialog = false
+                    }
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { showCreateFolderDialog = false }) {
+                    Text("Cancel", color = palette.inkSecondary)
                 }
             }
         )
@@ -794,126 +1095,529 @@ fun DashboardScreen(
                 handleAppClick(app)
             },
             onToggleAllowed = onToggleAppAllowed,
-            onTogglePinDock = onTogglePinToDock
-        )
-    }
-
-    // Strict Session Start Confirmation Dialog
-    if (showConfirmStartDialog) {
-        AlertDialog(
-            onDismissRequest = { showConfirmStartDialog = false },
-            containerColor = palette.surface,
-            titleContentColor = palette.inkPrimary,
-            textContentColor = palette.inkSecondary,
-            shape = RoundedCornerShape(26.dp),
-            icon = {
-                Icon(
-                    imageVector = Icons.Rounded.Lock,
-                    contentDescription = null,
-                    tint = palette.coral,
-                    modifier = Modifier.size(28.dp)
-                )
-            },
-            title = {
-                Text(
-                    text = "Lock In for ${formatHoursMinutes(uiState.selectedHours, uiState.selectedMinutes)}?",
-                    style = MaterialTheme.typography.titleLarge
-                )
-            },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = "• Disallowed apps are strictly blocked & auto-closed on launch.",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Text(
-                        text = "• Incoming & active phone calls and volume controls remain allowed.",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Text(
-                        text = "• Early stop requires ANOTHER live person's face + 6-digit verification code.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = palette.inkPrimary,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            },
-            confirmButton = {
-                FocusGradientButton(
-                    text = "Lock & Start",
-                    onClick = {
-                        showConfirmStartDialog = false
-                        onStartFocus()
-                    },
-                    accentGradient = listOf(palette.coral, palette.accent)
-                )
-            },
-            dismissButton = {
-                TextButton(onClick = { showConfirmStartDialog = false }) {
-                    Text("Cancel", color = palette.inkSecondary)
-                }
-            }
-        )
-    }
-
-    // Missing Required Permissions Guard Dialog
-    if (showMissingPermDialog) {
-        AlertDialog(
-            onDismissRequest = { showMissingPermDialog = false },
-            containerColor = palette.surface,
-            titleContentColor = palette.inkPrimary,
-            textContentColor = palette.inkSecondary,
-            shape = RoundedCornerShape(26.dp),
-            icon = {
-                Icon(
-                    imageVector = Icons.Rounded.Shield,
-                    contentDescription = null,
-                    tint = palette.coral,
-                    modifier = Modifier.size(28.dp)
-                )
-            },
-            title = {
-                Text(
-                    text = "Enable Missing Permissions",
-                    style = MaterialTheme.typography.titleLarge
-                )
-            },
-            text = {
-                Text(
-                    text = "${uiState.permissions.remainingRequiredCount} required permission(s) are currently turned off. Open Settings to re-enable them before starting Strict Focus.",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            },
-            confirmButton = {
-                FocusGradientButton(
-                    text = "Open Settings",
-                    onClick = {
-                        showMissingPermDialog = false
-                        onSetFocusHubOpen(false)
-                        onOpenSettingsTab()
-                    }
-                )
-            },
-            dismissButton = {
-                TextButton(onClick = { showMissingPermDialog = false }) {
-                    Text("Not Now", color = palette.inkSecondary)
-                }
-            }
+            onTogglePinDock = onTogglePinToDock,
+            onAssignFolder = { assignFolderTargetApp = it }
         )
     }
 }
 
 /**
- * Lightweight, 60+ FPS Rounded-Square Application Icon Tile (zero dynamic shadow overdraw during scroll).
+ * Realme UI 6.0 Inspired Home Screen Edit Toolbar:
+ * Provides instant one-tap app page moving, left/right stepping, folder creation,
+ * native Android AppWidget placement, and smart auto-organization.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RealmeLauncherEditToolbar(
+    selectedApp: InstalledAppInfo?,
+    totalPages: Int,
+    currentPage: Int,
+    showSmartFolders: Boolean,
+    hasActiveWidget: Boolean,
+    onMoveLeft: () -> Unit,
+    onMoveRight: () -> Unit,
+    onMoveToPage: (Int) -> Unit,
+    onAssignFolder: () -> Unit,
+    onCreateFolder: () -> Unit,
+    onToggleFolders: () -> Unit,
+    onAddOrRemoveWidget: () -> Unit,
+    onAutoOrganize: () -> Unit,
+    onClearSelection: () -> Unit
+) {
+    val palette = LocalFocusPalette.current
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = palette.surface.copy(alpha = 0.94f),
+        border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.65f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .testTag("realme_edit_toolbar")
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (selectedApp != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Moving \"${selectedApp.label}\" • Tap another icon to swap",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.inkPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Done",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.accent,
+                        modifier = Modifier.clickable(onClick = onClearSelection)
+                    )
+                }
+
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    item {
+                        EditActionChip(
+                            label = "◄ Left",
+                            icon = null,
+                            onClick = onMoveLeft
+                        )
+                    }
+                    item {
+                        EditActionChip(
+                            label = "Right ►",
+                            icon = null,
+                            onClick = onMoveRight
+                        )
+                    }
+                    items(totalPages) { pageIdx ->
+                        EditActionChip(
+                            label = "Page ${pageIdx + 1}",
+                            icon = null,
+                            highlighted = pageIdx == currentPage,
+                            onClick = { onMoveToPage(pageIdx) }
+                        )
+                    }
+                    if (!selectedApp.isFocusVirtualApp) {
+                        item {
+                            EditActionChip(
+                                label = "To Folder",
+                                icon = Icons.Rounded.Folder,
+                                onClick = onAssignFolder
+                            )
+                        }
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Realme Home Edit • Tap any app icon to move or swap",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.inkSecondary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = "Done",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.accent,
+                        modifier = Modifier.clickable(onClick = onClearSelection)
+                    )
+                }
+
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    item {
+                        EditActionChip(
+                            label = "+ Folder",
+                            icon = Icons.Rounded.CreateNewFolder,
+                            onClick = onCreateFolder
+                        )
+                    }
+                    item {
+                        EditActionChip(
+                            label = if (hasActiveWidget) "Remove Widget" else "+ Android Widget",
+                            icon = Icons.Rounded.Widgets,
+                            highlighted = hasActiveWidget,
+                            onClick = onAddOrRemoveWidget
+                        )
+                    }
+                    item {
+                        EditActionChip(
+                            label = "Auto-Organize",
+                            icon = Icons.Rounded.AutoAwesome,
+                            onClick = onAutoOrganize
+                        )
+                    }
+                    item {
+                        EditActionChip(
+                            label = if (showSmartFolders) "Folders: ON" else "Folders: OFF",
+                            icon = Icons.Rounded.Folder,
+                            highlighted = showSmartFolders,
+                            onClick = onToggleFolders
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditActionChip(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector?,
+    highlighted: Boolean = false,
+    onClick: () -> Unit
+) {
+    val palette = LocalFocusPalette.current
+    Surface(
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(12.dp),
+        color = if (highlighted) palette.accent else palette.elevated,
+        border = BorderStroke(1.dp, if (highlighted) palette.accent else palette.border)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (highlighted) Color.White else palette.accent,
+                    modifier = Modifier.size(14.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = if (highlighted) Color.White else palette.inkPrimary
+            )
+        }
+    }
+}
+
+/**
+ * Native Android System Widget Host Card (`AppWidgetHostView`)
+ */
+@Composable
+private fun AndroidSystemWidgetHostCard(
+    appWidgetId: Int,
+    appWidgetManager: AppWidgetManager,
+    appWidgetHost: AppWidgetHost,
+    onReplaceWidget: () -> Unit,
+    onRemoveWidget: () -> Unit
+) {
+    val palette = LocalFocusPalette.current
+    val context = LocalContext.current
+    val widgetInfo = remember(appWidgetId) {
+        try {
+            appWidgetManager.getAppWidgetInfo(appWidgetId)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    if (widgetInfo == null) return
+
+    GlassObsidianCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("home_android_appwidget_card"),
+        cornerRadius = 22.dp
+    ) {
+        Column(modifier = Modifier.padding(10.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "ANDROID WIDGET",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.inkSecondary,
+                    letterSpacing = 0.8.sp
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Change",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.accent,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.clickable(onClick = onReplaceWidget)
+                    )
+                    Text(
+                        text = "Remove",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.coral,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.clickable(onClick = onRemoveWidget)
+                    )
+                }
+            }
+            AndroidView(
+                factory = { ctx ->
+                    appWidgetHost.createView(ctx.applicationContext, appWidgetId, widgetInfo).apply {
+                        setAppWidget(appWidgetId, widgetInfo)
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 96.dp, max = 180.dp)
+            )
+        }
+    }
+}
+
+/**
+ * Realme / iOS Frosted Glass 2x2 Mini-Icon Folder Tile
+ */
+@Composable
+private fun LauncherFolderTile(
+    folder: LauncherFolderGroup,
+    prefs: LauncherPreferences,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalFocusPalette.current
+    val iconBoxDp = prefs.iconSize.sizeDp.dp
+    val cornerShape = RoundedCornerShape(percent = prefs.iconPack.cornerPercent)
+    val previewApps = remember(folder.apps) { folder.apps.take(4) }
+
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .iosSpringClick(onClick = onClick)
+            .padding(vertical = 4.dp, horizontal = 2.dp)
+            .testTag("home_folder_${folder.name}"),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Surface(
+            modifier = Modifier.size(iconBoxDp),
+            shape = cornerShape,
+            color = palette.surface.copy(alpha = 0.84f),
+            border = BorderStroke(1.dp, palette.specularBorder)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(7.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                for (rowIdx in 0..1) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        for (colIdx in 0..1) {
+                            val itemIdx = rowIdx * 2 + colIdx
+                            val miniApp = previewApps.getOrNull(itemIdx)
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxSize()
+                                    .clip(RoundedCornerShape(5.dp))
+                                    .background(palette.elevated.copy(alpha = 0.75f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (miniApp != null) {
+                                    MiniFolderAppIcon(app = miniApp, size = 18.dp)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (prefs.showAppLabels) {
+            Spacer(modifier = Modifier.height(5.dp))
+            Text(
+                text = folder.name,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.inkPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
+            )
+        }
+    }
+}
+
+@Composable
+private fun MiniFolderAppIcon(
+    app: InstalledAppInfo,
+    size: Dp
+) {
+    val palette = LocalFocusPalette.current
+    val context = LocalContext.current
+    var iconBitmap by remember(app.packageName) {
+        mutableStateOf(AppIconCache.getCached(app.packageName))
+    }
+    LaunchedEffect(app.packageName) {
+        if (iconBitmap == null && !app.isFocusVirtualApp) {
+            iconBitmap = AppIconCache.loadIcon(context, app.packageName)
+        }
+    }
+
+    if (app.isFocusVirtualApp) {
+        Icon(
+            imageVector = Icons.Rounded.Lock,
+            contentDescription = null,
+            tint = palette.accent,
+            modifier = Modifier.size(size * 0.75f)
+        )
+    } else if (iconBitmap != null) {
+        Image(
+            bitmap = iconBitmap!!,
+            contentDescription = null,
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(RoundedCornerShape(4.dp))
+        )
+    } else {
+        Icon(
+            imageVector = Icons.Rounded.Apps,
+            contentDescription = null,
+            tint = palette.accent,
+            modifier = Modifier.size(size * 0.7f)
+        )
+    }
+}
+
+/**
+ * Frosted Glass Folder Popup Sheet
+ */
+@Composable
+private fun LauncherFolderPopupOverlay(
+    folder: LauncherFolderGroup,
+    prefs: LauncherPreferences,
+    onDismiss: () -> Unit,
+    onAppClick: (InstalledAppInfo) -> Unit,
+    onRemoveFromFolder: (InstalledAppInfo) -> Unit,
+    onDeleteFolder: (() -> Unit)?
+) {
+    BackHandler(enabled = true) { onDismiss() }
+    val palette = LocalFocusPalette.current
+    val rows = remember(folder.apps) { folder.apps.chunked(4) }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxSize()
+            .clickable(onClick = onDismiss),
+        color = palette.canvas.copy(alpha = 0.88f)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(22.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            GlassObsidianCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 460.dp)
+                    .clickable(enabled = false) {},
+                cornerRadius = 28.dp,
+                accentBorderColor = palette.specularBorder
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = folder.name,
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.inkPrimary
+                            )
+                            Text(
+                                text = "${folder.apps.size} apps • Tap to launch",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.inkSecondary
+                            )
+                        }
+                        if (onDeleteFolder != null) {
+                            IconButton(onClick = onDeleteFolder) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    contentDescription = "Delete Folder",
+                                    tint = palette.coral
+                                )
+                            }
+                        }
+                        IconButton(onClick = onDismiss) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Close Folder",
+                                tint = palette.inkPrimary
+                            )
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 380.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        rows.forEach { rowApps ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                rowApps.forEach { app ->
+                                    LauncherAppIconTile(
+                                        app = app,
+                                        prefs = prefs,
+                                        isEditMode = false,
+                                        isSwapSelected = false,
+                                        isPinnedInDock = false,
+                                        onClick = { onAppClick(app) },
+                                        onToggleAllowed = {},
+                                        onTogglePinDock = {},
+                                        onStartSwap = {},
+                                        onMoveStep = {},
+                                        onAssignFolder = { onRemoveFromFolder(app) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                repeat((4 - rowApps.size).coerceAtLeast(0)) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Lightweight, 120 FPS Rounded-Square Application Icon Tile:
+ * Reads synchronously from AppIconCache first to eliminate coroutine overhead during page swiping.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LauncherAppIconTile(
     app: InstalledAppInfo,
     prefs: LauncherPreferences,
+    isEditMode: Boolean,
     isSwapSelected: Boolean,
     isPinnedInDock: Boolean,
     onClick: () -> Unit,
@@ -921,6 +1625,7 @@ private fun LauncherAppIconTile(
     onTogglePinDock: () -> Unit,
     onStartSwap: () -> Unit,
     onMoveStep: (Int) -> Unit,
+    onAssignFolder: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalFocusPalette.current
@@ -928,12 +1633,12 @@ private fun LauncherAppIconTile(
     val haptics = LocalHapticFeedback.current
     var showContextMenu by remember { mutableStateOf(false) }
 
-    val iconBitmap: ImageBitmap? by produceState(
-        initialValue = AppIconCache.getCached(app.packageName),
-        key1 = app.packageName
-    ) {
-        if (value == null && !app.isFocusVirtualApp) {
-            value = AppIconCache.loadIcon(context, app.packageName)
+    var iconBitmap by remember(app.packageName) {
+        mutableStateOf(AppIconCache.getCached(app.packageName))
+    }
+    LaunchedEffect(app.packageName) {
+        if (iconBitmap == null && !app.isFocusVirtualApp) {
+            iconBitmap = AppIconCache.loadIcon(context, app.packageName)
         }
     }
 
@@ -975,9 +1680,10 @@ private fun LauncherAppIconTile(
                         else -> palette.elevated.copy(alpha = 0.92f)
                     },
                     border = BorderStroke(
-                        width = if (isSwapSelected) 2.dp else 1.dp,
+                        width = if (isSwapSelected || isEditMode) 2.dp else 1.dp,
                         color = when {
                             isSwapSelected -> palette.gold
+                            isEditMode -> palette.accent.copy(alpha = 0.70f)
                             app.isFocusVirtualApp -> palette.specularBorder
                             app.isAllowed -> palette.emerald.copy(alpha = 0.55f)
                             else -> palette.specularBorder
@@ -997,7 +1703,7 @@ private fun LauncherAppIconTile(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Lock,
-                                contentDescription = "Open Focus Mode Sanctuary",
+                                contentDescription = "Open Focus App",
                                 tint = Color.White,
                                 modifier = Modifier.size(iconBoxDp * 0.48f)
                             )
@@ -1060,7 +1766,7 @@ private fun LauncherAppIconTile(
             DropdownMenuItem(
                 text = {
                     Text(
-                        text = if (app.isFocusVirtualApp) "Open Focus Mode Sanctuary" else "Open ${app.label}",
+                        text = if (app.isFocusVirtualApp) "Open Focus App" else "Open ${app.label}",
                         color = palette.inkPrimary,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -1098,6 +1804,21 @@ private fun LauncherAppIconTile(
                         onToggleAllowed()
                     }
                 )
+
+                DropdownMenuItem(
+                    text = { Text("Move to Folder...", color = palette.inkPrimary) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Folder,
+                            contentDescription = null,
+                            tint = palette.accent
+                        )
+                    },
+                    onClick = {
+                        showContextMenu = false
+                        onAssignFolder()
+                    }
+                )
             }
 
             DropdownMenuItem(
@@ -1121,7 +1842,7 @@ private fun LauncherAppIconTile(
             )
 
             DropdownMenuItem(
-                text = { Text("Swap Icon Position", color = palette.inkPrimary) },
+                text = { Text("Move / Swap Icon (Realme Mode)", color = palette.inkPrimary) },
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Rounded.SwapHoriz,
@@ -1136,7 +1857,7 @@ private fun LauncherAppIconTile(
             )
 
             DropdownMenuItem(
-                text = { Text("Move Earlier in Grid", color = palette.inkPrimary) },
+                text = { Text("Move Left in Grid", color = palette.inkPrimary) },
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
@@ -1151,7 +1872,7 @@ private fun LauncherAppIconTile(
             )
 
             DropdownMenuItem(
-                text = { Text("Move Later in Grid", color = palette.inkPrimary) },
+                text = { Text("Move Right in Grid", color = palette.inkPrimary) },
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
@@ -1227,12 +1948,12 @@ private fun FloatingIosGlassDock(
             verticalAlignment = Alignment.CenterVertically
         ) {
             dockApps.take(4).forEach { app ->
-                val iconBitmap: ImageBitmap? by produceState(
-                    initialValue = AppIconCache.getCached(app.packageName),
-                    key1 = app.packageName
-                ) {
-                    if (value == null && !app.isFocusVirtualApp) {
-                        value = AppIconCache.loadIcon(context, app.packageName)
+                var iconBitmap by remember(app.packageName) {
+                    mutableStateOf(AppIconCache.getCached(app.packageName))
+                }
+                LaunchedEffect(app.packageName) {
+                    if (iconBitmap == null && !app.isFocusVirtualApp) {
+                        iconBitmap = AppIconCache.loadIcon(context, app.packageName)
                     }
                 }
 
@@ -1262,7 +1983,7 @@ private fun FloatingIosGlassDock(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Lock,
-                                    contentDescription = "Open Focus Mode",
+                                    contentDescription = "Open Focus App",
                                     tint = Color.White,
                                     modifier = Modifier.size(24.dp)
                                 )
@@ -1293,24 +2014,18 @@ private fun FloatingIosGlassDock(
 }
 
 /**
- * Full-Screen, Vertically Scrollable Focus Mode Sanctuary:
- * Fixes all layout, alignment, responsiveness, and clipping issues across small, standard,
- * and large Android displays:
- * 1. Duration Presets (25m, 50m, 1h 30m, 2h) — responsive equal-width row or wrapped grid with zero clipping
- * 2. Hours & Minutes Steppers — non-overlapping minus, centered digits, and plus buttons
- * 3. Bottom Action Button ("Enable Strict Focus Mode") — vertically scrollable with safe navigation bar padding
- * 4. Statistics Card — balanced Allowed & Blocked counts, today's focus time, and Manage button
- * 5. Task Selection — full clickable card with unclipped 2-line task title and quick task cycling
+ * Vertically Scrollable Focus Mode Sanctuary (Tab 1 inside the Focus App):
+ * Preserves all 8 layout, stepper, preset, task selector, statistics, and bottom button fixes,
+ * and shows a clean "Home Launcher" button to return to the Android Home Screen.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun FocusControlHubModal(
+fun FocusSanctuaryScreen(
     uiState: FocusUiState,
     tasks: List<StudyTask>,
     todayMinutes: Int,
     todaySessions: Int,
-    currentTimeMs: Long,
-    onDismiss: () -> Unit,
+    onReturnToHomeLauncher: () -> Unit,
     onSetHours: (Int) -> Unit,
     onSetMinutes: (Int) -> Unit,
     onApplyPreset: (Int, Int, Int, Int) -> Unit,
@@ -1318,14 +2033,17 @@ private fun FocusControlHubModal(
     onSelectTask: (Long?) -> Unit,
     onOpenTasksTab: () -> Unit,
     onOpenAppsTab: () -> Unit,
-    onRequestStartFocus: () -> Unit
+    onOpenSettingsTab: () -> Unit,
+    onStartFocus: () -> Unit
 ) {
-    BackHandler(enabled = true) { onDismiss() }
     val palette = LocalFocusPalette.current
     val haptics = LocalHapticFeedback.current
     val fontScale = LocalDensity.current.fontScale
     var showCustomTimerControls by remember { mutableStateOf(true) }
+    var showConfirmStartDialog by remember { mutableStateOf(false) }
+    var showMissingPermDialog by remember { mutableStateOf(false) }
 
+    val currentTimeMs = System.currentTimeMillis()
     val endTimeLabel = remember(currentTimeMs, uiState.selectedHours, uiState.selectedMinutes) {
         val endMs = currentTimeMs + uiState.totalSelectedMinutes * 60_000L
         SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(endMs))
@@ -1336,593 +2054,706 @@ private fun FocusControlHubModal(
         activeTasks.firstOrNull { it.id == uiState.selectedTaskId } ?: activeTasks.firstOrNull()
     }
 
-    Surface(
+    Box(
         modifier = Modifier.fillMaxSize(),
-        color = palette.canvas.copy(alpha = 0.98f),
-        contentColor = palette.inkPrimary
+        contentAlignment = Alignment.TopCenter
     ) {
-        Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.TopCenter
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 600.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .widthIn(max = 600.dp)
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 18.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+            // Header Row with Back to Home Launcher Pill
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                // Header Row
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(
-                                    Brush.linearGradient(
-                                        listOf(palette.accent, palette.accentDeep, palette.coral)
-                                    )
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Lock,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Focus Mode Sanctuary",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = palette.inkPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "Strict Anti-Tamper & Call-Safe Study Lock",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = palette.inkSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Surface(
+                    Box(
                         modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .clickable(onClick = onDismiss)
-                            .testTag("close_focus_sanctuary_button"),
-                        shape = CircleShape,
-                        color = palette.elevated,
-                        border = BorderStroke(1.dp, palette.border)
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(palette.accent, palette.accentDeep, palette.coral)
+                                )
+                            ),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "Close Focus Sanctuary",
-                                tint = palette.inkSecondary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Rounded.Lock,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Focus Mode Sanctuary",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.inkPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "Strict Anti-Tamper & Call-Safe Study Lock",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.inkSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
-
-                // Main Focus Configuration Card
-                GlassObsidianCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    cornerRadius = 24.dp
+                Spacer(modifier = Modifier.width(8.dp))
+                Surface(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable(onClick = onReturnToHomeLauncher)
+                        .testTag("close_focus_sanctuary_button"),
+                    shape = RoundedCornerShape(16.dp),
+                    color = palette.elevated,
+                    border = BorderStroke(1.dp, palette.border)
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Top Duration Summary + Hide/Show Steppers Toggle
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "SESSION DURATION",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = palette.inkSecondary,
-                                    letterSpacing = 1.1.sp
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                FlowRow(
-                                    verticalArrangement = Arrangement.Center,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Text(
-                                        text = formatHoursMinutes(uiState.selectedHours, uiState.selectedMinutes),
-                                        fontFamily = JetBrainsMonoFamily,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = if (fontScale >= 1.35f) 22.sp else 26.sp,
-                                        color = palette.inkPrimary
-                                    )
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.padding(top = 4.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Schedule,
-                                            contentDescription = null,
-                                            tint = palette.gold,
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text(
-                                            text = "Ends $endTimeLabel",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = palette.inkSecondary
-                                        )
-                                    }
-                                }
-                            }
+                        Icon(
+                            imageVector = Icons.Rounded.Home,
+                            contentDescription = "Return to Home Launcher",
+                            tint = palette.accent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = "Launcher",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.inkPrimary
+                        )
+                    }
+                }
+            }
 
-                            Spacer(modifier = Modifier.width(8.dp))
-
-                            Surface(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .clickable {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        showCustomTimerControls = !showCustomTimerControls
-                                    }
-                                    .testTag("toggle_steppers_button"),
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (showCustomTimerControls) palette.accent.copy(alpha = 0.22f) else palette.elevated,
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (showCustomTimerControls) palette.accent else palette.border
-                                )
+            // Main Focus Configuration Card
+            GlassObsidianCard(
+                modifier = Modifier.fillMaxWidth(),
+                cornerRadius = 24.dp
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    // Top Duration Summary + Hide/Show Steppers Toggle
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "SESSION DURATION",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = palette.inkSecondary,
+                                letterSpacing = 1.1.sp
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            FlowRow(
+                                verticalArrangement = Arrangement.Center,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
+                                Text(
+                                    text = formatHoursMinutes(uiState.selectedHours, uiState.selectedMinutes),
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = if (fontScale >= 1.35f) 22.sp else 26.sp,
+                                    color = palette.inkPrimary
+                                )
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(top = 4.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Tune,
+                                        imageVector = Icons.Rounded.Schedule,
                                         contentDescription = null,
-                                        tint = palette.accent,
-                                        modifier = Modifier.size(15.dp)
+                                        tint = palette.gold,
+                                        modifier = Modifier.size(14.dp)
                                     )
-                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
                                     Text(
-                                        text = if (showCustomTimerControls) "Hide Steppers" else "Show Steppers",
+                                        text = "Ends $endTimeLabel",
                                         style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = palette.inkPrimary
+                                        color = palette.inkSecondary
                                     )
                                 }
                             }
                         }
 
-                        // 1. Duration Presets (25m, 50m, 1h 30m, 2h) — Responsive, Zero Horizontal Overflow
-                        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                            val wrapPresets = maxWidth < 290.dp || fontScale >= 1.3f
-                            if (wrapPresets) {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    STUDY_PRESETS.chunked(2).forEach { pair ->
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            pair.forEach { preset ->
-                                                PresetOptionPill(
-                                                    preset = preset,
-                                                    selected = uiState.selectedHours == preset.hours &&
-                                                        uiState.selectedMinutes == preset.minutes,
-                                                    onClick = {
-                                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                        onApplyPreset(
-                                                            preset.hours,
-                                                            preset.minutes,
-                                                            preset.workMin,
-                                                            preset.breakMin
-                                                        )
-                                                    },
-                                                    modifier = Modifier.weight(1f)
-                                                )
-                                            }
+                        Spacer(modifier = Modifier.width(8.dp))
+
+                        Surface(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    showCustomTimerControls = !showCustomTimerControls
+                                }
+                                .testTag("toggle_steppers_button"),
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (showCustomTimerControls) palette.accent.copy(alpha = 0.22f) else palette.elevated,
+                            border = BorderStroke(
+                                1.dp,
+                                if (showCustomTimerControls) palette.accent else palette.border
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Tune,
+                                    contentDescription = null,
+                                    tint = palette.accent,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = if (showCustomTimerControls) "Hide Steppers" else "Show Steppers",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = palette.inkPrimary
+                                )
+                            }
+                        }
+                    }
+
+                    // 1. Duration Presets (25m, 50m, 1h 30m, 2h) — Responsive, Zero Horizontal Overflow
+                    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                        val wrapPresets = maxWidth < 290.dp || fontScale >= 1.3f
+                        if (wrapPresets) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                STUDY_PRESETS.chunked(2).forEach { pair ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        pair.forEach { preset ->
+                                            PresetOptionPill(
+                                                preset = preset,
+                                                selected = uiState.selectedHours == preset.hours &&
+                                                    uiState.selectedMinutes == preset.minutes,
+                                                onClick = {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    onApplyPreset(
+                                                        preset.hours,
+                                                        preset.minutes,
+                                                        preset.workMin,
+                                                        preset.breakMin
+                                                    )
+                                                },
+                                                modifier = Modifier.weight(1f)
+                                            )
                                         }
                                     }
                                 }
-                            } else {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    STUDY_PRESETS.forEach { preset ->
-                                        PresetOptionPill(
-                                            preset = preset,
-                                            selected = uiState.selectedHours == preset.hours &&
-                                                uiState.selectedMinutes == preset.minutes,
-                                            onClick = {
-                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                onApplyPreset(
-                                                    preset.hours,
-                                                    preset.minutes,
-                                                    preset.workMin,
-                                                    preset.breakMin
-                                                )
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                STUDY_PRESETS.forEach { preset ->
+                                    PresetOptionPill(
+                                        preset = preset,
+                                        selected = uiState.selectedHours == preset.hours &&
+                                            uiState.selectedMinutes == preset.minutes,
+                                        onClick = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onApplyPreset(
+                                                preset.hours,
+                                                preset.minutes,
+                                                preset.workMin,
+                                                preset.breakMin
+                                            )
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // 2. Hours and Minutes Steppers + Pomodoro Interval Toggle
+                    AnimatedVisibility(
+                        visible = showCustomTimerControls,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut()
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                                val stackVertically = maxWidth < 275.dp || fontScale >= 1.45f
+                                if (stackVertically) {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        DurationStepperUnit(
+                                            value = uiState.selectedHours,
+                                            label = "Hours",
+                                            onDecrement = { onSetHours(uiState.selectedHours - 1) },
+                                            onIncrement = { onSetHours(uiState.selectedHours + 1) },
+                                            decrementTag = "hours_minus_button",
+                                            incrementTag = "hours_plus_button",
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                        DurationStepperUnit(
+                                            value = uiState.selectedMinutes,
+                                            label = "Minutes",
+                                            onDecrement = {
+                                                val next = if (uiState.selectedMinutes % 5 == 0) {
+                                                    uiState.selectedMinutes - 5
+                                                } else {
+                                                    uiState.selectedMinutes - 1
+                                                }
+                                                onSetMinutes(next.coerceAtLeast(0))
                                             },
+                                            onIncrement = {
+                                                val next = if (uiState.selectedMinutes % 5 == 0) {
+                                                    uiState.selectedMinutes + 5
+                                                } else {
+                                                    uiState.selectedMinutes + 1
+                                                }
+                                                onSetMinutes(next.coerceAtMost(55))
+                                            },
+                                            decrementTag = "minutes_minus_button",
+                                            incrementTag = "minutes_plus_button",
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                } else {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        DurationStepperUnit(
+                                            value = uiState.selectedHours,
+                                            label = "Hours",
+                                            onDecrement = { onSetHours(uiState.selectedHours - 1) },
+                                            onIncrement = { onSetHours(uiState.selectedHours + 1) },
+                                            decrementTag = "hours_minus_button",
+                                            incrementTag = "hours_plus_button",
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        DurationStepperUnit(
+                                            value = uiState.selectedMinutes,
+                                            label = "Minutes",
+                                            onDecrement = {
+                                                val next = if (uiState.selectedMinutes % 5 == 0) {
+                                                    uiState.selectedMinutes - 5
+                                                } else {
+                                                    uiState.selectedMinutes - 1
+                                                }
+                                                onSetMinutes(next.coerceAtLeast(0))
+                                            },
+                                            onIncrement = {
+                                                val next = if (uiState.selectedMinutes % 5 == 0) {
+                                                    uiState.selectedMinutes + 5
+                                                } else {
+                                                    uiState.selectedMinutes + 1
+                                                }
+                                                onSetMinutes(next.coerceAtMost(55))
+                                            },
+                                            decrementTag = "minutes_minus_button",
+                                            incrementTag = "minutes_plus_button",
                                             modifier = Modifier.weight(1f)
                                         )
                                     }
                                 }
                             }
-                        }
 
-                        // 2. Hours and Minutes Steppers + Pomodoro Interval Toggle
-                        AnimatedVisibility(
-                            visible = showCustomTimerControls,
-                            enter = expandVertically() + fadeIn(),
-                            exit = shrinkVertically() + fadeOut()
-                        ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                                    val stackVertically = maxWidth < 275.dp || fontScale >= 1.45f
-                                    if (stackVertically) {
-                                        Column(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                                        ) {
-                                            DurationStepperUnit(
-                                                value = uiState.selectedHours,
-                                                label = "Hours",
-                                                onDecrement = { onSetHours(uiState.selectedHours - 1) },
-                                                onIncrement = { onSetHours(uiState.selectedHours + 1) },
-                                                decrementTag = "hours_minus_button",
-                                                incrementTag = "hours_plus_button",
-                                                modifier = Modifier.fillMaxWidth()
-                                            )
-                                            DurationStepperUnit(
-                                                value = uiState.selectedMinutes,
-                                                label = "Minutes",
-                                                onDecrement = {
-                                                    val next = if (uiState.selectedMinutes % 5 == 0) {
-                                                        uiState.selectedMinutes - 5
-                                                    } else {
-                                                        uiState.selectedMinutes - 1
-                                                    }
-                                                    onSetMinutes(next.coerceAtLeast(0))
-                                                },
-                                                onIncrement = {
-                                                    val next = if (uiState.selectedMinutes % 5 == 0) {
-                                                        uiState.selectedMinutes + 5
-                                                    } else {
-                                                        uiState.selectedMinutes + 1
-                                                    }
-                                                    onSetMinutes(next.coerceAtMost(55))
-                                                },
-                                                decrementTag = "minutes_minus_button",
-                                                incrementTag = "minutes_plus_button",
-                                                modifier = Modifier.fillMaxWidth()
-                                            )
-                                        }
-                                    } else {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                        ) {
-                                            DurationStepperUnit(
-                                                value = uiState.selectedHours,
-                                                label = "Hours",
-                                                onDecrement = { onSetHours(uiState.selectedHours - 1) },
-                                                onIncrement = { onSetHours(uiState.selectedHours + 1) },
-                                                decrementTag = "hours_minus_button",
-                                                incrementTag = "hours_plus_button",
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                            DurationStepperUnit(
-                                                value = uiState.selectedMinutes,
-                                                label = "Minutes",
-                                                onDecrement = {
-                                                    val next = if (uiState.selectedMinutes % 5 == 0) {
-                                                        uiState.selectedMinutes - 5
-                                                    } else {
-                                                        uiState.selectedMinutes - 1
-                                                    }
-                                                    onSetMinutes(next.coerceAtLeast(0))
-                                                },
-                                                onIncrement = {
-                                                    val next = if (uiState.selectedMinutes % 5 == 0) {
-                                                        uiState.selectedMinutes + 5
-                                                    } else {
-                                                        uiState.selectedMinutes + 1
-                                                    }
-                                                    onSetMinutes(next.coerceAtMost(55))
-                                                },
-                                                decrementTag = "minutes_minus_button",
-                                                incrementTag = "minutes_plus_button",
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                        }
-                                    }
-                                }
-
-                                Surface(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(18.dp))
-                                        .clickable { onTogglePomodoro(!uiState.pomodoroEnabled) },
-                                    shape = RoundedCornerShape(18.dp),
-                                    color = palette.elevated.copy(alpha = 0.85f),
-                                    border = BorderStroke(1.dp, palette.border)
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = "Pomodoro Intervals",
-                                                style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = palette.inkPrimary
-                                            )
-                                            Text(
-                                                text = "${uiState.pomodoroWorkMinutes}m focus • ${uiState.pomodoroBreakMinutes}m rest",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = palette.inkSecondary
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Switch(
-                                            checked = uiState.pomodoroEnabled,
-                                            onCheckedChange = onTogglePomodoro,
-                                            modifier = Modifier.testTag("pomodoro_toggle"),
-                                            colors = SwitchDefaults.colors(
-                                                checkedThumbColor = Color.White,
-                                                checkedTrackColor = palette.accent
-                                            )
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        // 5. Task Selection Card (Unclipped text, full area clickable, proper alignment)
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(18.dp))
-                                .clickable(onClick = onOpenTasksTab)
-                                .testTag("sanctuary_task_selector"),
-                            shape = RoundedCornerShape(18.dp),
-                            color = palette.elevated.copy(alpha = 0.85f),
-                            border = BorderStroke(1.dp, palette.border)
-                        ) {
-                            Row(
+                            Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(palette.gold.copy(alpha = 0.16f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.FactCheck,
-                                        contentDescription = null,
-                                        tint = palette.gold,
-                                        modifier = Modifier.size(19.dp)
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "ACTIVE STUDY TASK",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = palette.inkSecondary,
-                                        letterSpacing = 0.9.sp
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = selectedTask?.title ?: "Tap to select or add a study task",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = if (selectedTask != null) FontWeight.SemiBold else FontWeight.Medium,
-                                        color = if (selectedTask != null) palette.inkPrimary else palette.inkSecondary,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(8.dp))
-                                if (activeTasks.size > 1) {
-                                    Surface(
-                                        modifier = Modifier
-                                            .size(34.dp)
-                                            .clip(CircleShape)
-                                            .clickable {
-                                                val currIdx = activeTasks.indexOfFirst { it.id == selectedTask?.id }
-                                                val nextTask = activeTasks[(currIdx + 1) % activeTasks.size]
-                                                onSelectTask(nextTask.id)
-                                            },
-                                        shape = CircleShape,
-                                        color = palette.surface,
-                                        border = BorderStroke(1.dp, palette.border)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.SwapHoriz,
-                                                contentDescription = "Switch task",
-                                                tint = palette.accent,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                    }
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                                        contentDescription = "Open tasks",
-                                        tint = palette.inkSecondary,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            }
-                        }
-
-                        // 4. Optimized Statistics & App Shield Card
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(18.dp))
-                                .clickable(onClick = onOpenAppsTab)
-                                .testTag("sanctuary_stats_card"),
-                            shape = RoundedCornerShape(18.dp),
-                            color = palette.elevated.copy(alpha = 0.85f),
-                            border = BorderStroke(1.dp, palette.border)
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .clickable { onTogglePomodoro(!uiState.pomodoroEnabled) },
+                                shape = RoundedCornerShape(18.dp),
+                                color = palette.elevated.copy(alpha = 0.85f),
+                                border = BorderStroke(1.dp, palette.border)
                             ) {
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(36.dp)
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .background(palette.emerald.copy(alpha = 0.16f)),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Shield,
-                                                contentDescription = null,
-                                                tint = palette.emerald,
-                                                modifier = Modifier.size(19.dp)
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.width(12.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = "APP SHIELD & TODAY'S USAGE",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = palette.inkSecondary,
-                                                letterSpacing = 0.9.sp
-                                            )
-                                            Spacer(modifier = Modifier.height(2.dp))
-                                            Text(
-                                                text = "${todayMinutes}m focused today • $todaySessions sessions",
-                                                style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = palette.inkPrimary,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Pomodoro Intervals",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = palette.inkPrimary
+                                        )
+                                        Text(
+                                            text = "${uiState.pomodoroWorkMinutes}m focus • ${uiState.pomodoroBreakMinutes}m rest",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = palette.inkSecondary
+                                        )
                                     }
-
                                     Spacer(modifier = Modifier.width(8.dp))
-
-                                    Surface(
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = palette.accent.copy(alpha = 0.18f),
-                                        border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.45f))
-                                    ) {
-                                        Text(
-                                            text = "Manage",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = palette.accent,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    Switch(
+                                        checked = uiState.pomodoroEnabled,
+                                        onCheckedChange = onTogglePomodoro,
+                                        modifier = Modifier.testTag("pomodoro_toggle"),
+                                        colors = SwitchDefaults.colors(
+                                            checkedThumbColor = Color.White,
+                                            checkedTrackColor = palette.accent
                                         )
-                                    }
-                                }
-
-                                FlowRow(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Surface(
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = palette.emeraldContainer.copy(alpha = 0.75f)
-                                    ) {
-                                        Text(
-                                            text = "${uiState.allowedAppsCount} Allowed",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = palette.emerald,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                        )
-                                    }
-                                    Surface(
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = palette.coralContainer.copy(alpha = 0.75f)
-                                    ) {
-                                        Text(
-                                            text = "${uiState.blockedAppsCount} Blocked",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = palette.coral,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                        )
-                                    }
+                                    )
                                 }
                             }
                         }
+                    }
 
-                        // 3. Bottom Action Button ("Enable Strict Focus Mode") — Always 100% Accessible
-                        FocusGradientButton(
-                            text = "Enable Strict Focus Mode",
-                            onClick = onRequestStartFocus,
+                    // 5. Task Selection Card (Unclipped text, full area clickable, proper alignment)
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .clickable(onClick = onOpenTasksTab)
+                            .testTag("sanctuary_task_selector"),
+                        shape = RoundedCornerShape(18.dp),
+                        color = palette.elevated.copy(alpha = 0.85f),
+                        border = BorderStroke(1.dp, palette.border)
+                    ) {
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .testTag("start_focus_button"),
-                            accentGradient = listOf(palette.accent, palette.accentDeep, palette.coral),
-                            leadingIcon = {
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(palette.gold.copy(alpha = 0.16f)),
+                                contentAlignment = Alignment.Center
+                            ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Lock,
+                                    imageVector = Icons.Rounded.FactCheck,
                                     contentDescription = null,
-                                    tint = Color.White,
+                                    tint = palette.gold,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "ACTIVE STUDY TASK",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = palette.inkSecondary,
+                                    letterSpacing = 0.9.sp
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = selectedTask?.title ?: "Tap to select or add a study task",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = if (selectedTask != null) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = if (selectedTask != null) palette.inkPrimary else palette.inkSecondary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            if (activeTasks.size > 1) {
+                                Surface(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .clickable {
+                                            val currIdx = activeTasks.indexOfFirst { it.id == selectedTask?.id }
+                                            val nextTask = activeTasks[(currIdx + 1) % activeTasks.size]
+                                            onSelectTask(nextTask.id)
+                                        },
+                                    shape = CircleShape,
+                                    color = palette.surface,
+                                    border = BorderStroke(1.dp, palette.border)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.SwapHoriz,
+                                            contentDescription = "Switch task",
+                                            tint = palette.accent,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            } else {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                    contentDescription = "Open tasks",
+                                    tint = palette.inkSecondary,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
-                        )
+                        }
                     }
-                }
 
-                Spacer(modifier = Modifier.height(24.dp))
+                    // 4. Optimized Statistics & App Shield Card
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .clickable(onClick = onOpenAppsTab)
+                            .testTag("sanctuary_stats_card"),
+                        shape = RoundedCornerShape(18.dp),
+                        color = palette.elevated.copy(alpha = 0.85f),
+                        border = BorderStroke(1.dp, palette.border)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(palette.emerald.copy(alpha = 0.16f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Shield,
+                                            contentDescription = null,
+                                            tint = palette.emerald,
+                                            modifier = Modifier.size(19.dp)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "APP SHIELD & TODAY'S USAGE",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = palette.inkSecondary,
+                                            letterSpacing = 0.9.sp
+                                        )
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = "${todayMinutes}m focused today • $todaySessions sessions",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = palette.inkPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.width(8.dp))
+
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = palette.accent.copy(alpha = 0.18f),
+                                    border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.45f))
+                                ) {
+                                    Text(
+                                        text = "Manage",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = palette.accent,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = palette.emeraldContainer.copy(alpha = 0.75f)
+                                ) {
+                                    Text(
+                                        text = "${uiState.allowedAppsCount} Allowed",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = palette.emerald,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    )
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = palette.coralContainer.copy(alpha = 0.75f)
+                                ) {
+                                    Text(
+                                        text = "${uiState.blockedAppsCount} Blocked",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = palette.coral,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // 3. Bottom Action Button ("Enable Strict Focus Mode") — Always 100% Accessible
+                    FocusGradientButton(
+                        text = "Enable Strict Focus Mode",
+                        onClick = {
+                            if (uiState.permissions.allRequiredGranted) {
+                                showConfirmStartDialog = true
+                            } else {
+                                showMissingPermDialog = true
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("start_focus_button"),
+                        accentGradient = listOf(palette.accent, palette.accentDeep, palette.coral),
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Lock,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    )
+                }
             }
+
+            Spacer(modifier = Modifier.height(18.dp))
         }
+    }
+
+    // Strict Session Start Confirmation Dialog
+    if (showConfirmStartDialog) {
+        AlertDialog(
+            onDismissRequest = { showConfirmStartDialog = false },
+            containerColor = palette.surface,
+            titleContentColor = palette.inkPrimary,
+            textContentColor = palette.inkSecondary,
+            shape = RoundedCornerShape(26.dp),
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.Lock,
+                    contentDescription = null,
+                    tint = palette.coral,
+                    modifier = Modifier.size(28.dp)
+                )
+            },
+            title = {
+                Text(
+                    text = "Lock In for ${formatHoursMinutes(uiState.selectedHours, uiState.selectedMinutes)}?",
+                    style = MaterialTheme.typography.titleLarge
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "• Allowed apps stay accessible in a clean Focus Home Grid; all disallowed apps are strictly blocked.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(
+                        text = "• Incoming & active phone calls and volume controls remain allowed.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(
+                        text = "• Early stop requires ANOTHER live person's face + 6-digit verification code.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = palette.inkPrimary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            },
+            confirmButton = {
+                FocusGradientButton(
+                    text = "Lock & Start",
+                    onClick = {
+                        showConfirmStartDialog = false
+                        onStartFocus()
+                    },
+                    accentGradient = listOf(palette.coral, palette.accent)
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { showConfirmStartDialog = false }) {
+                    Text("Cancel", color = palette.inkSecondary)
+                }
+            }
+        )
+    }
+
+    // Missing Required Permissions Guard Dialog
+    if (showMissingPermDialog) {
+        AlertDialog(
+            onDismissRequest = { showMissingPermDialog = false },
+            containerColor = palette.surface,
+            titleContentColor = palette.inkPrimary,
+            textContentColor = palette.inkSecondary,
+            shape = RoundedCornerShape(26.dp),
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.Shield,
+                    contentDescription = null,
+                    tint = palette.coral,
+                    modifier = Modifier.size(28.dp)
+                )
+            },
+            title = {
+                Text(
+                    text = "Enable Missing Permissions",
+                    style = MaterialTheme.typography.titleLarge
+                )
+            },
+            text = {
+                Text(
+                    text = "${uiState.permissions.remainingRequiredCount} required permission(s) are currently turned off. Open Settings to re-enable them before starting Strict Focus.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                FocusGradientButton(
+                    text = "Open Settings",
+                    onClick = {
+                        showMissingPermDialog = false
+                        onOpenSettingsTab()
+                    }
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { showMissingPermDialog = false }) {
+                    Text("Not Now", color = palette.inkSecondary)
+                }
+            }
+        )
     }
 }
 
@@ -2108,6 +2939,7 @@ private fun SmartSearchOverlay(
                                             LauncherAppIconTile(
                                                 app = app,
                                                 prefs = prefs,
+                                                isEditMode = false,
                                                 isSwapSelected = false,
                                                 isPinnedInDock = false,
                                                 onClick = { onAppClick(app) },
@@ -2115,6 +2947,7 @@ private fun SmartSearchOverlay(
                                                 onTogglePinDock = {},
                                                 onStartSwap = {},
                                                 onMoveStep = {},
+                                                onAssignFolder = {},
                                                 modifier = Modifier.weight(1f)
                                             )
                                         }
@@ -2151,6 +2984,7 @@ private fun SmartSearchOverlay(
                                             LauncherAppIconTile(
                                                 app = app,
                                                 prefs = prefs,
+                                                isEditMode = false,
                                                 isSwapSelected = false,
                                                 isPinnedInDock = false,
                                                 onClick = { onAppClick(app) },
@@ -2158,6 +2992,7 @@ private fun SmartSearchOverlay(
                                                 onTogglePinDock = {},
                                                 onStartSwap = {},
                                                 onMoveStep = {},
+                                                onAssignFolder = {},
                                                 modifier = Modifier.weight(1f)
                                             )
                                         }
@@ -2235,12 +3070,12 @@ private fun SearchAppRowItem(
 ) {
     val palette = LocalFocusPalette.current
     val context = LocalContext.current
-    val iconBitmap: ImageBitmap? by produceState(
-        initialValue = AppIconCache.getCached(app.packageName),
-        key1 = app.packageName
-    ) {
-        if (value == null && !app.isFocusVirtualApp) {
-            value = AppIconCache.loadIcon(context, app.packageName)
+    var iconBitmap by remember(app.packageName) {
+        mutableStateOf(AppIconCache.getCached(app.packageName))
+    }
+    LaunchedEffect(app.packageName) {
+        if (iconBitmap == null && !app.isFocusVirtualApp) {
+            iconBitmap = AppIconCache.loadIcon(context, app.packageName)
         }
     }
 
@@ -2309,7 +3144,7 @@ private fun SearchAppRowItem(
 }
 
 /**
- * Categorized iOS App Library Drawer
+ * Categorized iOS / Realme App Library Drawer
  */
 @Composable
 private fun AppLibraryDrawerOverlay(
@@ -2321,7 +3156,8 @@ private fun AppLibraryDrawerOverlay(
     onDismiss: () -> Unit,
     onAppClick: (InstalledAppInfo) -> Unit,
     onToggleAllowed: (InstalledAppInfo) -> Unit,
-    onTogglePinDock: (String) -> Unit
+    onTogglePinDock: (String) -> Unit,
+    onAssignFolder: (InstalledAppInfo) -> Unit
 ) {
     BackHandler(enabled = true) { onDismiss() }
     val palette = LocalFocusPalette.current
@@ -2368,7 +3204,7 @@ private fun AppLibraryDrawerOverlay(
                         color = palette.inkPrimary
                     )
                     Text(
-                        text = "${filteredApps.size} installed apps • Long-press any icon for options",
+                        text = "${filteredApps.size} installed apps • Organized by Usage & Category",
                         style = MaterialTheme.typography.bodySmall,
                         color = palette.inkSecondary
                     )
@@ -2451,6 +3287,7 @@ private fun AppLibraryDrawerOverlay(
                             LauncherAppIconTile(
                                 app = app,
                                 prefs = prefs,
+                                isEditMode = false,
                                 isSwapSelected = false,
                                 isPinnedInDock = dockPackages.contains(app.packageName),
                                 onClick = { onAppClick(app) },
@@ -2458,6 +3295,7 @@ private fun AppLibraryDrawerOverlay(
                                 onTogglePinDock = { onTogglePinDock(app.packageName) },
                                 onStartSwap = {},
                                 onMoveStep = {},
+                                onAssignFolder = { onAssignFolder(app) },
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -2469,6 +3307,54 @@ private fun AppLibraryDrawerOverlay(
             }
         }
     }
+}
+
+private fun buildLauncherFolders(
+    allApps: List<InstalledAppInfo>,
+    customFolders: List<String>,
+    assignments: Map<String, String>
+): List<LauncherFolderGroup> {
+    if (allApps.isEmpty()) return emptyList()
+    val result = ArrayList<LauncherFolderGroup>()
+    val defaultCategories = listOf("Study", "Social", "Video", "Games", "Browser", "Apps")
+
+    // 1. Custom user-created folders first
+    for (customName in customFolders) {
+        val matching = allApps.filter { app ->
+            assignments[app.packageName]?.equals(customName, ignoreCase = true) == true
+        }
+        result.add(
+            LauncherFolderGroup(
+                name = customName,
+                apps = matching,
+                isCustom = true
+            )
+        )
+    }
+
+    // 2. Smart categorized folders (populated from both explicit user folder assignments and app categories)
+    for (cat in defaultCategories) {
+        if (result.any { it.name.equals(cat, ignoreCase = true) }) continue
+        val matching = allApps.filter { app ->
+            val explicit = assignments[app.packageName]
+            if (explicit != null) {
+                explicit.equals(cat, ignoreCase = true)
+            } else {
+                app.category.equals(cat, ignoreCase = true)
+            }
+        }
+        if (matching.isNotEmpty()) {
+            result.add(
+                LauncherFolderGroup(
+                    name = cat,
+                    apps = matching,
+                    isCustom = false
+                )
+            )
+        }
+    }
+
+    return result
 }
 
 private fun wallpaperBrush(style: LauncherWallpaperStyle, isLight: Boolean): Brush {

@@ -102,9 +102,14 @@ class InstalledAppsProvider(private val context: Context) {
 
     /**
      * Loads ALL launchable apps (including Dialer/Contacts/Settings AND the built-in Focus App icon)
-     * for the iOS / Realme Home Screen, Dock, App Library, and Smart Search.
-     * When the user taps the "Focus" app icon on the Home Screen, it opens the Focus Control Hub
-     * where Focus Mode can be configured and enabled.
+     * for the iOS / Realme Home Screen, Dock, Folders, App Library, and Smart Search.
+     *
+     * Organizes apps intelligently like the user's original system launcher:
+     * 1. Built-in "Focus" app first
+     * 2. Core daily launcher essentials (Phone, Messages, Browser, Camera, Gallery, Study/Notes)
+     * 3. User's actual most-used apps from Android UsageStatsManager (last 14 days)
+     * 4. Grouped cleanly by category & alphabetical label
+     * Also pre-warms AppIconCache on Dispatchers.IO so home page swiping is 120 FPS lag-free.
      */
     suspend fun loadHomeDrawerApps(
         allowedPackages: Set<String>
@@ -115,6 +120,7 @@ class InstalledAppsProvider(private val context: Context) {
             addCategory(Intent.CATEGORY_LAUNCHER)
         }
 
+        val usageScoreMap = queryRecentUsageScores()
         val resolved = pm.queryIntentActivities(launcherIntent, PackageManager.MATCH_ALL)
         val seen = HashSet<String>()
         val result = ArrayList<InstalledAppInfo>(resolved.size + 1)
@@ -151,11 +157,62 @@ class InstalledAppsProvider(private val context: Context) {
             )
         }
 
-        // Keep Focus first, then alphabetical by label
-        result.sortedWith(
+        val sorted = result.sortedWith(
             compareByDescending<InstalledAppInfo> { it.isFocusVirtualApp }
+                .thenBy { essentialLauncherTier(it.packageName, it.label, it.category) }
+                .thenByDescending { usageScoreMap[it.packageName] ?: 0L }
+                .thenBy { categorySortRank(it.category) }
                 .thenBy { it.label.lowercase() }
         )
+
+        // Pre-warm icons for the first 36 apps on IO thread so HorizontalPager swiping is 120 FPS
+        for (app in sorted.take(36)) {
+            if (!app.isFocusVirtualApp && AppIconCache.getCached(app.packageName) == null) {
+                AppIconCache.loadIcon(context, app.packageName)
+            }
+        }
+
+        sorted
+    }
+
+    private fun queryRecentUsageScores(): Map<String, Long> {
+        return try {
+            val usm = context.getSystemService(Context.USAGE_STATS_SERVICE)
+                as? android.app.usage.UsageStatsManager ?: return emptyMap()
+            val now = System.currentTimeMillis()
+            val stats = usm.queryAndAggregateUsageStats(now - 14L * 24L * 3600_000L, now)
+            stats.mapValues { (_, stat) ->
+                stat.totalTimeInForeground + (stat.lastTimeUsed / 100_000L)
+            }
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
+    private fun essentialLauncherTier(pkg: String, label: String, category: String): Int {
+        val lower = "${pkg.lowercase()} ${label.lowercase()}"
+        return when {
+            lower.contains("dialer") || lower.contains("telecom") || label.equals("Phone", true) -> 0
+            lower.contains("mms") || lower.contains("messaging") || label.equals("Messages", true) -> 1
+            category == "Browser" -> 2
+            lower.contains("camera") -> 3
+            lower.contains("gallery") || lower.contains("photos") -> 4
+            category == "Study" -> 5
+            lower.contains("whatsapp") || lower.contains("telegram") -> 6
+            lower.contains("clock") || lower.contains("deskclock") || lower.contains("calendar") -> 7
+            lower.contains("settings") -> 8
+            else -> 10
+        }
+    }
+
+    private fun categorySortRank(category: String): Int = when (category) {
+        "Study" -> 0
+        "Browser" -> 1
+        "Social" -> 2
+        "Video" -> 3
+        "Apps" -> 4
+        "Games" -> 5
+        else -> 6
     }
 
     private fun classifyPackage(pkg: String, label: String): String {

@@ -255,110 +255,127 @@ private fun FocusAppRoot(
     }
 
     // Back press handling when Focus is NOT active
-    val hasHomeOverlayOrEditMode = uiState.isFocusHubOpen ||
-        uiState.isSmartSearchOpen ||
-        uiState.isAppLibraryOpen ||
-        uiState.isLauncherEditMode
-
-    if (uiState.selectedTab == MainTab.FOCUS && hasHomeOverlayOrEditMode) {
+    if (uiState.isFocusHubOpen) {
         BackHandler(enabled = true) {
             when {
-                uiState.isFocusHubOpen -> viewModel.setFocusHubOpen(false)
-                uiState.isSmartSearchOpen -> viewModel.setSmartSearchOpen(false)
-                uiState.isAppLibraryOpen -> viewModel.setAppLibraryOpen(false)
-                uiState.isLauncherEditMode -> viewModel.setLauncherEditMode(false)
+                uiState.isReEnrollFaceOpen -> viewModel.setReEnrollFaceOpen(false)
+                uiState.selectedTab != MainTab.FOCUS -> viewModel.selectTab(MainTab.FOCUS)
+                else -> viewModel.setFocusHubOpen(false)
             }
         }
-    } else if (uiState.selectedTab != MainTab.FOCUS && !uiState.isReEnrollFaceOpen) {
-        BackHandler(enabled = true) { viewModel.selectTab(MainTab.FOCUS) }
-    } else if (uiState.selectedTab == MainTab.FOCUS && !uiState.permissions.isDefaultHomeLauncher) {
-        BackHandler(enabled = true) { onExitWhenIdle() }
+    } else {
+        val hasHomeOverlayOrEditMode = uiState.isSmartSearchOpen ||
+            uiState.isAppLibraryOpen ||
+            uiState.isLauncherEditMode
+
+        if (hasHomeOverlayOrEditMode) {
+            BackHandler(enabled = true) {
+                when {
+                    uiState.isSmartSearchOpen -> viewModel.setSmartSearchOpen(false)
+                    uiState.isAppLibraryOpen -> viewModel.setAppLibraryOpen(false)
+                    uiState.isLauncherEditMode -> viewModel.setLauncherEditMode(false)
+                }
+            }
+        } else if (!uiState.permissions.isDefaultHomeLauncher) {
+            BackHandler(enabled = true) { onExitWhenIdle() }
+        }
     }
 
-    // 3. Main Adaptive iOS-Style Workspace (4 Tabs: Home, Tasks, Shield, Settings)
-    val navItems = listOf(
-        Triple(MainTab.FOCUS, "Home", Icons.Rounded.Home to Icons.Outlined.Home),
-        Triple(MainTab.TASKS, "Tasks", Icons.Rounded.FactCheck to Icons.Outlined.FactCheck),
-        Triple(MainTab.APPS, "Shield", Icons.Rounded.Shield to Icons.Outlined.Shield),
-        Triple(MainTab.SETTINGS, "Settings", Icons.Rounded.Settings to Icons.Outlined.Settings)
-    )
+    val dockPackages = androidx.compose.runtime.remember(
+        uiState.homeDrawerApps,
+        uiState.launcherPrefs.dockPackages
+    ) {
+        viewModel.resolveDockPackages(
+            allApps = uiState.homeDrawerApps,
+            savedDock = uiState.launcherPrefs.dockPackages
+        )
+    }
 
     FocusAtmosphereBackground {
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val useNavRail = maxWidth >= 660.dp
-
-            if (useNavRail) {
-                Scaffold(
-                    containerColor = Color.Transparent,
-                    contentWindowInsets = WindowInsets.safeDrawing
-                ) { innerPadding ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(innerPadding)
-                    ) {
-                        NavigationRail(
-                            containerColor = palette.navBarSurface
-                        ) {
-                            navItems.forEach { (tab, label, icons) ->
-                                val selected = uiState.selectedTab == tab
-                                NavigationRailItem(
-                                    selected = selected,
-                                    onClick = { viewModel.selectTab(tab) },
-                                    icon = {
-                                        Icon(
-                                            imageVector = if (selected) icons.first else icons.second,
-                                            contentDescription = label
-                                        )
-                                    },
-                                    label = {
-                                        Text(
-                                            text = label,
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    },
-                                    colors = NavigationRailItemDefaults.colors(
-                                        selectedIconColor = if (palette.isLight) palette.accent else Color.White,
-                                        selectedTextColor = if (palette.isLight) palette.accent else palette.inkPrimary,
-                                        indicatorColor = palette.accent.copy(alpha = if (palette.isLight) 0.16f else 0.30f),
-                                        unselectedIconColor = palette.inkSecondary,
-                                        unselectedTextColor = palette.inkSecondary
-                                    ),
-                                    modifier = Modifier.testTag("nav_${tab.name.lowercase()}")
-                                )
-                            }
-                        }
-
-                        MainTabContent(
-                            uiState = uiState,
-                            tasks = tasks,
-                            todayMinutes = todayMinutes,
-                            todaySessions = todaySessions,
-                            viewModel = viewModel
-                        )
-                    }
+        if (!uiState.isFocusHubOpen) {
+            // Pure Android Home Launcher (NO Focus/Tasks/Shield/Settings bottom navigation bar on Home Screen!)
+            Scaffold(
+                containerColor = Color.Transparent,
+                contentWindowInsets = WindowInsets.safeDrawing
+            ) { innerPadding ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                ) {
+                    DashboardScreen(
+                        uiState = uiState,
+                        tasks = tasks,
+                        todayMinutes = todayMinutes,
+                        todaySessions = todaySessions,
+                        dockPackages = dockPackages,
+                        onSetHours = viewModel::setSelectedHours,
+                        onSetMinutes = viewModel::setSelectedMinutes,
+                        onApplyPreset = viewModel::applyDurationPreset,
+                        onTogglePomodoro = viewModel::togglePomodoro,
+                        onSelectTask = viewModel::selectTaskForSession,
+                        onStartFocus = viewModel::startFocusSession,
+                        onDismissCompletion = viewModel::dismissCompletionBanner,
+                        onOpenTasksTab = { viewModel.setFocusHubOpen(true, MainTab.TASKS) },
+                        onOpenAppsTab = { viewModel.setFocusHubOpen(true, MainTab.APPS) },
+                        onOpenSettingsTab = { viewModel.setFocusHubOpen(true, MainTab.SETTINGS) },
+                        onHomeDrawerQueryChange = viewModel::setHomeDrawerQuery,
+                        onHomeCategoryFilterChange = viewModel::setHomeCategoryFilter,
+                        onSetFocusHubOpen = { open -> viewModel.setFocusHubOpen(open, MainTab.FOCUS) },
+                        onSetSmartSearchOpen = viewModel::setSmartSearchOpen,
+                        onSetAppLibraryOpen = viewModel::setAppLibraryOpen,
+                        onSetLauncherEditMode = viewModel::setLauncherEditMode,
+                        onToggleAppAllowed = viewModel::toggleAppAllowed,
+                        onTogglePinToDock = viewModel::togglePinToDock,
+                        onSwapHomeAppOrder = viewModel::swapHomeAppOrder,
+                        onMoveHomeAppStep = viewModel::moveHomeAppStep,
+                        onMoveHomeAppToPage = viewModel::moveHomeAppToPage,
+                        onRecordAppLaunched = viewModel::recordAppLaunched,
+                        onSetWallpaperStyle = viewModel::setWallpaperStyle,
+                        onSetIconPack = viewModel::setIconPack,
+                        onSetIconSize = viewModel::setIconSize,
+                        onSetGridColumns = viewModel::setGridColumns,
+                        onSetShowAppLabels = viewModel::setShowAppLabels,
+                        onSetWidgetSize = viewModel::setWidgetSize,
+                        onToggleBuiltInWidget = viewModel::toggleBuiltInWidget,
+                        onSelectTheme = viewModel::selectTheme,
+                        onSetActiveAppWidgetId = viewModel::setActiveAppWidgetId,
+                        onSetShowSmartFolders = viewModel::setShowSmartFolders,
+                        onCreateCustomFolder = viewModel::createCustomFolder,
+                        onDeleteCustomFolder = viewModel::deleteCustomFolder,
+                        onAssignAppToFolder = viewModel::assignAppToFolder,
+                        onResetToSmartLauncherOrder = viewModel::resetToSmartLauncherOrder
+                    )
                 }
-            } else {
-                Scaffold(
-                    containerColor = Color.Transparent,
-                    contentWindowInsets = WindowInsets.safeDrawing,
-                    bottomBar = {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(0.8.dp)
-                                    .background(palette.border.copy(alpha = 0.50f))
-                            )
-                            NavigationBar(
-                                containerColor = palette.navBarSurface,
-                                tonalElevation = 0.dp
+            }
+        } else {
+            // Inside Focus App (4 Tabs: Focus, Tasks, Shield, Settings — only shown when Focus App is opened!)
+            val navItems = listOf(
+                Triple(MainTab.FOCUS, "Focus", Icons.Rounded.Home to Icons.Outlined.Home),
+                Triple(MainTab.TASKS, "Tasks", Icons.Rounded.FactCheck to Icons.Outlined.FactCheck),
+                Triple(MainTab.APPS, "Shield", Icons.Rounded.Shield to Icons.Outlined.Shield),
+                Triple(MainTab.SETTINGS, "Settings", Icons.Rounded.Settings to Icons.Outlined.Settings)
+            )
+
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val useNavRail = maxWidth >= 660.dp
+
+                if (useNavRail) {
+                    Scaffold(
+                        containerColor = Color.Transparent,
+                        contentWindowInsets = WindowInsets.safeDrawing
+                    ) { innerPadding ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(innerPadding)
+                        ) {
+                            NavigationRail(
+                                containerColor = palette.navBarSurface
                             ) {
                                 navItems.forEach { (tab, label, icons) ->
                                     val selected = uiState.selectedTab == tab
-                                    NavigationBarItem(
+                                    NavigationRailItem(
                                         selected = selected,
                                         onClick = { viewModel.selectTab(tab) },
                                         icon = {
@@ -372,13 +389,14 @@ private fun FocusAppRoot(
                                                 text = label,
                                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                                 maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
+                                                softWrap = false,
+                                                overflow = TextOverflow.Visible
                                             )
                                         },
-                                        colors = NavigationBarItemDefaults.colors(
+                                        colors = NavigationRailItemDefaults.colors(
                                             selectedIconColor = if (palette.isLight) palette.accent else Color.White,
                                             selectedTextColor = if (palette.isLight) palette.accent else palette.inkPrimary,
-                                            indicatorColor = palette.accent.copy(alpha = if (palette.isLight) 0.15f else 0.28f),
+                                            indicatorColor = palette.accent.copy(alpha = if (palette.isLight) 0.16f else 0.30f),
                                             unselectedIconColor = palette.inkSecondary,
                                             unselectedTextColor = palette.inkSecondary
                                         ),
@@ -386,21 +404,79 @@ private fun FocusAppRoot(
                                     )
                                 }
                             }
+
+                            FocusAppTabContent(
+                                uiState = uiState,
+                                tasks = tasks,
+                                todayMinutes = todayMinutes,
+                                todaySessions = todaySessions,
+                                viewModel = viewModel
+                            )
                         }
                     }
-                ) { innerPadding ->
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(innerPadding)
-                    ) {
-                        MainTabContent(
-                            uiState = uiState,
-                            tasks = tasks,
-                            todayMinutes = todayMinutes,
-                            todaySessions = todaySessions,
-                            viewModel = viewModel
-                        )
+                } else {
+                    Scaffold(
+                        containerColor = Color.Transparent,
+                        contentWindowInsets = WindowInsets.safeDrawing,
+                        bottomBar = {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(0.8.dp)
+                                        .background(palette.border.copy(alpha = 0.50f))
+                                )
+                                NavigationBar(
+                                    containerColor = palette.navBarSurface,
+                                    tonalElevation = 0.dp
+                                ) {
+                                    navItems.forEach { (tab, label, icons) ->
+                                        val selected = uiState.selectedTab == tab
+                                        NavigationBarItem(
+                                            selected = selected,
+                                            onClick = { viewModel.selectTab(tab) },
+                                            icon = {
+                                                Icon(
+                                                    imageVector = if (selected) icons.first else icons.second,
+                                                    contentDescription = label
+                                                )
+                                            },
+                                            label = {
+                                                Text(
+                                                    text = label,
+                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    overflow = TextOverflow.Visible
+                                                )
+                                            },
+                                            colors = NavigationBarItemDefaults.colors(
+                                                selectedIconColor = if (palette.isLight) palette.accent else Color.White,
+                                                selectedTextColor = if (palette.isLight) palette.accent else palette.inkPrimary,
+                                                indicatorColor = palette.accent.copy(alpha = if (palette.isLight) 0.15f else 0.28f),
+                                                unselectedIconColor = palette.inkSecondary,
+                                                unselectedTextColor = palette.inkSecondary
+                                            ),
+                                            modifier = Modifier.testTag("nav_${tab.name.lowercase()}")
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    ) { innerPadding ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(innerPadding)
+                        ) {
+                            FocusAppTabContent(
+                                uiState = uiState,
+                                tasks = tasks,
+                                todayMinutes = todayMinutes,
+                                todaySessions = todaySessions,
+                                viewModel = viewModel
+                            )
+                        }
                     }
                 }
             }
@@ -409,65 +485,34 @@ private fun FocusAppRoot(
 }
 
 @Composable
-private fun MainTabContent(
+private fun FocusAppTabContent(
     uiState: FocusUiState,
     tasks: List<com.example.data.StudyTask>,
     todayMinutes: Int,
     todaySessions: Int,
     viewModel: FocusViewModel
 ) {
-    val dockPackages = androidx.compose.runtime.remember(
-        uiState.homeDrawerApps,
-        uiState.launcherPrefs.dockPackages
-    ) {
-        viewModel.resolveDockPackages(
-            allApps = uiState.homeDrawerApps,
-            savedDock = uiState.launcherPrefs.dockPackages
-        )
-    }
-
     Crossfade(
         targetState = uiState.selectedTab,
-        animationSpec = tween(durationMillis = 200),
-        label = "main_tab_crossfade"
+        animationSpec = tween(durationMillis = 180),
+        label = "focus_app_tab_crossfade"
     ) { tab ->
         when (tab) {
-            MainTab.FOCUS -> DashboardScreen(
+            MainTab.FOCUS -> com.example.ui.screens.FocusSanctuaryScreen(
                 uiState = uiState,
                 tasks = tasks,
                 todayMinutes = todayMinutes,
                 todaySessions = todaySessions,
-                dockPackages = dockPackages,
+                onReturnToHomeLauncher = { viewModel.setFocusHubOpen(false) },
                 onSetHours = viewModel::setSelectedHours,
                 onSetMinutes = viewModel::setSelectedMinutes,
                 onApplyPreset = viewModel::applyDurationPreset,
                 onTogglePomodoro = viewModel::togglePomodoro,
                 onSelectTask = viewModel::selectTaskForSession,
-                onStartFocus = viewModel::startFocusSession,
-                onDismissCompletion = viewModel::dismissCompletionBanner,
                 onOpenTasksTab = { viewModel.selectTab(MainTab.TASKS) },
                 onOpenAppsTab = { viewModel.selectTab(MainTab.APPS) },
                 onOpenSettingsTab = { viewModel.selectTab(MainTab.SETTINGS) },
-                onHomeDrawerQueryChange = viewModel::setHomeDrawerQuery,
-                onHomeCategoryFilterChange = viewModel::setHomeCategoryFilter,
-                onSetFocusHubOpen = viewModel::setFocusHubOpen,
-                onSetSmartSearchOpen = viewModel::setSmartSearchOpen,
-                onSetAppLibraryOpen = viewModel::setAppLibraryOpen,
-                onSetLauncherEditMode = viewModel::setLauncherEditMode,
-                onToggleAppAllowed = viewModel::toggleAppAllowed,
-                onTogglePinToDock = viewModel::togglePinToDock,
-                onSwapHomeAppOrder = viewModel::swapHomeAppOrder,
-                onMoveHomeAppStep = viewModel::moveHomeAppStep,
-                onRecordAppLaunched = viewModel::recordAppLaunched,
-                onSetWallpaperStyle = viewModel::setWallpaperStyle,
-                onSetIconPack = viewModel::setIconPack,
-                onSetIconSize = viewModel::setIconSize,
-                onSetGridColumns = viewModel::setGridColumns,
-                onSetShowAppLabels = viewModel::setShowAppLabels,
-                onSetWidgetSize = viewModel::setWidgetSize,
-                onToggleBuiltInWidget = viewModel::toggleBuiltInWidget,
-                onSelectTheme = viewModel::selectTheme,
-                onSetActiveAppWidgetId = viewModel::setActiveAppWidgetId
+                onStartFocus = viewModel::startFocusSession
             )
 
             MainTab.TASKS -> TasksScreen(

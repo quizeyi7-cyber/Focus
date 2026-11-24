@@ -274,66 +274,97 @@ fun ActiveFocusScreen(
 
                         Spacer(modifier = Modifier.height(18.dp))
 
-                        // Allowed Apps & Call-Safe Quick Launch Dock
+                        // Allowed Apps Home Launcher Grid (Beautiful 4-Column Rounded-Squircle App Grid)
                         GlassObsidianCard(
-                            modifier = Modifier.fillMaxWidth(),
-                            cornerRadius = 22.dp
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("active_allowed_apps_launcher_card"),
+                            cornerRadius = 24.dp,
+                            accentBorderColor = palette.emerald.copy(alpha = 0.45f)
                         ) {
                             Column(
-                                modifier = Modifier.padding(vertical = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Text(
-                                    text = if (allowedApps.isEmpty()) {
-                                        "ALLOWED TOOLS • ALL OTHER APPS LOCKED"
-                                    } else {
-                                        "ALLOWED APPS (${allowedApps.size}) • DISALLOWED LOCKED"
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = palette.inkSecondary,
-                                    letterSpacing = 1.sp,
-                                    modifier = Modifier.padding(horizontal = 14.dp)
-                                )
-                                LazyRow(
-                                    contentPadding = PaddingValues(horizontal = 14.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    item(key = "phone_quick_chip") {
-                                        Surface(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(14.dp))
-                                                .iosSpringClick { PermissionHelper.launchDialer(context) }
-                                                .testTag("active_phone_shortcut"),
-                                            shape = RoundedCornerShape(14.dp),
-                                            color = palette.emeraldContainer.copy(alpha = 0.80f),
-                                            border = BorderStroke(1.dp, palette.emerald.copy(alpha = 0.50f))
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.VerifiedUser,
+                                            contentDescription = null,
+                                            tint = palette.emerald,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "ALLOWED HOME APPS (${allowedApps.size + 1})",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = palette.inkPrimary,
+                                            letterSpacing = 0.9.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = palette.emeraldContainer.copy(alpha = 0.72f)
+                                    ) {
+                                        Text(
+                                            text = "Tap to Open",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = palette.emerald,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+
+                                // Combine always-allowed Phone/Dialer + user's manually allowed study apps in a 4-column Home Grid
+                                val allAllowedSlots = listOf<InstalledAppInfo?>(null) + allowedApps
+                                val gridRows = allAllowedSlots.chunked(4)
+
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    gridRows.forEach { rowItems ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                                         ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.PhoneInTalk,
-                                                    contentDescription = "Open Phone",
-                                                    tint = palette.emerald,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                                Spacer(modifier = Modifier.width(6.dp))
-                                                Text(
-                                                    text = "Phone",
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = palette.inkPrimary
-                                                )
+                                            rowItems.forEach { appOrPhone ->
+                                                if (appOrPhone == null) {
+                                                    // Always-Allowed Phone / Dialer Home Tile
+                                                    AllowedPhoneHomeGridTile(
+                                                        onClick = { PermissionHelper.launchDialer(context) },
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                } else {
+                                                    AllowedAppHomeGridTile(
+                                                        app = appOrPhone,
+                                                        onClick = {
+                                                            PermissionHelper.launchAppPackage(
+                                                                context,
+                                                                appOrPhone.packageName
+                                                            )
+                                                        },
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                }
+                                            }
+                                            repeat((4 - rowItems.size).coerceAtLeast(0)) {
+                                                Spacer(modifier = Modifier.weight(1f))
                                             }
                                         }
-                                    }
-
-                                    items(allowedApps, key = { it.packageName }) { app ->
-                                        AllowedAppQuickChip(
-                                            app = app,
-                                            onClick = { PermissionHelper.launchAppPackage(context, app.packageName) }
-                                        )
                                     }
                                 }
                             }
@@ -449,12 +480,64 @@ fun ActiveFocusScreen(
 }
 
 @Composable
-private fun AllowedAppQuickChip(
+private fun AllowedPhoneHomeGridTile(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalFocusPalette.current
+    val cornerShape = RoundedCornerShape(percent = 28)
+
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .iosSpringClick(onClick = onClick)
+            .padding(vertical = 4.dp)
+            .testTag("active_phone_shortcut"),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            modifier = Modifier.size(54.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                shape = cornerShape,
+                color = palette.emeraldContainer.copy(alpha = 0.88f),
+                border = BorderStroke(1.dp, palette.emerald.copy(alpha = 0.65f))
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.PhoneInTalk,
+                        contentDescription = "Open Phone Dialer",
+                        tint = palette.emerald,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(5.dp))
+        Text(
+            text = "Phone",
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = palette.inkPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+@Composable
+private fun AllowedAppHomeGridTile(
     app: InstalledAppInfo,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val palette = LocalFocusPalette.current
     val context = LocalContext.current
+    val cornerShape = RoundedCornerShape(percent = 28)
+
     val iconBitmap: ImageBitmap? by produceState(
         initialValue = AppIconCache.getCached(app.packageName),
         key1 = app.packageName
@@ -464,44 +547,53 @@ private fun AllowedAppQuickChip(
         }
     }
 
-    Surface(
-        modifier = Modifier
+    Column(
+        modifier = modifier
             .clip(RoundedCornerShape(14.dp))
-            .iosSpringClick(onClick = onClick),
-        shape = RoundedCornerShape(14.dp),
-        color = palette.elevated,
-        border = BorderStroke(1.dp, palette.border)
+            .iosSpringClick(onClick = onClick)
+            .padding(vertical = 4.dp)
+            .testTag("active_allowed_app_${app.packageName}"),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
+        Box(
+            modifier = Modifier.size(54.dp),
+            contentAlignment = Alignment.Center
         ) {
-            if (iconBitmap != null) {
-                Image(
-                    bitmap = iconBitmap!!,
-                    contentDescription = "${app.label} icon",
-                    modifier = Modifier
-                        .size(20.dp)
-                        .clip(RoundedCornerShape(5.dp))
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.Rounded.Apps,
-                    contentDescription = null,
-                    tint = palette.accent,
-                    modifier = Modifier.size(18.dp)
-                )
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                shape = cornerShape,
+                color = palette.elevated,
+                border = BorderStroke(1.dp, palette.emerald.copy(alpha = 0.55f))
+            ) {
+                if (iconBitmap != null) {
+                    Image(
+                        bitmap = iconBitmap!!,
+                        contentDescription = "${app.label} icon",
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(cornerShape)
+                    )
+                } else {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Apps,
+                            contentDescription = null,
+                            tint = palette.accent,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
             }
-            Spacer(modifier = Modifier.width(7.dp))
-            Text(
-                text = app.label,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Medium,
-                color = palette.inkPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = 120.dp)
-            )
         }
+        Spacer(modifier = Modifier.height(5.dp))
+        Text(
+            text = app.label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Medium,
+            color = palette.inkPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
+        )
     }
 }

@@ -206,10 +206,11 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
 
     // --- iOS / Realme Home Launcher Overlays & Customization Actions ---
 
-    fun setFocusHubOpen(open: Boolean) {
+    fun setFocusHubOpen(open: Boolean, initialTab: MainTab = MainTab.FOCUS) {
         _uiState.update {
             it.copy(
                 isFocusHubOpen = open,
+                selectedTab = if (open) initialTab else MainTab.FOCUS,
                 isSmartSearchOpen = if (open) false else it.isSmartSearchOpen,
                 isAppLibraryOpen = if (open) false else it.isAppLibraryOpen,
                 isLauncherEditMode = if (open) false else it.isLauncherEditMode
@@ -267,6 +268,29 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { launcherDataStore.toggleBuiltInWidget(widget) }
     }
 
+    fun setShowSmartFolders(show: Boolean) {
+        viewModelScope.launch { launcherDataStore.setShowSmartFolders(show) }
+    }
+
+    fun createCustomFolder(folderName: String) {
+        viewModelScope.launch { launcherDataStore.createCustomFolder(folderName) }
+    }
+
+    fun deleteCustomFolder(folderName: String) {
+        viewModelScope.launch { launcherDataStore.deleteCustomFolder(folderName) }
+    }
+
+    fun assignAppToFolder(packageName: String, folderName: String?) {
+        viewModelScope.launch { launcherDataStore.assignAppToFolder(packageName, folderName) }
+    }
+
+    fun resetToSmartLauncherOrder() {
+        viewModelScope.launch {
+            launcherDataStore.setCustomAppOrder(emptyList())
+            loadAllApps()
+        }
+    }
+
     fun togglePinToDock(packageName: String) {
         val currentDock = resolveDockPackages(_uiState.value.homeDrawerApps, _uiState.value.launcherPrefs.dockPackages)
         viewModelScope.launch {
@@ -300,6 +324,25 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
         if (target == idx) return
         val item = currentList.removeAt(idx)
         currentList.add(target, item)
+        _uiState.update { state ->
+            state.copy(homeDrawerApps = applyCustomOrder(state.homeDrawerApps, currentList))
+        }
+        viewModelScope.launch {
+            launcherDataStore.setCustomAppOrder(currentList)
+        }
+    }
+
+    fun moveHomeAppToPage(packageName: String, targetPageIndex: Int, firstPageCapacity: Int, pageCapacity: Int) {
+        val currentList = _uiState.value.homeDrawerApps.map { it.packageName }.toMutableList()
+        val idx = currentList.indexOf(packageName)
+        if (idx < 0) return
+        val item = currentList.removeAt(idx)
+        val targetStartIdx = if (targetPageIndex <= 0) {
+            0
+        } else {
+            firstPageCapacity + (targetPageIndex - 1) * pageCapacity
+        }.coerceIn(0, currentList.size)
+        currentList.add(targetStartIdx, item)
         _uiState.update { state ->
             state.copy(homeDrawerApps = applyCustomOrder(state.homeDrawerApps, currentList))
         }
@@ -418,7 +461,7 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update {
             it.copy(
                 selectedTab = tab,
-                isFocusHubOpen = false,
+                isFocusHubOpen = true,
                 isSmartSearchOpen = false,
                 isAppLibraryOpen = false,
                 isLauncherEditMode = false
