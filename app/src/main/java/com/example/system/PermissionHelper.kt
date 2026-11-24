@@ -320,6 +320,42 @@ object PermissionHelper {
         }
     }
 
+    /**
+     * Programmatically deactivates FocusDeviceAdminReceiver when Focus mode is OFF so the user
+     * can cleanly update or reinstall if an older build had a mismatched CI signature.
+     */
+    fun deactivateDeviceAdmin(context: Context): Boolean {
+        return try {
+            val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager
+                ?: return false
+            val adminComponent = ComponentName(context, FocusDeviceAdminReceiver::class.java)
+            if (dpm.isAdminActive(adminComponent)) {
+                dpm.removeActiveAdmin(adminComponent)
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Deactivates Device Admin and opens the system uninstall dialog for a clean package replacement
+     * if the device previously had a package signed with a legacy random CI key.
+     */
+    fun prepareCleanPackageReplacement(context: Context) {
+        deactivateDeviceAdmin(context)
+        markExternalNavigation()
+        try {
+            val uninstallIntent = Intent(
+                Intent.ACTION_DELETE,
+                Uri.parse("package:${context.packageName}")
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(uninstallIntent)
+        } catch (_: Exception) {
+            launchSafe(context, appInfoSettingsIntent(context))
+        }
+    }
+
     fun batteryOptimizationIntent(context: Context): Intent {
         return Intent(
             Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,

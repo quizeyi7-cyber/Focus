@@ -766,35 +766,82 @@ fun SettingsScreen(
                 }
             }
 
-            // 5. Offline Privacy & Zero-Background Battery Guarantee
+            // 5. Offline Privacy, Zero-Background Battery Guarantee & Clean Update Unlocker
             item(key = "settings_privacy_footer") {
                 GlassObsidianCard(
                     modifier = Modifier.fillMaxWidth(),
                     cornerRadius = 20.dp
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.VerifiedUser,
-                            contentDescription = null,
-                            tint = palette.emerald,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column {
-                            Text(
-                                text = "100% Offline & Zero-Idle Battery Saver",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = palette.inkPrimary
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.VerifiedUser,
+                                contentDescription = null,
+                                tint = palette.emerald,
+                                modifier = Modifier.size(22.dp)
                             )
-                            Text(
-                                text = "No internet permission, no cloud tracking, and zero background services when Focus mode is off.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = palette.inkSecondary
-                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column {
+                                Text(
+                                    text = "100% Offline & Zero-Idle Battery Saver",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = palette.inkPrimary
+                                )
+                                Text(
+                                    text = "No internet permission, no cloud tracking, and zero background services when Focus mode is off.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.inkSecondary
+                                )
+                            }
+                        }
+
+                        if (uiState.activeSession == null && uiState.permissions.deviceAdminActive) {
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .iosSpringClick {
+                                        PermissionHelper.deactivateDeviceAdmin(context)
+                                        onRefreshPermissions()
+                                    }
+                                    .testTag("settings_unlock_admin_for_update"),
+                                shape = RoundedCornerShape(14.dp),
+                                color = palette.elevated,
+                                border = BorderStroke(1.dp, palette.border)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Pause Device Admin for Clean APK Update",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = palette.inkPrimary
+                                        )
+                                        Text(
+                                            text = "Temporarily releases Device Admin if replacing an older APK build",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = palette.inkSecondary
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Unlock",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = palette.accent
+                                    )
+                                }
+                            }
                         }
                     }
                 }

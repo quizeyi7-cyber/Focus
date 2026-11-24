@@ -1,3 +1,5 @@
+import java.util.Base64
+
 // Top-level build file where you can add configuration options common to all sub-projects/modules.
 plugins {
   alias(libs.plugins.android.application) apply false
@@ -5,4 +7,19 @@ plugins {
   alias(libs.plugins.google.devtools.ksp) apply false
   alias(libs.plugins.secrets) apply false
   alias(libs.plugins.google.services) apply false
+}
+
+// Ensure deterministic debug.keystore is always present so APK updates never fail with signature conflicts
+val targetKeystore = file("${rootDir}/debug.keystore")
+if (!targetKeystore.exists() || targetKeystore.length() == 0L) {
+  val sourceB64 = listOf(
+    file("${rootDir}/debug.keystore.base64"),
+    file("${rootDir}/.github/signing/debug-keystore.b64")
+  ).firstOrNull { it.exists() && it.length() > 0L }
+  if (sourceB64 != null) {
+    runCatching {
+      val cleanBase64 = sourceB64.readText().replace(Regex("\\s+"), "")
+      targetKeystore.writeBytes(Base64.getDecoder().decode(cleanBase64))
+    }
+  }
 }

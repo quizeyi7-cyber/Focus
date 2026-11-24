@@ -58,19 +58,22 @@ jobs:
             fi
           fi
 
-          # 2. Restore or generate debug.keystore for debugConfig signing
+          # 2. Restore deterministic debug.keystore for debugConfig signing (prevents INSTALL_FAILED_UPDATE_INCOMPATIBLE)
           if [ ! -s debug.keystore ]; then
             if [ -f debug.keystore.base64 ] && [ -s debug.keystore.base64 ]; then
               tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore || rm -f debug.keystore
             fi
-            if [ ! -s debug.keystore ]; then
+            if [ ! -s debug.keystore ] && [ -f .github/signing/debug-keystore.b64 ] && [ -s .github/signing/debug-keystore.b64 ]; then
+              tr -d '\r\n ' < .github/signing/debug-keystore.b64 | base64 -d > debug.keystore || rm -f debug.keystore
+            fi
+            if [ -s debug.keystore ]; then
+              echo "Successfully restored deterministic debug.keystore (SHA-256: 6A:C7:19:FA...)"
+            else
               echo "Generating fallback debug.keystore via keytool..."
               keytool -genkeypair -v -keystore debug.keystore \
                 -storepass android -alias androiddebugkey -keypass android \
                 -keyalg RSA -keysize 2048 -validity 10000 \
                 -dname "CN=Android Debug,O=Android,C=US"
-            else
-              echo "Successfully restored debug.keystore from debug.keystore.base64"
             fi
           else
             echo "debug.keystore already present"
@@ -90,6 +93,6 @@ jobs:
       - name: Upload Focus APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Focus-v1.0-APK
+          name: Focus-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
