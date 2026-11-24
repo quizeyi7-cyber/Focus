@@ -96,19 +96,21 @@ class InstalledAppsProvider(private val context: Context) {
             )
         }
 
-        val sorted = result.sortedWith(
+        result.sortedWith(
             compareByDescending<InstalledAppInfo> { it.isAllowed }
                 .thenBy { it.label.lowercase() }
         )
+    }
 
-        // Pre-warm icons on IO thread so BlockedAppsScreen LazyColumn scrolling never decodes mid-scroll
-        for (app in sorted.take(120)) {
+    /**
+     * Asynchronously pre-warms app icons on Dispatchers.IO after the UI state is already rendered.
+     */
+    suspend fun prewarmIcons(apps: List<InstalledAppInfo>, limit: Int = 48) = withContext(Dispatchers.IO) {
+        for (app in apps.take(limit)) {
             if (!app.isFocusVirtualApp && AppIconCache.getCached(app.packageName) == null) {
                 AppIconCache.loadIcon(context, app.packageName)
             }
         }
-
-        sorted
     }
 
     /**

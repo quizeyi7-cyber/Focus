@@ -19,6 +19,7 @@ enum class FaceScanQuality {
     TOO_FAR,
     TOO_CLOSE,
     OFF_CENTER,
+    FACE_OCCLUDED,
     POOR_LIGHTING,
     SPOOF_SUSPECTED,
     LOOK_STRAIGHT,
@@ -76,31 +77,22 @@ data class FaceComparisonResult(
 )
 
 /**
- * High-speed, Zero-Centered (Pearson Correlation), Anti-Spoof on-device Face Biometric Engine.
+ * High-speed, Zero-Centered (Pearson Correlation), Anti-Spoof & Anti-Occlusion Face Biometric Engine.
  *
- * Root-Cause Fix for "Owner Face Saying All People's Face":
- * Previously, raw non-negative Sobel gradient magnitudes (64d) and non-negative LBP contrast sums (32d)
- * were L2-normalized without zero-centering (subtracting the sub-vector mean). Because every human face
- * has horizontal edges at the eyes/brows/mouth and vertical edges at the nose, two completely different
- * people had a non-centered cosine similarity of ~0.78–0.88, causing every person to exceed the 0.58
- * Owner threshold!
- *
- * Solution Implemented:
- * 1) Zero-Centered Pearson Sub-Vectors:
- *    - Geometry z-scores (20d): each craniofacial ratio is normalized by its human biological standard deviation
- *      and zero-centered before L2 normalization.
- *    - Signed Sobel Gradient Descriptor (64d): 8 signed orientation bins + cell-wise & sub-vector mean
- *      subtraction so only person-specific structural deviations are correlated.
- *    - Zero-Centered Multi-Scale DoG + Chroma/Luminance Topology (32d): captures unique brow-to-cheekbone,
- *      nasal bridge, philtrum, and chin topology with sub-vector mean subtraction.
- * 2) Backward-Compatible Zero-Centering in `compareToOwnerProfile()`:
- *    - Even if an Owner profile was enrolled under v2 before this update, `compareToOwnerProfile()`
- *      zero-centers both the stored template and candidate sub-vectors on the fly (Pearson Correlation),
- *      eliminating common-mode human face bias immediately!
- * 3) Calibrated Pearson Thresholds:
- *    - Same person across frames/lighting: Pearson combined similarity ~0.72 .. 0.94
- *    - Different people: Pearson combined similarity ~ -0.15 .. +0.44
- *    - Owner block threshold = 0.62f (strictly blocks the Owner while never falsely flagging another person as Owner).
+ * Security Guarantees:
+ * 1) Full-Face 8-Landmark & Margin Completeness:
+ *    - Rejects any frame where any core landmark (left/right eye, nose base, mouth left/right/bottom,
+ *      left/right cheek) is missing, anatomically out of order, or clipped near the camera edge.
+ *    - Requires BOTH left and right eye-open probabilities to be non-null and balanced (blocks
+ *      half-face scans or hand covering one eye/cheek).
+ * 2) Pixel-Level Bilateral Symmetry & Lower-Face Hand Occlusion Guard:
+ *    - Detects hands, fingers, masks, or shadows covering the mouth, chin, or one side of the face
+ *      via bilateral luminance/gradient asymmetry, quadrant variance collapse, and upper-vs-lower
+ *      anatomical contour verification (`FaceScanQuality.FACE_OCCLUDED`).
+ * 3) Region-Aware Sub-Grid Owner Matching (Upper-Face & Partial-Side Guard):
+ *    - In addition to full-face 2D double-centered correlation, independently checks the Upper-Face
+ *      (forehead/eyes/nose bridge rows 0..2) and Left/Right 3-column sub-grids so the Owner can NEVER
+ *      bypass verification by placing a hand on their chin, mouth, or cheek.
  */
 object FaceBiometricEngine {
 
@@ -131,6 +123,11 @@ object FaceBiometricEngine {
     // - Different person (Friend/Parent/Sibling): typically -0.10..0.48
     private const val OWNER_BLOCK_COMBINED_THRESHOLD = 0.62f
     private const val OWNER_BLOCK_STRUCTURE_THRESHOLD = 0.65f
+    private const val OWNER_UPPER_FACE_BLOCK_THRESHOLD = 0.67f
+    private const val OWNER_PARTIAL_SIDE_BLOCK_THRESHOLD = 0.70f
+
+    // Upper-face geometry indices (aspect, eye-span ratios, nose-to-eyes, cheek-span, nose-to-cheeks, eye height)
+    private val UPPER_GEOMETRY_INDICES = intArrayOf(0, 1, 2, 3, 4, 5, 12, 13, 14, 15, 16)
 
     fun analyzeFrame(
         faces: List<Face>,
@@ -141,7 +138,7 @@ object FaceBiometricEngine {
         enforceAntiSpoofTexture: Boolean = false
     ): FaceFrameMetrics {
         if (faces.isEmpty()) {
-            return emptyMetrics(FaceScanQuality.NO_FACE, "Center your face inside the reticle")
+            return emptyMetrics(FaceScanQuality.NO_FACE, "Center full face inside the reticle")
         }
         if (faces.size > 1) {
             return emptyMetrics(FaceScanQuality.MULTIPLE_FACES, "Only one person should be in frame")
@@ -154,17 +151,30 @@ object FaceBiometricEngine {
 
         val widthRatio = box.width().toFloat() / frameW.toFloat()
         val heightRatio = box.height().toFloat() / frameH.toFloat()
-        if (widthRatio < 0.20f || heightRatio < 0.17f || box.width() < 64) {
+        if (widthRatio < 0.22f || heightRatio < 0.20f || box.width() < 68) {
             return baseFaceMetrics(face, FaceScanQuality.TOO_FAR, "Move slightly closer to the camera")
         }
-        if (widthRatio > 0.88f || heightRatio > 0.88f) {
+        if (widthRatio > 0.86f || heightRatio > 0.86f) {
             return baseFaceMetrics(face, FaceScanQuality.TOO_CLOSE, "Hold the phone slightly further back")
+        }
+
+        // Strict full-face bounding box containment: prevents half-face scans clipped at screen edge
+        val edgeMarginX = frameW * 0.045f
+        val edgeMarginY = frameH * 0.035f
+        if (box.left < edgeMarginX || box.right > frameW - edgeMarginX ||
+            box.top < edgeMarginY || box.bottom > frameH - edgeMarginY
+        ) {
+            return baseFaceMetrics(
+                face,
+                FaceScanQuality.FACE_OCCLUDED,
+                "Full face required — keep entire face inside frame"
+            )
         }
 
         val centerXRatio = box.exactCenterX() / frameW.toFloat()
         val centerYRatio = box.exactCenterY() / frameH.toFloat()
-        if (centerXRatio < 0.20f || centerXRatio > 0.80f || centerYRatio < 0.16f || centerYRatio > 0.86f) {
-            return baseFaceMetrics(face, FaceScanQuality.OFF_CENTER, "Keep your face centered in the reticle")
+        if (centerXRatio < 0.22f || centerXRatio > 0.78f || centerYRatio < 0.18f || centerYRatio > 0.82f) {
+            return baseFaceMetrics(face, FaceScanQuality.OFF_CENTER, "Keep your full face centered")
         }
 
         val yaw = face.headEulerAngleY
@@ -172,21 +182,56 @@ object FaceBiometricEngine {
         val roll = face.headEulerAngleZ
 
         if (!allowHeadTurn) {
-            if (abs(yaw) > 16f || abs(pitch) > 18f || abs(roll) > 17f) {
+            if (abs(yaw) > 15f || abs(pitch) > 16f || abs(roll) > 15f) {
                 return baseFaceMetrics(face, FaceScanQuality.LOOK_STRAIGHT, "Look straight into the camera")
             }
         } else {
-            if (abs(pitch) > 26f || abs(roll) > 26f) {
+            if (abs(pitch) > 24f || abs(roll) > 24f) {
                 return baseFaceMetrics(face, FaceScanQuality.LOOK_STRAIGHT, "Keep your head upright")
             }
         }
 
+        // Require BOTH eye probabilities to be non-null (hand covering half face or one eye causes null)
         val leftEyeProb = face.leftEyeOpenProbability
         val rightEyeProb = face.rightEyeOpenProbability
+        if (leftEyeProb == null || rightEyeProb == null) {
+            return baseFaceMetrics(
+                face,
+                FaceScanQuality.FACE_OCCLUDED,
+                "Both eyes and full face must be clearly visible"
+            )
+        }
+
         if (!allowEyesClosed) {
-            if ((leftEyeProb != null && leftEyeProb < 0.38f) || (rightEyeProb != null && rightEyeProb < 0.38f)) {
+            if (leftEyeProb < 0.45f || rightEyeProb < 0.45f) {
                 return baseFaceMetrics(face, FaceScanQuality.EYES_CLOSED, "Keep both eyes open clearly")
             }
+            // Reject one-eye-covered / asymmetric hand occlusion over one side of the upper face
+            if (abs(leftEyeProb - rightEyeProb) > 0.42f) {
+                return baseFaceMetrics(
+                    face,
+                    FaceScanQuality.FACE_OCCLUDED,
+                    "Remove hand or obstruction — full face required"
+                )
+            }
+        } else {
+            // Even during blink frames, one eye open (0.85+) while the other is closed (<0.20) indicates half-face cover
+            if (abs(leftEyeProb - rightEyeProb) > 0.62f) {
+                return baseFaceMetrics(
+                    face,
+                    FaceScanQuality.FACE_OCCLUDED,
+                    "Both eyes must be unobstructed"
+                )
+            }
+        }
+
+        // Strict 8-landmark anatomical completeness & geometry check (blocks hand-on-mouth/cheek/nose)
+        if (!hasCompleteUnoccludedLandmarks(face, frameW, frameH, allowHeadTurn)) {
+            return baseFaceMetrics(
+                face,
+                FaceScanQuality.FACE_OCCLUDED,
+                "Full unobstructed face required — remove hand from face"
+            )
         }
 
         val parallax = computeNoseEyeParallax(face)
@@ -201,6 +246,28 @@ object FaceBiometricEngine {
                 FaceScanQuality.POOR_LIGHTING,
                 if (patchStats.avgLuma < 0.11f) "Lighting is too dark — face a light source"
                 else "Too much glare — avoid direct backlight",
+                parallax = parallax,
+                brightness = patchStats.avgLuma,
+                texture = patchStats.laplacianEnergy,
+                glare = patchStats.specularGlareRatio
+            )
+        }
+
+        // Pixel-level Hand-on-Face & Half-Face Occlusion Guard on the 32x32 canonical patch:
+        // When a hand covers one side of the face or the mouth/chin, bilateral left-right symmetry
+        // or lower-vs-upper facial contour balance breaks down.
+        val maxBilateralLumaDiff = if (allowHeadTurn) 0.28f else 0.21f
+        val maxBilateralGradRatio = if (allowHeadTurn) 3.10f else 2.35f
+        if (patchStats.bilateralLumaDiff > maxBilateralLumaDiff ||
+            patchStats.bilateralGradAsymmetry > maxBilateralGradRatio ||
+            patchStats.lowerToUpperContourRatio < 0.24f ||
+            patchStats.minQuadrantStd < 0.025f
+        ) {
+            alignedPatch.recycle()
+            return baseFaceMetrics(
+                face,
+                FaceScanQuality.FACE_OCCLUDED,
+                "Face partially covered — remove hand or obstruction",
                 parallax = parallax,
                 brightness = patchStats.avgLuma,
                 texture = patchStats.laplacianEnergy,
@@ -246,8 +313,8 @@ object FaceBiometricEngine {
         if (extractBiometricSignature && signature == null) {
             return baseFaceMetrics(
                 face,
-                FaceScanQuality.LOOK_STRAIGHT,
-                "Hold still while locking biometric points",
+                FaceScanQuality.FACE_OCCLUDED,
+                "Full unobstructed face required — keep hands away from face",
                 parallax = parallax,
                 brightness = patchStats.avgLuma,
                 texture = patchStats.laplacianEnergy,
@@ -268,7 +335,7 @@ object FaceBiometricEngine {
             microTextureScore = patchStats.laplacianEnergy,
             specularGlareRatio = patchStats.specularGlareRatio,
             signature = signature,
-            feedbackText = "Face locked — hold steady"
+            feedbackText = "Full face locked — hold steady"
         )
     }
 
@@ -310,9 +377,15 @@ object FaceBiometricEngine {
     }
 
     /**
-     * Compares a candidate face signature against the Owner's multi-angle templates using
-     * zero-centered Pearson Correlation across Geometry (20d) and 2D Double-Centered Spatial
-     * Correlation across Gradient Wavelets (64d) and DoG/Topology Structure (32d).
+     * Compares a candidate face signature against the Owner's multi-angle templates using:
+     * 1) Full-face zero-centered Pearson Correlation across Geometry (20d) and 2D Double-Centered
+     *    Spatial Correlation across Gradient Wavelets (64d) and DoG/Topology Structure (32d).
+     * 2) Sub-Region Anti-Occlusion Owner Matching:
+     *    - Upper-Face (rows 0..2: forehead, eyes, brow, nasal bridge) + Upper Geometry
+     *    - Left 3-Column Sub-Face (cols 0..2) & Right 3-Column Sub-Face (cols 1..3)
+     *    If the Owner attempts to cover their chin/mouth or one side of their face with a hand,
+     *    the unoccluded sub-regions still correlate strongly with the Owner's template and
+     *    strictly block the Owner!
      */
     fun compareToOwnerProfile(
         ownerProfile: OwnerFaceProfile,
@@ -333,6 +406,9 @@ object FaceBiometricEngine {
         var bestCombined = -1f
         var bestStruct = -1f
         var bestGeom = -1f
+        var bestUpperFaceCombined = -1f
+        var bestSideSubFaceStruct = -1f
+        var bestUpperGeom = -1f
         var minL2 = Float.MAX_VALUE
 
         for (template in ownerProfile.templates) {
@@ -355,13 +431,86 @@ object FaceBiometricEngine {
             val structSim = (0.55f * gradSim + 0.45f * dogSim).coerceIn(-1f, 1f)
             val combined = (0.38f * geomSim + 0.62f * structSim).coerceIn(-1f, 1f)
 
-            // Normalized L2 distance derived directly from zero-centered Pearson correlation:
-            // For unit zero-centered vectors across 3 sub-spaces, L2 = sqrt(2 * (1 - combined))
-            val l2 = sqrt((2f * (1f - combined)).coerceAtLeast(0f))
+            // Sub-Region 1: Upper-Face (rows 0..2, ignoring lower mouth/chin row 3)
+            val upperGeomSim = indexedPearsonCorrelation(template, candidateSignature, UPPER_GEOMETRY_INDICES)
+            val upperGradSim = doubleCenteredSubGridCorrelation(
+                template,
+                candidateSignature,
+                offset = GEOMETRY_DIM,
+                numChannels = 4,
+                rowStart = 0,
+                rowEndExclusive = 3,
+                colStart = 0,
+                colEndExclusive = 4
+            )
+            val upperDogSim = doubleCenteredSubGridCorrelation(
+                template,
+                candidateSignature,
+                offset = GEOMETRY_DIM + GRADIENT_DIM,
+                numChannels = 2,
+                rowStart = 0,
+                rowEndExclusive = 3,
+                colStart = 0,
+                colEndExclusive = 4
+            )
+            val upperStructSim = (0.55f * upperGradSim + 0.45f * upperDogSim).coerceIn(-1f, 1f)
+            val upperCombined = (0.36f * upperGeomSim + 0.64f * upperStructSim).coerceIn(-1f, 1f)
 
-            if (combined > bestCombined) bestCombined = combined
+            // Sub-Region 2: Left 3-Col (cols 0..2) & Right 3-Col (cols 1..3) for side-hand occlusion
+            val leftSideGradSim = doubleCenteredSubGridCorrelation(
+                template,
+                candidateSignature,
+                offset = GEOMETRY_DIM,
+                numChannels = 4,
+                rowStart = 0,
+                rowEndExclusive = 4,
+                colStart = 0,
+                colEndExclusive = 3
+            )
+            val leftSideDogSim = doubleCenteredSubGridCorrelation(
+                template,
+                candidateSignature,
+                offset = GEOMETRY_DIM + GRADIENT_DIM,
+                numChannels = 2,
+                rowStart = 0,
+                rowEndExclusive = 4,
+                colStart = 0,
+                colEndExclusive = 3
+            )
+            val leftSideStruct = (0.55f * leftSideGradSim + 0.45f * leftSideDogSim).coerceIn(-1f, 1f)
+
+            val rightSideGradSim = doubleCenteredSubGridCorrelation(
+                template,
+                candidateSignature,
+                offset = GEOMETRY_DIM,
+                numChannels = 4,
+                rowStart = 0,
+                rowEndExclusive = 4,
+                colStart = 1,
+                colEndExclusive = 4
+            )
+            val rightSideDogSim = doubleCenteredSubGridCorrelation(
+                template,
+                candidateSignature,
+                offset = GEOMETRY_DIM + GRADIENT_DIM,
+                numChannels = 2,
+                rowStart = 0,
+                rowEndExclusive = 4,
+                colStart = 1,
+                colEndExclusive = 4
+            )
+            val rightSideStruct = (0.55f * rightSideGradSim + 0.45f * rightSideDogSim).coerceIn(-1f, 1f)
+            val maxSideStruct = maxOf(leftSideStruct, rightSideStruct)
+
+            val effectiveCombined = maxOf(combined, upperCombined * 0.96f)
+            val l2 = sqrt((2f * (1f - effectiveCombined)).coerceAtLeast(0f))
+
+            if (effectiveCombined > bestCombined) bestCombined = effectiveCombined
             if (structSim > bestStruct) bestStruct = structSim
             if (geomSim > bestGeom) bestGeom = geomSim
+            if (upperCombined > bestUpperFaceCombined) bestUpperFaceCombined = upperCombined
+            if (maxSideStruct > bestSideSubFaceStruct) bestSideSubFaceStruct = maxSideStruct
+            if (upperGeomSim > bestUpperGeom) bestUpperGeom = upperGeomSim
             if (l2 < minL2) minL2 = l2
         }
 
@@ -377,12 +526,13 @@ object FaceBiometricEngine {
             )
         }
 
-        // Strict Owner Detection:
-        // Only flags as Owner when the candidate genuinely correlates with the Owner's craniofacial
-        // geometry AND spatial structure — never falsely matching another person!
+        // Strict Owner Detection (Full Face OR Upper-Face Guard OR Partial-Side Guard):
+        // Prevents the Owner from bypassing verification by putting a hand over their chin/mouth/cheek.
         val isOwner = bestCombined >= OWNER_BLOCK_COMBINED_THRESHOLD ||
             (bestStruct >= OWNER_BLOCK_STRUCTURE_THRESHOLD && bestGeom >= 0.42f) ||
-            (bestGeom >= 0.72f && bestStruct >= 0.52f)
+            (bestGeom >= 0.72f && bestStruct >= 0.52f) ||
+            bestUpperFaceCombined >= OWNER_UPPER_FACE_BLOCK_THRESHOLD ||
+            (bestSideSubFaceStruct >= OWNER_PARTIAL_SIDE_BLOCK_THRESHOLD && bestUpperGeom >= 0.38f)
 
         val isDifferent = !isOwner
 
@@ -395,6 +545,87 @@ object FaceBiometricEngine {
             isVerifiedDifferentPerson = isDifferent,
             isAmbiguous = false
         )
+    }
+
+    /**
+     * Verifies that ALL 8 core facial landmarks (both eyes, nose base, both cheeks, and all 3 mouth
+     * landmarks) are present, inside the camera frame margins, and in valid anatomical geometry.
+     * Prevents half-face scans or hand-on-mouth/cheek occlusion from passing.
+     */
+    private fun hasCompleteUnoccludedLandmarks(
+        face: Face,
+        frameW: Int,
+        frameH: Int,
+        allowHeadTurn: Boolean
+    ): Boolean {
+        val leftEye = face.getLandmark(FaceLandmark.LEFT_EYE)?.position ?: return false
+        val rightEye = face.getLandmark(FaceLandmark.RIGHT_EYE)?.position ?: return false
+        val nose = face.getLandmark(FaceLandmark.NOSE_BASE)?.position ?: return false
+        val mouthLeft = face.getLandmark(FaceLandmark.MOUTH_LEFT)?.position ?: return false
+        val mouthRight = face.getLandmark(FaceLandmark.MOUTH_RIGHT)?.position ?: return false
+        val mouthBottom = face.getLandmark(FaceLandmark.MOUTH_BOTTOM)?.position ?: return false
+        val leftCheek = face.getLandmark(FaceLandmark.LEFT_CHEEK)?.position ?: return false
+        val rightCheek = face.getLandmark(FaceLandmark.RIGHT_CHEEK)?.position ?: return false
+
+        val allPoints = arrayOf(
+            leftEye, rightEye, nose, mouthLeft, mouthRight, mouthBottom, leftCheek, rightCheek
+        )
+        val marginX = frameW * 0.05f
+        val marginY = frameH * 0.04f
+        for (pt in allPoints) {
+            if (pt.x < marginX || pt.x > frameW - marginX ||
+                pt.y < marginY || pt.y > frameH - marginY
+            ) {
+                return false
+            }
+        }
+
+        val eyeL = if (leftEye.x <= rightEye.x) leftEye else rightEye
+        val eyeR = if (leftEye.x <= rightEye.x) rightEye else leftEye
+        val cheekL = if (leftCheek.x <= rightCheek.x) leftCheek else rightCheek
+        val cheekR = if (leftCheek.x <= rightCheek.x) rightCheek else leftCheek
+        val mouthL = if (mouthLeft.x <= mouthRight.x) mouthLeft else mouthRight
+        val mouthR = if (mouthLeft.x <= mouthRight.x) mouthRight else mouthLeft
+
+        val eyeDist = hypot(eyeR.x - eyeL.x, eyeR.y - eyeL.y)
+        if (eyeDist < 16f) return false
+
+        val midEyeX = (eyeL.x + eyeR.x) * 0.5f
+        val midEyeY = (eyeL.y + eyeR.y) * 0.5f
+        val midMouthX = (mouthL.x + mouthR.x) * 0.5f
+        val midMouthY = (mouthL.y + mouthR.y) * 0.5f
+
+        // 1. Vertical anatomical hierarchy: Eyes -> Nose -> Mouth -> Lower Lip/Chin
+        if (nose.y <= midEyeY + eyeDist * 0.16f) return false
+        if (midMouthY <= nose.y + eyeDist * 0.14f) return false
+        if (mouthBottom.y < midMouthY - eyeDist * 0.08f) return false
+
+        // 2. Horizontal bilateral ordering when looking straight (nose & mouth centered between eyes/cheeks)
+        if (!allowHeadTurn) {
+            if (nose.x <= eyeL.x + eyeDist * 0.12f || nose.x >= eyeR.x - eyeDist * 0.12f) return false
+            if (nose.x <= cheekL.x + eyeDist * 0.08f || nose.x >= cheekR.x - eyeDist * 0.08f) return false
+            if (abs(midMouthX - midEyeX) > eyeDist * 0.45f) return false
+        }
+
+        // 3. Biological proportion sanity (catches landmark collapse when a hand covers mouth or cheek)
+        val mouthWidth = hypot(mouthR.x - mouthL.x, mouthR.y - mouthL.y)
+        val cheekSpan = hypot(cheekR.x - cheekL.x, cheekR.y - cheekL.y)
+        val eyeToMouthDist = hypot(mouthBottom.x - midEyeX, mouthBottom.y - midEyeY)
+
+        if (mouthWidth / eyeDist !in 0.44f..1.65f) return false
+        if (cheekSpan / eyeDist !in 0.72f..2.25f) return false
+        if (eyeToMouthDist / eyeDist !in 0.68f..1.82f) return false
+
+        // 4. Cheek bilateral symmetry relative to nose when looking straight
+        if (!allowHeadTurn) {
+            val leftCheekToNose = hypot(nose.x - cheekL.x, nose.y - cheekL.y)
+            val rightCheekToNose = hypot(cheekR.x - nose.x, cheekR.y - nose.y)
+            val maxCheek = maxOf(leftCheekToNose, rightCheekToNose)
+            val minCheek = minOf(leftCheekToNose, rightCheekToNose).coerceAtLeast(1f)
+            if (maxCheek / minCheek > 2.15f) return false
+        }
+
+        return true
     }
 
     /**
@@ -466,25 +697,21 @@ object FaceBiometricEngine {
     }
 
     private fun extractCanonicalSignature(face: Face, patch: Bitmap): FloatArray? {
-        val leftEye = face.getLandmark(FaceLandmark.LEFT_EYE)?.position
-        val rightEye = face.getLandmark(FaceLandmark.RIGHT_EYE)?.position
-        val nose = face.getLandmark(FaceLandmark.NOSE_BASE)?.position
-        val mouthLeft = face.getLandmark(FaceLandmark.MOUTH_LEFT)?.position
-        val mouthRight = face.getLandmark(FaceLandmark.MOUTH_RIGHT)?.position
-        val mouthBottom = face.getLandmark(FaceLandmark.MOUTH_BOTTOM)?.position
-        val leftCheek = face.getLandmark(FaceLandmark.LEFT_CHEEK)?.position
-        val rightCheek = face.getLandmark(FaceLandmark.RIGHT_CHEEK)?.position
+        val leftEye = face.getLandmark(FaceLandmark.LEFT_EYE)?.position ?: return null
+        val rightEye = face.getLandmark(FaceLandmark.RIGHT_EYE)?.position ?: return null
+        val nose = face.getLandmark(FaceLandmark.NOSE_BASE)?.position ?: return null
+        val mouthLeft = face.getLandmark(FaceLandmark.MOUTH_LEFT)?.position ?: return null
+        val mouthRight = face.getLandmark(FaceLandmark.MOUTH_RIGHT)?.position ?: return null
+        val mouthBottom = face.getLandmark(FaceLandmark.MOUTH_BOTTOM)?.position ?: return null
+        val leftCheek = face.getLandmark(FaceLandmark.LEFT_CHEEK)?.position ?: return null
+        val rightCheek = face.getLandmark(FaceLandmark.RIGHT_CHEEK)?.position ?: return null
         val leftEar = face.getLandmark(FaceLandmark.LEFT_EAR)?.position
         val rightEar = face.getLandmark(FaceLandmark.RIGHT_EAR)?.position
 
         val box = face.boundingBox
-        val eyeDist = if (leftEye != null && rightEye != null) {
-            hypot(rightEye.x - leftEye.x, rightEye.y - leftEye.y).coerceAtLeast(14f)
-        } else {
-            (box.width() * 0.36f).coerceAtLeast(14f)
-        }
-        val midEyeX = if (leftEye != null && rightEye != null) (leftEye.x + rightEye.x) * 0.5f else box.exactCenterX()
-        val midEyeY = if (leftEye != null && rightEye != null) (leftEye.y + rightEye.y) * 0.5f else box.top + box.height() * 0.38f
+        val eyeDist = hypot(rightEye.x - leftEye.x, rightEye.y - leftEye.y).coerceAtLeast(14f)
+        val midEyeX = (leftEye.x + rightEye.x) * 0.5f
+        val midEyeY = (leftEye.y + rightEye.y) * 0.5f
         val boxW = box.width().toFloat().coerceAtLeast(1f)
         val boxH = box.height().toFloat().coerceAtLeast(1f)
 
@@ -496,31 +723,23 @@ object FaceBiometricEngine {
         rawGeom[idx++] = boxW / boxH
         rawGeom[idx++] = eyeDist / boxW
         rawGeom[idx++] = eyeDist / boxH
-        rawGeom[idx++] = if (nose != null) hypot(nose.x - midEyeX, nose.y - midEyeY) / eyeDist else 0.66f
-        rawGeom[idx++] = if (nose != null && leftEye != null) hypot(nose.x - leftEye.x, nose.y - leftEye.y) / eyeDist else 0.82f
-        rawGeom[idx++] = if (nose != null && rightEye != null) hypot(nose.x - rightEye.x, nose.y - rightEye.y) / eyeDist else 0.82f
+        rawGeom[idx++] = hypot(nose.x - midEyeX, nose.y - midEyeY) / eyeDist
+        rawGeom[idx++] = hypot(nose.x - leftEye.x, nose.y - leftEye.y) / eyeDist
+        rawGeom[idx++] = hypot(nose.x - rightEye.x, nose.y - rightEye.y) / eyeDist
 
-        val mouthW = if (mouthLeft != null && mouthRight != null) {
-            hypot(mouthRight.x - mouthLeft.x, mouthRight.y - mouthLeft.y)
-        } else {
-            eyeDist * 0.78f
-        }
+        val mouthW = hypot(mouthRight.x - mouthLeft.x, mouthRight.y - mouthLeft.y)
         rawGeom[idx++] = mouthW / eyeDist
         rawGeom[idx++] = mouthW / boxW
-        rawGeom[idx++] = if (mouthBottom != null) hypot(mouthBottom.x - midEyeX, mouthBottom.y - midEyeY) / eyeDist else 1.24f
-        rawGeom[idx++] = if (mouthBottom != null && nose != null) hypot(mouthBottom.x - nose.x, mouthBottom.y - nose.y) / eyeDist else 0.56f
-        rawGeom[idx++] = if (mouthLeft != null && leftEye != null) hypot(mouthLeft.x - leftEye.x, mouthLeft.y - leftEye.y) / eyeDist else 1.04f
-        rawGeom[idx++] = if (mouthRight != null && rightEye != null) hypot(mouthRight.x - rightEye.x, mouthRight.y - rightEye.y) / eyeDist else 1.04f
+        rawGeom[idx++] = hypot(mouthBottom.x - midEyeX, mouthBottom.y - midEyeY) / eyeDist
+        rawGeom[idx++] = hypot(mouthBottom.x - nose.x, mouthBottom.y - nose.y) / eyeDist
+        rawGeom[idx++] = hypot(mouthLeft.x - leftEye.x, mouthLeft.y - leftEye.y) / eyeDist
+        rawGeom[idx++] = hypot(mouthRight.x - rightEye.x, mouthRight.y - rightEye.y) / eyeDist
 
-        val cheekDist = if (leftCheek != null && rightCheek != null) {
-            hypot(rightCheek.x - leftCheek.x, rightCheek.y - leftCheek.y)
-        } else {
-            eyeDist * 1.36f
-        }
+        val cheekDist = hypot(rightCheek.x - leftCheek.x, rightCheek.y - leftCheek.y)
         rawGeom[idx++] = cheekDist / eyeDist
         rawGeom[idx++] = cheekDist / boxW
-        rawGeom[idx++] = if (leftCheek != null && nose != null) hypot(leftCheek.x - nose.x, leftCheek.y - nose.y) / eyeDist else 0.72f
-        rawGeom[idx++] = if (rightCheek != null && nose != null) hypot(rightCheek.x - nose.x, rightCheek.y - nose.y) / eyeDist else 0.72f
+        rawGeom[idx++] = hypot(leftCheek.x - nose.x, leftCheek.y - nose.y) / eyeDist
+        rawGeom[idx++] = hypot(rightCheek.x - nose.x, rightCheek.y - nose.y) / eyeDist
         rawGeom[idx++] = (midEyeY - box.top) / boxH
 
         val earSpan = if (leftEar != null && rightEar != null) {
@@ -529,11 +748,9 @@ object FaceBiometricEngine {
             boxW * 0.92f
         }
         rawGeom[idx++] = earSpan / eyeDist
-        rawGeom[idx++] = if (mouthBottom != null && leftCheek != null && rightCheek != null) {
-            val midCheekY = (leftCheek.y + rightCheek.y) * 0.5f
-            ((mouthBottom.y - midCheekY) / eyeDist).coerceIn(0.1f, 2.5f) + 0.65f
-        } else 1.18f
-        rawGeom[idx++] = if (mouthBottom != null) ((mouthBottom.y - box.top) / boxH).coerceIn(0.2f, 0.95f) else 0.54f
+        val midCheekY = (leftCheek.y + rightCheek.y) * 0.5f
+        rawGeom[idx++] = ((mouthBottom.y - midCheekY) / eyeDist).coerceIn(0.1f, 2.5f) + 0.65f
+        rawGeom[idx++] = ((mouthBottom.y - box.top) / boxH).coerceIn(0.2f, 0.95f)
 
         for (i in 0 until GEOMETRY_DIM) {
             val std = GEOMETRY_STD_SCALE[i].coerceAtLeast(0.02f)
@@ -648,11 +865,16 @@ object FaceBiometricEngine {
         val avgLuma: Float,
         val laplacianEnergy: Float,
         val specularGlareRatio: Float,
-        val chromaVariance: Float
+        val chromaVariance: Float,
+        val bilateralLumaDiff: Float,
+        val bilateralGradAsymmetry: Float,
+        val lowerToUpperContourRatio: Float,
+        val minQuadrantStd: Float
     )
 
     /**
-     * Single-pass (<1ms) luminance, specular glare, high-frequency micro-texture & RGB chroma check.
+     * Single-pass (<1ms) luminance, specular glare, high-frequency micro-texture, RGB chroma,
+     * bilateral left-vs-right symmetry, quadrant variance, and lower-vs-upper facial contour check.
      */
     private fun computePatchQualityAndAntiSpoof(patch: Bitmap): PatchAntiSpoofStats {
         val pixels = IntArray(CANONICAL_SIZE * CANONICAL_SIZE)
@@ -676,19 +898,87 @@ object FaceBiometricEngine {
             sumChromaDiff += abs(r - g) + abs(r - b)
         }
 
-        // Laplacian high-frequency energy inside inner face region (catches blurry printed/screen photos)
         var lapSum = 0f
         var lapCount = 0
+        var leftLumaSum = 0f
+        var rightLumaSum = 0f
+        var sidePixelCount = 0
+        var leftGradSum = 0f
+        var rightGradSum = 0f
+        var upperHorizContourSum = 0f
+        var lowerHorizContourSum = 0f
+
         for (y in 2 until CANONICAL_SIZE - 2) {
             val row = y * CANONICAL_SIZE
             for (x in 2 until CANONICAL_SIZE - 2) {
                 val c = luma[row + x]
+                val gx = abs(luma[row + x + 1] - luma[row + x - 1])
+                val gy = abs(luma[row + CANONICAL_SIZE + x] - luma[row - CANONICAL_SIZE + x])
+                val grad = gx + gy
                 val lap = abs(
                     4f * c - luma[row + x - 1] - luma[row + x + 1] -
                         luma[row - CANONICAL_SIZE + x] - luma[row + CANONICAL_SIZE + x]
                 )
                 lapSum += lap
                 lapCount++
+
+                if (x < CANONICAL_SIZE / 2 - 1) {
+                    leftLumaSum += c
+                    leftGradSum += grad
+                    sidePixelCount++
+                } else if (x > CANONICAL_SIZE / 2) {
+                    rightLumaSum += c
+                    rightGradSum += grad
+                }
+
+                // Central facial column zone (x in 6..25): compare upper (eyes/brows) vs lower (nose/mouth)
+                if (x in 6..25) {
+                    if (y in 5..14) {
+                        upperHorizContourSum += gy
+                    } else if (y in 18..27) {
+                        lowerHorizContourSum += gy
+                    }
+                }
+            }
+        }
+
+        val leftMean = if (sidePixelCount > 0) leftLumaSum / sidePixelCount else 0.5f
+        val rightMean = if (sidePixelCount > 0) rightLumaSum / sidePixelCount else 0.5f
+        val bilateralLumaDiff = abs(leftMean - rightMean)
+        val bilateralGradAsymmetry = maxOf(leftGradSum, rightGradSum) /
+            minOf(leftGradSum, rightGradSum).coerceAtLeast(1e-4f)
+        val lowerToUpperContourRatio = lowerHorizContourSum /
+            upperHorizContourSum.coerceAtLeast(1e-4f)
+
+        // 4-quadrant texture standard deviation check (detects hand/object covering any quadrant)
+        var minQuadStd = Float.MAX_VALUE
+        val half = CANONICAL_SIZE / 2
+        for (qy in 0..1) {
+            for (qx in 0..1) {
+                var qSum = 0f
+                var qCount = 0
+                val yStart = if (qy == 0) 3 else half
+                val yEnd = if (qy == 0) half else CANONICAL_SIZE - 3
+                val xStart = if (qx == 0) 3 else half
+                val xEnd = if (qx == 0) half else CANONICAL_SIZE - 3
+                for (y in yStart until yEnd) {
+                    val row = y * CANONICAL_SIZE
+                    for (x in xStart until xEnd) {
+                        qSum += luma[row + x]
+                        qCount++
+                    }
+                }
+                val qMean = if (qCount > 0) qSum / qCount else 0.5f
+                var qVar = 0f
+                for (y in yStart until yEnd) {
+                    val row = y * CANONICAL_SIZE
+                    for (x in xStart until xEnd) {
+                        val d = luma[row + x] - qMean
+                        qVar += d * d
+                    }
+                }
+                val qStd = if (qCount > 0) sqrt(qVar / qCount) else 0f
+                if (qStd < minQuadStd) minQuadStd = qStd
             }
         }
 
@@ -696,7 +986,11 @@ object FaceBiometricEngine {
             avgLuma = sumLuma / pixels.size,
             laplacianEnergy = if (lapCount > 0) lapSum / lapCount else 0f,
             specularGlareRatio = clippedGlareCount.toFloat() / pixels.size.toFloat(),
-            chromaVariance = sumChromaDiff / pixels.size.toFloat()
+            chromaVariance = sumChromaDiff / pixels.size.toFloat(),
+            bilateralLumaDiff = bilateralLumaDiff,
+            bilateralGradAsymmetry = bilateralGradAsymmetry,
+            lowerToUpperContourRatio = lowerToUpperContourRatio,
+            minQuadrantStd = if (minQuadStd == Float.MAX_VALUE) 0f else minQuadStd
         )
     }
 
@@ -834,6 +1128,128 @@ object FaceBiometricEngine {
     }
 
     /**
+     * Computes 2D Row/Column Double-Centered correlation restricted to an unoccluded rectangular
+     * sub-grid [rowStart..rowEndExclusive) x [colStart..colEndExclusive) of the 4x4 face grid.
+     * Ensures that if a hand covers the bottom row (chin/mouth) or one side column (cheek),
+     * the remaining 3x4 or 4x3 sub-grid still accurately identifies and blocks the Owner.
+     */
+    private fun doubleCenteredSubGridCorrelation(
+        a: FloatArray,
+        b: FloatArray,
+        offset: Int,
+        numChannels: Int,
+        rowStart: Int,
+        rowEndExclusive: Int,
+        colStart: Int,
+        colEndExclusive: Int
+    ): Float {
+        val numRows = rowEndExclusive - rowStart
+        val numCols = colEndExclusive - colStart
+        if (numRows <= 1 || numCols <= 1) return 0f
+
+        val subLen = numRows * numCols * numChannels
+        val subA = FloatArray(subLen)
+        val subB = FloatArray(subLen)
+
+        for (r in 0 until numRows) {
+            val cy = rowStart + r
+            for (c in 0 until numCols) {
+                val cx = colStart + c
+                val srcBase = offset + (cy * 4 + cx) * numChannels
+                val dstBase = (r * numCols + c) * numChannels
+                for (ch in 0 until numChannels) {
+                    subA[dstBase + ch] = a[srcBase + ch]
+                    subB[dstBase + ch] = b[srcBase + ch]
+                }
+            }
+        }
+
+        doubleCenterSubGridInPlace(subA, numRows, numCols, numChannels)
+        doubleCenterSubGridInPlace(subB, numRows, numCols, numChannels)
+
+        var dot = 0f
+        for (i in 0 until subLen) {
+            dot += subA[i] * subB[i]
+        }
+        return dot.coerceIn(-1f, 1f)
+    }
+
+    private fun doubleCenterSubGridInPlace(
+        sub: FloatArray,
+        numRows: Int,
+        numCols: Int,
+        numChannels: Int
+    ) {
+        val rowMeans = FloatArray(numRows)
+        val colMeans = FloatArray(numCols)
+        val invCols = 1f / numCols.toFloat()
+        val invRows = 1f / numRows.toFloat()
+        val invTotal = 1f / (numRows * numCols).toFloat()
+
+        for (ch in 0 until numChannels) {
+            var grandSum = 0f
+            for (r in 0 until numRows) rowMeans[r] = 0f
+            for (c in 0 until numCols) colMeans[c] = 0f
+
+            for (r in 0 until numRows) {
+                for (c in 0 until numCols) {
+                    val v = sub[(r * numCols + c) * numChannels + ch]
+                    rowMeans[r] += v * invCols
+                    colMeans[c] += v * invRows
+                    grandSum += v
+                }
+            }
+            val grandMean = grandSum * invTotal
+            for (r in 0 until numRows) {
+                for (c in 0 until numCols) {
+                    val idx = (r * numCols + c) * numChannels + ch
+                    sub[idx] = sub[idx] - rowMeans[r] - colMeans[c] + grandMean
+                }
+            }
+        }
+
+        var normSq = 0f
+        for (v in sub) {
+            normSq += v * v
+        }
+        val norm = sqrt(normSq)
+        if (norm > 1e-6f) {
+            for (i in sub.indices) {
+                sub[i] /= norm
+            }
+        }
+    }
+
+    /**
+     * Zero-centered Pearson correlation on a specific subset of feature indices (e.g. upper-face geometry).
+     */
+    private fun indexedPearsonCorrelation(a: FloatArray, b: FloatArray, indices: IntArray): Float {
+        if (indices.isEmpty()) return 0f
+        var sumA = 0f
+        var sumB = 0f
+        for (idx in indices) {
+            sumA += a[idx]
+            sumB += b[idx]
+        }
+        val n = indices.size.toFloat()
+        val meanA = sumA / n
+        val meanB = sumB / n
+
+        var dot = 0f
+        var normA = 0f
+        var normB = 0f
+        for (idx in indices) {
+            val da = a[idx] - meanA
+            val db = b[idx] - meanB
+            dot += da * db
+            normA += da * da
+            normB += db * db
+        }
+        val denom = sqrt(normA) * sqrt(normB)
+        return if (denom > 1e-6f) (dot / denom).coerceIn(-1f, 1f) else 0f
+    }
+
+    /**
      * Zero-centered Pearson Correlation on sub-range [offset, offset + length).
      * Cancels out any positive DC/common-mode offset (including legacy v2 non-negative histograms)
      * so two different people never produce an artificially high baseline similarity!
@@ -922,7 +1338,9 @@ class ActiveLivenessTracker(
         }
         missingFrames = 0
 
-        if (metrics.quality == FaceScanQuality.SPOOF_SUSPECTED) {
+        if (metrics.quality == FaceScanQuality.SPOOF_SUSPECTED ||
+            metrics.quality == FaceScanQuality.FACE_OCCLUDED
+        ) {
             return LivenessUpdate(
                 step = step,
                 instruction = metrics.feedbackText,

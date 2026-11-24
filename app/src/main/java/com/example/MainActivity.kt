@@ -42,7 +42,7 @@ import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -84,8 +84,8 @@ class MainActivity : ComponentActivity() {
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
             val isLightTheme = uiState.selectedTheme.isLight
 
-            // Dynamically adapt system status/navigation bar contrast to active theme (dark vs Arctic Frost)
-            SideEffect {
+            // Only update system bar contrast when theme lightness actually changes
+            LaunchedEffect(isLightTheme) {
                 if (isLightTheme) {
                     enableEdgeToEdge(
                         statusBarStyle = SystemBarStyle.light(
@@ -122,7 +122,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (viewModel.repository.lockStore.isSessionActive()) {
+        if (viewModel.repository.lockStore.isSessionActiveFast()) {
             suppressReturnTransition()
         }
     }
@@ -130,11 +130,11 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         FocusOverlayController.onMainActivityResumed(this)
-        if (viewModel.repository.lockStore.isSessionActive()) {
+        if (viewModel.repository.lockStore.isSessionActiveFast()) {
             suppressReturnTransition()
         }
         PermissionHelper.clearExternalNavigationFlag()
-        viewModel.refreshPermissions()
+        viewModel.onActivityResumedRefresh()
     }
 
     override fun onPause() {
@@ -145,7 +145,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         val store = viewModel.repository.lockStore
-        if (!store.isSessionActive()) {
+        if (!store.isSessionActiveFast()) {
             // Zero background footprint & ensure Do Not Disturb is OFF when Focus mode is OFF
             FocusWatchdogReceiver.cancel(applicationContext)
             FocusMonitorService.stopIfInactive(applicationContext)
@@ -448,7 +448,10 @@ private fun FocusAppTabContent(
                 onRefreshPermissions = viewModel::refreshPermissions,
                 onOpenReEnrollFace = { viewModel.setReEnrollFaceOpen(true) },
                 onCloseReEnrollFace = { viewModel.setReEnrollFaceOpen(false) },
-                onOwnerFaceReEnrolled = viewModel::onOwnerFaceEnrolled
+                onOwnerFaceReEnrolled = viewModel::onOwnerFaceEnrolled,
+                onActivateDeviceOwnerViaShizuku = viewModel::activateDeviceOwnerViaShizuku,
+                onRemoveDeviceOwnerDpc = viewModel::removeDeviceOwnerDpc,
+                onClearDpcStatusMessage = viewModel::clearDpcStatusMessage
             )
         }
     }

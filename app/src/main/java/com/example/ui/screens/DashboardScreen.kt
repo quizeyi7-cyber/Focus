@@ -260,10 +260,13 @@ fun FocusSanctuaryScreen(
                         )
                         Spacer(modifier = Modifier.width(5.dp))
                         Text(
-                            text = if (uiState.permissions.allRequiredGranted) {
-                                "Shield Ready"
-                            } else {
-                                "${uiState.permissions.coreGrantedCount}/${uiState.permissions.coreTotalCount} Perms"
+                            text = when {
+                                uiState.permissions.isDeviceOwnerActive && uiState.permissions.allRequiredGranted ->
+                                    "DPC + Shield Ready"
+                                uiState.permissions.allRequiredGranted ->
+                                    "Shield Ready"
+                                else ->
+                                    "${uiState.permissions.coreGrantedCount}/${uiState.permissions.coreTotalCount} Perms"
                             },
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
@@ -414,7 +417,7 @@ fun FocusSanctuaryScreen(
                                 )
                                 Spacer(modifier = Modifier.width(5.dp))
                                 Text(
-                                    text = if (showCustomTimerControls) "Hide Steppers" else "Show Steppers",
+                                    text = "Timer",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = palette.inkPrimary
@@ -805,9 +808,9 @@ fun FocusSanctuaryScreen(
                         }
                     }
 
-                    // 3. Bottom Action Button ("Enable Strict Focus Mode") — Always 100% Accessible
+                    // 3. Bottom Action Button ("Start Focus") — Always 100% Accessible
                     FocusGradientButton(
-                        text = "Enable Strict Focus Mode",
+                        text = "Start Focus",
                         onClick = {
                             if (uiState.permissions.allRequiredGranted) {
                                 showConfirmStartDialog = true

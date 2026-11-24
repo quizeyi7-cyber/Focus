@@ -127,4 +127,75 @@ class ExampleUnitTest {
             assertTrue(result.isVerifiedDifferentPerson)
         }
     }
+
+    @Test
+    fun ownerWithHandCoveringMouthOrHalfFace_isStillDetectedAndBlocked() {
+        val ownerCenter = buildPersonSignature(personSeed = 3001L)
+        val noiseRng = Random(4444L)
+        val ownerLeft = FloatArray(FaceBiometricEngine.TOTAL_DIM) { i ->
+            ownerCenter[i] * 0.93f + 0.07f * noiseRng.nextGaussian().toFloat()
+        }
+        val ownerRight = FloatArray(FaceBiometricEngine.TOTAL_DIM) { i ->
+            ownerCenter[i] * 0.92f + 0.08f * noiseRng.nextGaussian().toFloat()
+        }
+
+        val profile = FaceBiometricEngine.buildOwnerProfile(
+            centerSamples = listOf(ownerCenter),
+            leftSamples = listOf(ownerLeft),
+            rightSamples = listOf(ownerRight)
+        )
+
+        // Case A: Owner covers mouth/chin with hand (corrupting lower-face mouth/chin geometry indices 6..11, 18, 19
+        // and bottom row cy=3 of both 4x4 gradient and structure grids)
+        val handOnMouthProbe = FloatArray(FaceBiometricEngine.TOTAL_DIM) { i ->
+            ownerCenter[i] * 0.90f + 0.10f * noiseRng.nextGaussian().toFloat()
+        }
+        val occludedGeoIndices = intArrayOf(6, 7, 8, 9, 10, 11, 18, 19)
+        for (idx in occludedGeoIndices) {
+            handOnMouthProbe[idx] = -2.8f + noiseRng.nextGaussian().toFloat()
+        }
+        val gradOffset = FaceBiometricEngine.GEOMETRY_DIM
+        val structOffset = FaceBiometricEngine.GEOMETRY_DIM + FaceBiometricEngine.GRADIENT_DIM
+        for (cx in 0 until 4) {
+            for (ch in 0 until 4) {
+                handOnMouthProbe[gradOffset + (3 * 4 + cx) * 4 + ch] = -3.2f + noiseRng.nextGaussian().toFloat()
+            }
+            for (ch in 0 until 2) {
+                handOnMouthProbe[structOffset + (3 * 4 + cx) * 2 + ch] = -3.0f + noiseRng.nextGaussian().toFloat()
+            }
+        }
+
+        val handOnMouthResult = FaceBiometricEngine.compareToOwnerProfile(profile, handOnMouthProbe)
+        assertTrue(
+            "Owner covering mouth/chin with hand must STILL be detected as Owner via upper-face sub-grid matching (sim=${handOnMouthResult.maxCombinedSimilarity})",
+            handOnMouthResult.isOwnerFace
+        )
+        assertFalse(
+            "Owner covering mouth/chin with hand must NEVER bypass as different person",
+            handOnMouthResult.isVerifiedDifferentPerson
+        )
+
+        // Case B: Owner covers one side of face (col cx=3 corrupted by hand)
+        val handOnCheekProbe = FloatArray(FaceBiometricEngine.TOTAL_DIM) { i ->
+            ownerCenter[i] * 0.90f + 0.10f * noiseRng.nextGaussian().toFloat()
+        }
+        for (cy in 0 until 4) {
+            for (ch in 0 until 4) {
+                handOnCheekProbe[gradOffset + (cy * 4 + 3) * 4 + ch] = 3.5f + noiseRng.nextGaussian().toFloat()
+            }
+            for (ch in 0 until 2) {
+                handOnCheekProbe[structOffset + (cy * 4 + 3) * 2 + ch] = -3.5f + noiseRng.nextGaussian().toFloat()
+            }
+        }
+
+        val handOnCheekResult = FaceBiometricEngine.compareToOwnerProfile(profile, handOnCheekProbe)
+        assertTrue(
+            "Owner covering cheek/side of face with hand must STILL be detected as Owner via 3-column sub-grid matching (sim=${handOnCheekResult.maxCombinedSimilarity})",
+            handOnCheekResult.isOwnerFace
+        )
+        assertFalse(
+            "Owner covering cheek/side of face must NEVER bypass as different person",
+            handOnCheekResult.isVerifiedDifferentPerson
+        )
+    }
 }

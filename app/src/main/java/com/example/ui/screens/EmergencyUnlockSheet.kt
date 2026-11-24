@@ -114,9 +114,9 @@ fun EmergencyUnlockOverlay(
                         )
                         Text(
                             text = if (uiState.unlockStage == UnlockStage.PEER_FACE_SCAN) {
-                                "Step 1 of 2 • Fast Live Anti-Spoof Peer Scan"
+                                "Step 1 of 2 • Peer Face Scan"
                             } else {
-                                "Step 2 of 2 • Enter 6-Digit Screen Code"
+                                "Step 2 of 2 • Verification Code"
                             },
                             style = MaterialTheme.typography.labelMedium,
                             color = if (uiState.unlockStage == UnlockStage.PEER_FACE_SCAN) {
@@ -157,31 +157,31 @@ fun EmergencyUnlockOverlay(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Surface(
-                                shape = RoundedCornerShape(18.dp),
+                                shape = RoundedCornerShape(16.dp),
                                 color = palette.coralContainer.copy(alpha = 0.78f),
                                 border = BorderStroke(1.dp, palette.coral.copy(alpha = 0.48f)),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(14.dp),
+                                    modifier = Modifier.padding(12.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Block,
                                         contentDescription = null,
                                         tint = palette.coral,
-                                        modifier = Modifier.size(20.dp)
+                                        modifier = Modifier.size(18.dp)
                                     )
-                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = "Owner face, photos & phone screens are BLOCKED. Ask another live person to blink & turn slightly.",
+                                        text = "Ask another person to show their full face, blink, and turn slightly.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = palette.inkPrimary
                                     )
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(16.dp))
+                            Spacer(modifier = Modifier.height(14.dp))
 
                             if (uiState.permissions.cameraGranted) {
                                 FaceScannerView(
@@ -192,7 +192,7 @@ fun EmergencyUnlockOverlay(
                                 )
                             } else {
                                 FocusGradientButton(
-                                    text = "Grant Camera Permission",
+                                    text = "Allow Camera",
                                     onClick = {
                                         PermissionHelper.markExternalNavigation()
                                         cameraLauncher.launch(Manifest.permission.CAMERA)
@@ -202,7 +202,7 @@ fun EmergencyUnlockOverlay(
                             }
 
                             if (uiState.unlockErrorMessage != null) {
-                                Spacer(modifier = Modifier.height(14.dp))
+                                Spacer(modifier = Modifier.height(12.dp))
                                 Surface(
                                     shape = RoundedCornerShape(16.dp),
                                     color = palette.coral.copy(alpha = 0.20f),
@@ -214,11 +214,11 @@ fun EmergencyUnlockOverlay(
                                         style = MaterialTheme.typography.labelLarge,
                                         color = palette.inkPrimary,
                                         textAlign = TextAlign.Center,
-                                        modifier = Modifier.padding(14.dp)
+                                        modifier = Modifier.padding(12.dp)
                                     )
                                 }
                             }
-                            Spacer(modifier = Modifier.height(16.dp))
+                            Spacer(modifier = Modifier.height(12.dp))
                         }
                     } else {
                         // Stage 2: Display random 6-digit number + Zoom-Safe Responsive Keypad Entry
@@ -231,7 +231,7 @@ fun EmergencyUnlockOverlay(
                         ) {
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(14.dp)
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 Surface(
                                     shape = RoundedCornerShape(16.dp),
@@ -240,7 +240,7 @@ fun EmergencyUnlockOverlay(
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(12.dp),
+                                        modifier = Modifier.padding(10.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.Center
                                     ) {
@@ -252,7 +252,7 @@ fun EmergencyUnlockOverlay(
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
-                                            text = "Live peer verified — enter the 6-digit code below",
+                                            text = "Peer verified — enter 6-digit code",
                                             style = MaterialTheme.typography.labelMedium,
                                             color = palette.inkPrimary
                                         )
@@ -268,7 +268,7 @@ fun EmergencyUnlockOverlay(
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(vertical = 18.dp, horizontal = 14.dp),
+                                            .padding(vertical = 16.dp, horizontal = 14.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -286,7 +286,7 @@ fun EmergencyUnlockOverlay(
                                                 letterSpacing = 1.5.sp
                                             )
                                         }
-                                        Spacer(modifier = Modifier.height(8.dp))
+                                        Spacer(modifier = Modifier.height(6.dp))
                                         val spacedCode = uiState.generatedSixDigitCode
                                             .chunked(3)
                                             .joinToString("  ") { part -> part.toCharArray().joinToString(" ") }
@@ -356,7 +356,7 @@ fun EmergencyUnlockOverlay(
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(14.dp))
+                            Spacer(modifier = Modifier.height(12.dp))
 
                             SixDigitKeypad(
                                 onDigit = onDigitEntered,
@@ -364,26 +364,6 @@ fun EmergencyUnlockOverlay(
                                 onClear = onClear
                             )
 
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.LockOpen,
-                                    contentDescription = null,
-                                    tint = palette.inkSecondary,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "Focus unlocks automatically once all 6 digits match",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = palette.inkSecondary,
-                                    textAlign = TextAlign.Center
-                                )
-                            }
                             Spacer(modifier = Modifier.height(6.dp))
                         }
                     }

@@ -494,16 +494,6 @@ private fun PermissionsSetupStep(
                     )
                 }
             )
-            if (!allGranted) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "All ${permissions.coreTotalCount} required permissions must be enabled before continuing",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = palette.coral,
-                    fontWeight = FontWeight.Medium,
-                    textAlign = TextAlign.Center
-                )
-            }
         }
     }
 }

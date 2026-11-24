@@ -99,10 +99,18 @@ class FocusLockStore(context: Context) {
         prefs.edit().putBoolean(KEY_HAS_PREV_DND_POLICY, false).apply()
     }
 
+    @Volatile
+    private var cachedOwnerProfile: OwnerFaceProfile? = null
+
+    @Volatile
+    private var cachedOwnerProfileRaw: String? = null
+
     fun saveOwnerFaceProfile(profile: OwnerFaceProfile) {
         val serializedTemplates = profile.templates.joinToString("|") { vec ->
             vec.joinToString(",") { "%.6f".format(java.util.Locale.US, it) }
         }
+        cachedOwnerProfile = profile
+        cachedOwnerProfileRaw = serializedTemplates
         prefs.edit()
             .putInt(KEY_OWNER_FACE_VERSION, profile.version)
             .putString(KEY_OWNER_FACE_PROFILE_V2, serializedTemplates)
@@ -112,27 +120,36 @@ class FocusLockStore(context: Context) {
 
     fun getOwnerFaceProfile(): OwnerFaceProfile? {
         val savedVersion = prefs.getInt(KEY_OWNER_FACE_VERSION, 2)
-        if (savedVersion < OwnerFaceProfile.PROFILE_VERSION && !isSessionActive()) {
+        if (savedVersion < OwnerFaceProfile.PROFILE_VERSION && !isSessionActiveFast()) {
             return null
         }
         val rawV2 = prefs.getString(KEY_OWNER_FACE_PROFILE_V2, null)
-        if (!rawV2.isNullOrBlank()) {
-            return try {
-                val templates = rawV2.split("|")
-                    .filter { it.isNotBlank() }
-                    .map { chunk ->
-                        val parts = chunk.split(",")
-                        FloatArray(parts.size) { parts[it].toFloat() }
-                    }
-                    .filter { it.size == FaceBiometricEngine.TOTAL_DIM }
-                if (templates.isNotEmpty()) {
-                    OwnerFaceProfile(version = savedVersion, templates = templates)
-                } else null
-            } catch (_: Exception) {
-                null
-            }
+        if (rawV2.isNullOrBlank()) {
+            cachedOwnerProfile = null
+            cachedOwnerProfileRaw = null
+            return null
         }
-        return null
+        val existing = cachedOwnerProfile
+        if (existing != null && existing.version == savedVersion && cachedOwnerProfileRaw == rawV2) {
+            return existing
+        }
+        val parsed = try {
+            val templates = rawV2.split("|")
+                .filter { it.isNotBlank() }
+                .map { chunk ->
+                    val parts = chunk.split(",")
+                    FloatArray(parts.size) { parts[it].toFloat() }
+                }
+                .filter { it.size == FaceBiometricEngine.TOTAL_DIM }
+            if (templates.isNotEmpty()) {
+                OwnerFaceProfile(version = savedVersion, templates = templates)
+            } else null
+        } catch (_: Exception) {
+            null
+        }
+        cachedOwnerProfile = parsed
+        cachedOwnerProfileRaw = rawV2
+        return parsed
     }
 
     fun hasOwnerFaceEnrolled(): Boolean = getOwnerFaceProfile() != null
@@ -163,6 +180,27 @@ class FocusLockStore(context: Context) {
     // Legacy compatibility aliases delegating cleanly to allowed packages
     fun setWhitelistedPackages(packages: Set<String>) = setAllowedPackages(packages)
     fun getWhitelistedPackages(): Set<String> = getAllowedPackages()
+
+    /**
+     * Tracks packages suspended at the OS level via Device Owner (DPC) during an active Focus session
+     * so they are guaranteed to be unsuspended when Focus ends.
+     */
+    fun setDpcSuspendedPackages(packages: Set<String>) {
+        prefs.edit()
+            .putStringSet(KEY_DPC_SUSPENDED_PACKAGES, HashSet(packages))
+            .apply()
+    }
+
+    fun getDpcSuspendedPackages(): Set<String> {
+        val stored = prefs.getStringSet(KEY_DPC_SUSPENDED_PACKAGES, null) ?: return emptySet()
+        return HashSet(stored)
+    }
+
+    fun clearDpcSuspendedPackages() {
+        if (prefs.contains(KEY_DPC_SUSPENDED_PACKAGES)) {
+            prefs.edit().remove(KEY_DPC_SUSPENDED_PACKAGES).apply()
+        }
+    }
 
     fun startFocusSession(
         durationMs: Long,
@@ -308,6 +346,7 @@ class FocusLockStore(context: Context) {
         private const val KEY_PREV_DND_MSG_SENDERS = "previous_dnd_msg_senders"
         private const val KEY_PREV_DND_SUPPRESSED = "previous_dnd_suppressed"
         private const val KEY_WHITELISTED_PACKAGES = "whitelisted_packages"
+        private const val KEY_DPC_SUSPENDED_PACKAGES = "dpc_suspended_packages"
         private const val KEY_SESSION_START_WALL = "session_start_wall"
         private const val KEY_SESSION_END_WALL = "session_end_wall"
         private const val KEY_SESSION_TOTAL_MS = "session_total_ms"

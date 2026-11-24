@@ -285,42 +285,24 @@ fun ActiveFocusScreen(
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.VerifiedUser,
-                                            contentDescription = null,
-                                            tint = palette.emerald,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(
-                                            text = "ALLOWED STUDY APPS (${allowedApps.size + 1})",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = palette.inkPrimary,
-                                            letterSpacing = 0.9.sp,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    Surface(
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = palette.emeraldContainer.copy(alpha = 0.72f)
-                                    ) {
-                                        Text(
-                                            text = "Tap to Open",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = palette.emerald,
-                                            fontWeight = FontWeight.SemiBold,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                        )
-                                    }
+                                    Icon(
+                                        imageVector = Icons.Rounded.VerifiedUser,
+                                        contentDescription = null,
+                                        tint = palette.emerald,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "ALLOWED APPS (${allowedApps.size + 1})",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = palette.inkPrimary,
+                                        letterSpacing = 0.9.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
 
                                 // Combine always-allowed Phone/Dialer + user's manually allowed study apps in a 4-column Home Grid
@@ -420,52 +402,39 @@ fun ActiveFocusScreen(
                         Spacer(modifier = Modifier.height(14.dp))
                     }
 
-                    // Sole Exit Mechanism: Live Peer Anti-Spoof Face Scan + 6-Digit Screen Code
+                    // Optimized Emergency Stop Button (clean single-line pill, no extra clutter text)
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(20.dp))
+                            .height(50.dp)
+                            .clip(RoundedCornerShape(16.dp))
                             .iosSpringClick(onClick = onOpenEmergencyUnlock)
                             .testTag("emergency_stop_button"),
-                        shape = RoundedCornerShape(20.dp),
-                        color = palette.coralContainer.copy(alpha = 0.72f),
-                        border = BorderStroke(1.dp, palette.coral.copy(alpha = 0.50f))
+                        shape = RoundedCornerShape(16.dp),
+                        color = palette.coralContainer.copy(alpha = 0.78f),
+                        border = BorderStroke(1.dp, palette.coral.copy(alpha = 0.55f))
                     ) {
                         Row(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                                .fillMaxSize()
+                                .padding(horizontal = 16.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(CircleShape)
-                                    .background(palette.coral.copy(alpha = 0.22f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.FaceRetouchingNatural,
-                                    contentDescription = null,
-                                    tint = palette.coral,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Emergency Stop Focus",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = palette.inkPrimary
-                                )
-                                Text(
-                                    text = "Requires another live person's face + 6-digit code",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = palette.inkSecondary
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.Rounded.FaceRetouchingNatural,
+                                contentDescription = null,
+                                tint = palette.coral,
+                                modifier = Modifier.size(19.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Emergency Stop",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.inkPrimary,
+                                maxLines = 1
+                            )
                         }
                     }
                 }

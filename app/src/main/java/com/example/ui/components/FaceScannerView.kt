@@ -110,6 +110,7 @@ private class FaceScanSessionState(val mode: FaceScanMode) {
     var lastRejectNotifyMs: Long = 0L
     var differentPersonConsecutiveFrames: Int = 0
     var ownerBlockedStreak: Int = 0
+    var lastPeerSignature: FloatArray? = null
 
     // Fast 3-angle Owner Enrollment (3 center + 2 left + 2 right = 7 crisp templates)
     var enrollStage: EnrollPoseStage = EnrollPoseStage.CENTER
@@ -783,13 +784,13 @@ private fun handlePeerUnlockFrame(
         return
     }
 
-    // Early Owner check on alignment frame (only blocks if unambiguous high-confidence Owner match)
+    // Early Owner check on alignment frame (blocks full-face, upper-face, or partial-side Owner match)
     if (session.livenessTracker.step == LivenessStep.ALIGN_FACE &&
         metrics.quality == FaceScanQuality.GOOD &&
         metrics.signature != null
     ) {
         val quickCheck = FaceBiometricEngine.compareToOwnerProfile(ownerProfile, metrics.signature)
-        if (quickCheck.isOwnerFace && quickCheck.maxCombinedSimilarity >= 0.72f) {
+        if (quickCheck.isOwnerFace) {
             session.ownerBlockedStreak++
             if (session.ownerBlockedStreak >= 2) {
                 val now = System.currentTimeMillis()
@@ -817,13 +818,19 @@ private fun handlePeerUnlockFrame(
     val livenessUpdate = session.livenessTracker.processFrame(metrics)
     if (livenessUpdate.wasResetDueToSwap || livenessUpdate.spoofWarning) {
         session.differentPersonConsecutiveFrames = 0
+        session.lastPeerSignature = null
         val now = System.currentTimeMillis()
         if (now - session.lastRejectNotifyMs > 1200L) {
             session.lastRejectNotifyMs = now
             onHaptic(HapticFeedbackType.LongPress)
         }
+        val badge = when {
+            livenessUpdate.wasResetDueToSwap -> "ANTI-SPOOF RESET"
+            metrics.quality == FaceScanQuality.FACE_OCCLUDED -> "FACE OCCLUDED"
+            else -> "SPOOF BLOCKED"
+        }
         onUpdateUi(
-            if (livenessUpdate.wasResetDueToSwap) "ANTI-SPOOF RESET" else "SPOOF BLOCKED",
+            badge,
             livenessUpdate.instruction,
             livenessUpdate.progress,
             0,
@@ -840,6 +847,7 @@ private fun handlePeerUnlockFrame(
 
     if (livenessUpdate.step != LivenessStep.VERIFYING_IDENTITY) {
         session.differentPersonConsecutiveFrames = 0
+        session.lastPeerSignature = null
         val stepIdx = when (livenessUpdate.step) {
             LivenessStep.ALIGN_FACE, LivenessStep.BLINK_EYES -> 0
             LivenessStep.TURN_HEAD, LivenessStep.RETURN_CENTER -> 1
@@ -865,13 +873,15 @@ private fun handlePeerUnlockFrame(
 
     // Liveness + 3D parallax + passive anti-spoof passed -> verify against multi-pose Owner Profile
     if (metrics.quality != FaceScanQuality.GOOD || metrics.signature == null) {
+        session.differentPersonConsecutiveFrames = 0
+        session.lastPeerSignature = null
         onUpdateUi(
             "IDENTITY VERIFICATION",
             metrics.feedbackText,
             0.84f,
             2,
             false,
-            false,
+            metrics.quality == FaceScanQuality.FACE_OCCLUDED,
             false
         )
         return
@@ -880,6 +890,7 @@ private fun handlePeerUnlockFrame(
     val comparison = FaceBiometricEngine.compareToOwnerProfile(ownerProfile, metrics.signature)
     if (comparison.isOwnerFace) {
         session.differentPersonConsecutiveFrames = 0
+        session.lastPeerSignature = null
         session.ownerBlockedStreak++
         if (session.ownerBlockedStreak >= 2) {
             val now = System.currentTimeMillis()
@@ -910,8 +921,26 @@ private fun handlePeerUnlockFrame(
         }
     } else {
         session.ownerBlockedStreak = 0
-        session.differentPersonConsecutiveFrames++
-        val requiredFrames = 2
+        val prevSig = session.lastPeerSignature
+        val isStableWithPrev = if (prevSig != null && prevSig.size == metrics.signature.size) {
+            var dot = 0f
+            for (i in metrics.signature.indices) {
+                dot += prevSig[i] * metrics.signature[i]
+            }
+            // The 3 normalized sub-vectors have combined squared norm = 3.0 -> divide by 3f
+            (dot / 3f) >= 0.68f
+        } else {
+            true
+        }
+        session.lastPeerSignature = metrics.signature
+
+        if (!isStableWithPrev) {
+            session.differentPersonConsecutiveFrames = 1
+        } else {
+            session.differentPersonConsecutiveFrames++
+        }
+
+        val requiredFrames = 3
         val prog = 0.85f + (session.differentPersonConsecutiveFrames.toFloat() / requiredFrames) * 0.15f
         if (session.differentPersonConsecutiveFrames >= requiredFrames) {
             session.isCompleted.set(true)
@@ -929,7 +958,7 @@ private fun handlePeerUnlockFrame(
         } else {
             onUpdateUi(
                 "CONFIRMING PEER",
-                "Live identity check (${session.differentPersonConsecutiveFrames}/$requiredFrames)...",
+                "Hold full face steady (${session.differentPersonConsecutiveFrames}/$requiredFrames)...",
                 prog,
                 2,
                 false,

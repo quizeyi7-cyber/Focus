@@ -1,6 +1,7 @@
 package com.example.viewmodel
 
 import android.app.Application
+import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.ActiveSessionSnapshot
@@ -21,12 +22,14 @@ import com.example.data.SupernovaDrawerSort
 import com.example.data.SupernovaDrawerStyle
 import com.example.data.SupernovaSearchBarPosition
 import com.example.face.OwnerFaceProfile
+import com.example.system.FocusDpcController
 import com.example.system.FocusMonitorService
 import com.example.system.FocusOverlayController
 import com.example.system.FocusWatchdogReceiver
 import com.example.system.PermissionHelper
 import com.example.system.StrictPermissionStatus
 import com.example.ui.theme.FocusAppTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -103,6 +106,11 @@ data class FocusUiState(
     // Re-enroll face modal (only available when NOT locked)
     val isReEnrollFaceOpen: Boolean = false,
 
+    // Device Owner (DPC) & Shizuku 1-Tap status banner
+    val isActivatingDpc: Boolean = false,
+    val dpcStatusMessage: String? = null,
+    val dpcStatusSuccess: Boolean = true,
+
     // Allow-Only App Shield (ALL apps blocked by default; only manually enabled apps allowed)
     val installedApps: List<InstalledAppInfo> = emptyList(),
     val isLoadingApps: Boolean = false,
@@ -160,10 +168,12 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _uiState = MutableStateFlow(FocusUiState())
     val uiState: StateFlow<FocusUiState> = _uiState.asStateFlow()
+    private var lastPermissionRefreshElapsedMs: Long = 0L
 
     init {
         val store = repository.lockStore
         val initialPerms = PermissionHelper.checkAll(appContext)
+        lastPermissionRefreshElapsedMs = SystemClock.elapsedRealtime()
         val initialActive = store.getActiveSessionSnapshot().takeIf { it.isActive }
         val hasV2Face = store.hasOwnerFaceEnrolled()
         val initialTheme = FocusAppTheme.fromId(store.selectedThemeId)
@@ -180,25 +190,20 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
             suppressNotifications = store.suppressNotifications
         )
 
-        viewModelScope.launch {
-            launcherDataStore.preferencesFlow.collect { prefs ->
-                _uiState.update { state ->
-                    state.copy(
-                        launcherPrefs = prefs,
-                        homeDrawerApps = applyCustomOrder(state.homeDrawerApps, prefs.customAppOrder)
-                    )
-                }
-            }
-        }
-
         if (initialActive != null) {
-            FocusMonitorService.start(appContext)
-            FocusWatchdogReceiver.scheduleNext(appContext)
             startActiveSessionTicker()
+            viewModelScope.launch(Dispatchers.Default) {
+                FocusDpcController.enforceActiveFocusDpcPolicies(appContext)
+                FocusMonitorService.start(appContext)
+                FocusWatchdogReceiver.scheduleNext(appContext)
+            }
         } else {
-            FocusWatchdogReceiver.cancel(appContext)
-            FocusMonitorService.turnOffDoNotDisturb(appContext)
-            FocusMonitorService.stopIfInactive(appContext)
+            viewModelScope.launch(Dispatchers.Default) {
+                FocusWatchdogReceiver.cancel(appContext)
+                FocusMonitorService.turnOffDoNotDisturb(appContext)
+                FocusDpcController.releaseFocusDpcPolicies(appContext)
+                FocusMonitorService.stopIfInactive(appContext)
+            }
         }
 
         loadAllApps()
@@ -459,7 +464,16 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
+    fun onActivityResumedRefresh() {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastPermissionRefreshElapsedMs < 350L) {
+            return
+        }
+        refreshPermissions()
+    }
+
     fun refreshPermissions() {
+        lastPermissionRefreshElapsedMs = SystemClock.elapsedRealtime()
         val perms = PermissionHelper.checkAll(appContext)
         val hasFace = repository.lockStore.hasOwnerFaceEnrolled()
         val activeSnapshot = repository.lockStore.getActiveSessionSnapshot().takeIf { it.isActive }
@@ -481,9 +495,12 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             sessionTickerJob?.cancel()
             sessionTickerJob = null
-            FocusWatchdogReceiver.cancel(appContext)
-            FocusMonitorService.turnOffDoNotDisturb(appContext)
-            FocusMonitorService.stopIfInactive(appContext)
+            viewModelScope.launch(Dispatchers.Default) {
+                FocusWatchdogReceiver.cancel(appContext)
+                FocusMonitorService.turnOffDoNotDisturb(appContext)
+                FocusDpcController.releaseFocusDpcPolicies(appContext)
+                FocusMonitorService.stopIfInactive(appContext)
+            }
         }
     }
 
@@ -583,6 +600,7 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
             pomodoroBreakMinutes = state.pomodoroBreakMinutes
         )
 
+        FocusDpcController.enforceActiveFocusDpcPolicies(appContext)
         FocusMonitorService.start(appContext)
         FocusWatchdogReceiver.scheduleNext(appContext)
         val snapshot = repository.lockStore.getActiveSessionSnapshot()
@@ -701,6 +719,7 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
         repository.lockStore.stopFocusSession()
         FocusWatchdogReceiver.cancel(appContext)
         FocusMonitorService.turnOffDoNotDisturb(appContext)
+        FocusDpcController.releaseFocusDpcPolicies(appContext)
         FocusMonitorService.stop(appContext)
         FocusOverlayController.dismiss(appContext)
 
@@ -787,18 +806,17 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
 
     fun loadAllApps() {
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoadingApps = true, isLoadingHomeDrawer = true) }
+            _uiState.update { it.copy(isLoadingApps = true) }
             val allowed = repository.lockStore.getAllowedPackages()
             val shieldApps = repository.appsProvider.loadShieldApps(allowed)
-            val homeApps = repository.appsProvider.loadHomeDrawerApps(allowed)
             _uiState.update { state ->
                 state.copy(
                     installedApps = shieldApps,
-                    homeDrawerApps = applyCustomOrder(homeApps, state.launcherPrefs.customAppOrder),
                     isLoadingApps = false,
                     isLoadingHomeDrawer = false
                 )
             }
+            repository.appsProvider.prewarmIcons(shieldApps)
         }
     }
 
@@ -891,6 +909,74 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(isReEnrollFaceOpen = open) }
     }
 
+    // --- Device Owner (DPC) 1-Tap Shizuku Activation & Removal ---
+
+    fun clearDpcStatusMessage() {
+        _uiState.update { it.copy(dpcStatusMessage = null) }
+    }
+
+    fun activateDeviceOwnerViaShizuku() {
+        if (_uiState.value.isActivatingDpc) return
+
+        // If Shizuku is running and permission isn't granted yet, request it and automatically continue
+        if (FocusDpcController.isShizukuRunning() && !FocusDpcController.isShizukuPermissionGranted()) {
+            _uiState.update {
+                it.copy(
+                    dpcStatusMessage = "Requesting Shizuku permission... Please tap 'Allow' in the Shizuku dialog.",
+                    dpcStatusSuccess = true
+                )
+            }
+            FocusDpcController.requestShizukuPermission { granted ->
+                refreshPermissions()
+                if (granted) {
+                    runShizukuDpcActivation()
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            dpcStatusMessage = "Shizuku permission denied. Open the Shizuku app and authorize Focus.",
+                            dpcStatusSuccess = false
+                        )
+                    }
+                }
+            }
+            return
+        }
+
+        runShizukuDpcActivation()
+    }
+
+    private fun runShizukuDpcActivation() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isActivatingDpc = true, dpcStatusMessage = null) }
+            val result = FocusDpcController.activateDeviceOwnerViaShizuku(appContext)
+            val perms = PermissionHelper.checkAll(appContext)
+            _uiState.update {
+                it.copy(
+                    isActivatingDpc = false,
+                    permissions = perms,
+                    dpcStatusMessage = result.message,
+                    dpcStatusSuccess = result.success
+                )
+            }
+        }
+    }
+
+    fun removeDeviceOwnerDpc(alsoRemoveDeviceAdmin: Boolean) {
+        if (_uiState.value.activeSession?.isActive == true) return
+        val result = FocusDpcController.removeDeviceOwnerAndAdmin(
+            context = appContext,
+            alsoRemoveDeviceAdmin = alsoRemoveDeviceAdmin
+        )
+        val perms = PermissionHelper.checkAll(appContext)
+        _uiState.update {
+            it.copy(
+                permissions = perms,
+                dpcStatusMessage = result.message,
+                dpcStatusSuccess = result.success
+            )
+        }
+    }
+
     // --- On-Demand Active Session Ticker (Zero Idle CPU Overhead) ---
 
     private fun startActiveSessionTicker() {
@@ -923,6 +1009,7 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     FocusWatchdogReceiver.cancel(appContext)
                     FocusMonitorService.turnOffDoNotDisturb(appContext)
+                    FocusDpcController.releaseFocusDpcPolicies(appContext)
                     FocusMonitorService.stopIfInactive(appContext)
                     break
                 }
