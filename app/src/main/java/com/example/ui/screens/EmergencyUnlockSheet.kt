@@ -156,33 +156,6 @@ fun EmergencyUnlockOverlay(
                                 .verticalScroll(rememberScrollState()),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = palette.coralContainer.copy(alpha = 0.78f),
-                                border = BorderStroke(1.dp, palette.coral.copy(alpha = 0.48f)),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Block,
-                                        contentDescription = null,
-                                        tint = palette.coral,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = "Ask another person to show their full face, blink, and turn slightly.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = palette.inkPrimary
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(14.dp))
-
                             if (uiState.permissions.cameraGranted) {
                                 FaceScannerView(
                                     mode = FaceScanMode.VERIFY_DIFFERENT_PERSON,

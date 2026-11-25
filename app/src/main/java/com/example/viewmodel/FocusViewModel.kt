@@ -32,6 +32,7 @@ import java.security.SecureRandom
 enum class MainTab {
     FOCUS,
     TASKS,
+    INSIGHTS,
     APPS,
     SETTINGS
 }
@@ -113,6 +114,12 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
     private var sessionTickerJob: Job? = null
 
     val tasks: StateFlow<List<StudyTask>> = repository.allTasks.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList()
+    )
+
+    val recentSessions: StateFlow<List<FocusSessionLog>> = repository.recentSessions.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = emptyList()

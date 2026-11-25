@@ -198,4 +198,68 @@ class ExampleUnitTest {
             handOnCheekResult.isVerifiedDifferentPerson
         )
     }
+
+    @Test
+    fun ownerWithFingerNearNose_isStillDetectedAndBlocked() {
+        val ownerCenter = buildPersonSignature(personSeed = 7001L)
+        val noiseRng = Random(8888L)
+        val ownerLeft = FloatArray(FaceBiometricEngine.TOTAL_DIM) { i ->
+            ownerCenter[i] * 0.92f + 0.08f * noiseRng.nextGaussian().toFloat()
+        }
+        val ownerRight = FloatArray(FaceBiometricEngine.TOTAL_DIM) { i ->
+            ownerCenter[i] * 0.91f + 0.09f * noiseRng.nextGaussian().toFloat()
+        }
+
+        val profile = FaceBiometricEngine.buildOwnerProfile(
+            centerSamples = listOf(ownerCenter),
+            leftSamples = listOf(ownerLeft),
+            rightSamples = listOf(ownerRight)
+        )
+
+        // Simulate Owner placing a finger near/over their nose:
+        // Corrupt all nose-related geometry indices (3, 4, 5, 9, 14, 15) and all 4 central nose cells
+        // (cy in 1..2, cx in 1..2 -> cells 5, 6, 9, 10) in both gradient and structure descriptors.
+        val fingerNearNoseProbe = FloatArray(FaceBiometricEngine.TOTAL_DIM) { i ->
+            ownerCenter[i] * 0.89f + 0.11f * noiseRng.nextGaussian().toFloat()
+        }
+        val noseGeometryIndices = intArrayOf(3, 4, 5, 9, 14, 15)
+        for (idx in noseGeometryIndices) {
+            fingerNearNoseProbe[idx] = 4.2f + noiseRng.nextGaussian().toFloat()
+        }
+        val gradOffset = FaceBiometricEngine.GEOMETRY_DIM
+        val structOffset = FaceBiometricEngine.GEOMETRY_DIM + FaceBiometricEngine.GRADIENT_DIM
+        for (cy in 1..2) {
+            for (cx in 1..2) {
+                for (ch in 0 until 4) {
+                    fingerNearNoseProbe[gradOffset + (cy * 4 + cx) * 4 + ch] =
+                        -4.0f + noiseRng.nextGaussian().toFloat()
+                }
+                for (ch in 0 until 2) {
+                    fingerNearNoseProbe[structOffset + (cy * 4 + cx) * 2 + ch] =
+                        4.0f + noiseRng.nextGaussian().toFloat()
+                }
+            }
+        }
+
+        val noseFingerResult = FaceBiometricEngine.compareToOwnerProfile(profile, fingerNearNoseProbe)
+        assertTrue(
+            "Owner placing finger near/over nose must STILL be detected and blocked as Owner (sim=${noseFingerResult.maxCombinedSimilarity})",
+            noseFingerResult.isOwnerFace
+        )
+        assertFalse(
+            "Owner placing finger near/over nose must NEVER bypass as different person",
+            noseFingerResult.isVerifiedDifferentPerson
+        )
+
+        // Ensure real different people are still verified as different people
+        for (peerId in 7101L..7110L) {
+            val peerProbe = buildPersonSignature(personSeed = peerId)
+            val peerResult = FaceBiometricEngine.compareToOwnerProfile(profile, peerProbe)
+            assertFalse(
+                "Different person $peerId must not be flagged as Owner (sim=${peerResult.maxCombinedSimilarity})",
+                peerResult.isOwnerFace
+            )
+            assertTrue(peerResult.isVerifiedDifferentPerson)
+        }
+    }
 }

@@ -121,6 +121,7 @@ fun FocusSanctuaryScreen(
     onSelectTask: (Long?) -> Unit,
     onDismissCompletion: () -> Unit,
     onOpenTasksTab: () -> Unit,
+    onOpenInsightsTab: () -> Unit = {},
     onOpenAppsTab: () -> Unit,
     onOpenSettingsTab: () -> Unit,
     onStartFocus: () -> Unit
@@ -798,6 +799,23 @@ fun FocusSanctuaryScreen(
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = palette.coral,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    )
+                                }
+                                Surface(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable(onClick = onOpenInsightsTab)
+                                        .testTag("sanctuary_open_insights_chip"),
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = palette.accent.copy(alpha = 0.16f),
+                                    border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.40f))
+                                ) {
+                                    Text(
+                                        text = "View Trends →",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = palette.accent,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                                     )
                                 }

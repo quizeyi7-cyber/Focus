@@ -581,19 +581,13 @@ private fun OwnerFaceEnrollmentStep(
     ) {
         Text(
             text = "Enroll Owner Face",
-            style = MaterialTheme.typography.headlineLarge,
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.Bold,
             color = palette.inkPrimary,
             textAlign = TextAlign.Center
         )
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = "Quick 3-angle scan stored 100% offline so YOU cannot stop an active session early. Only another live person + a 6-digit code can unlock.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = palette.inkSecondary,
-            textAlign = TextAlign.Center
-        )
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
         if (cameraGranted) {
             FaceScannerView(
@@ -616,14 +610,7 @@ private fun OwnerFaceEnrollmentStep(
                         tint = palette.coral,
                         modifier = Modifier.size(44.dp)
                     )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        text = "Camera permission is required to enroll your multi-angle Owner Face.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = palette.inkPrimary,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
                     FocusGradientButton(
                         text = "Allow Camera",
                         onClick = onRequestCamera,
@@ -636,31 +623,6 @@ private fun OwnerFaceEnrollmentStep(
         }
 
         Spacer(modifier = Modifier.height(16.dp))
-
-        GlassObsidianCard(
-            modifier = Modifier.fillMaxWidth(),
-            cornerRadius = 18.dp
-        ) {
-            Row(
-                modifier = Modifier.padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.VerifiedUser,
-                    contentDescription = null,
-                    tint = palette.emerald,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.width(12.dp))
-                Text(
-                    text = "100% Offline Biometric Vault — zero internet permissions, zero cloud uploads, and camera stays completely off until you scan.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = palette.inkSecondary
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(20.dp))
     }
 }
 

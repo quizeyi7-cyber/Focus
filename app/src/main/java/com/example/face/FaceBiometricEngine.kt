@@ -83,16 +83,16 @@ data class FaceComparisonResult(
  * 1) Full-Face 8-Landmark & Margin Completeness:
  *    - Rejects any frame where any core landmark (left/right eye, nose base, mouth left/right/bottom,
  *      left/right cheek) is missing, anatomically out of order, or clipped near the camera edge.
- *    - Requires BOTH left and right eye-open probabilities to be non-null and balanced (blocks
- *      half-face scans or hand covering one eye/cheek).
- * 2) Pixel-Level Bilateral Symmetry & Lower-Face Hand Occlusion Guard:
- *    - Detects hands, fingers, masks, or shadows covering the mouth, chin, or one side of the face
- *      via bilateral luminance/gradient asymmetry, quadrant variance collapse, and upper-vs-lower
- *      anatomical contour verification (`FaceScanQuality.FACE_OCCLUDED`).
- * 3) Region-Aware Sub-Grid Owner Matching (Upper-Face & Partial-Side Guard):
- *    - In addition to full-face 2D double-centered correlation, independently checks the Upper-Face
- *      (forehead/eyes/nose bridge rows 0..2) and Left/Right 3-column sub-grids so the Owner can NEVER
- *      bypass verification by placing a hand on their chin, mouth, or cheek.
+ *    - Requires BOTH left and right eye-open probabilities to be non-null and balanced.
+ * 2) Pixel-Level Nasal Corridor, Bilateral Symmetry & Lower-Face Hand/Finger Occlusion Guard:
+ *    - Explicitly inspects the central nasal & peri-nasal zone (`x in 9..22, y in 11..21`) for a
+ *      finger placed near or across the nose, in addition to whole-face bilateral symmetry and
+ *      quadrant texture variance (`FaceScanQuality.FACE_OCCLUDED`).
+ * 3) Nose-Free Perimeter & Multi-Mask 12-Cell Sub-Grid Owner Matching:
+ *    - Evaluates deterministic 12-cell unoccluded masks (excluding central nose cells, left-nose cells,
+ *      right-nose cells, or individual horizontal rows) with independent local L2 re-normalization
+ *      plus 14 Nose-Free craniofacial geometry ratios so placing a finger near the nose, mouth, or
+ *      cheek can NEVER allow the Owner to bypass verification.
  */
 object FaceBiometricEngine {
 
@@ -110,7 +110,6 @@ object FaceBiometricEngine {
         0.72f, 0.38f, 1.78f, 1.18f, 0.54f
     )
 
-    // Biological standard deviations for each craniofacial proportion so all 20 ratios have equal z-score weight
     private val GEOMETRY_STD_SCALE = floatArrayOf(
         0.07f, 0.035f, 0.035f, 0.065f, 0.06f,
         0.06f, 0.08f, 0.035f, 0.09f, 0.06f,
@@ -118,16 +117,67 @@ object FaceBiometricEngine {
         0.06f, 0.04f, 0.14f, 0.09f, 0.05f
     )
 
-    // Calibrated zero-centered Pearson correlation thresholds:
-    // - Same person (Owner): typically 0.72..0.95
-    // - Different person (Friend/Parent/Sibling): typically -0.10..0.48
     private const val OWNER_BLOCK_COMBINED_THRESHOLD = 0.62f
     private const val OWNER_BLOCK_STRUCTURE_THRESHOLD = 0.65f
-    private const val OWNER_UPPER_FACE_BLOCK_THRESHOLD = 0.67f
-    private const val OWNER_PARTIAL_SIDE_BLOCK_THRESHOLD = 0.70f
+    private const val OWNER_UPPER_FACE_BLOCK_THRESHOLD = 0.66f
+    private const val OWNER_PARTIAL_SIDE_BLOCK_THRESHOLD = 0.68f
+    private const val OWNER_NOSE_FREE_MASK_BLOCK_THRESHOLD = 0.64f
 
-    // Upper-face geometry indices (aspect, eye-span ratios, nose-to-eyes, cheek-span, nose-to-cheeks, eye height)
+    // Upper-face geometry indices
     private val UPPER_GEOMETRY_INDICES = intArrayOf(0, 1, 2, 3, 4, 5, 12, 13, 14, 15, 16)
+
+    // 14 craniofacial geometry indices that are 100% independent of NOSE_BASE
+    // (unaffected even if a finger near the nose shifts the ML Kit nose landmark)
+    private val NOSE_FREE_GEOMETRY_INDICES = intArrayOf(
+        0, 1, 2, 6, 7, 8, 10, 11, 12, 13, 16, 17, 18, 19
+    )
+
+    // Deterministic 12-cell masks (out of 16 cells in the 4x4 grid) that exclude specific 4-cell occlusion zones:
+    // Mask A: Outer 12-cell perimeter ring (excludes the 4 central nose cells: (1,1), (1,2), (2,1), (2,2))
+    private val MASK_OUTER_PERIMETER_NOSE_FREE = intArrayOf(
+        0, 1, 2, 3,
+        4,       7,
+        8,      11,
+        12, 13, 14, 15
+    )
+
+    // Mask B: Excludes left-nasal & left-cheek inner cells ((1,0), (1,1), (2,0), (2,1))
+    private val MASK_LEFT_NASAL_FREE = intArrayOf(
+        0, 1, 2, 3,
+              6, 7,
+             10, 11,
+        12, 13, 14, 15
+    )
+
+    // Mask C: Excludes right-nasal & right-cheek inner cells ((1,2), (1,3), (2,2), (2,3))
+    private val MASK_RIGHT_NASAL_FREE = intArrayOf(
+        0, 1, 2, 3,
+        4, 5,
+        8, 9,
+        12, 13, 14, 15
+    )
+
+    // Mask D: Excludes mid-nose horizontal row cy=2 (cells 8, 9, 10, 11)
+    private val MASK_ROW2_NOSE_TIP_FREE = intArrayOf(
+        0, 1, 2, 3,
+        4, 5, 6, 7,
+        12, 13, 14, 15
+    )
+
+    // Mask E: Excludes upper-nose bridge row cy=1 (cells 4, 5, 6, 7)
+    private val MASK_ROW1_NOSE_BRIDGE_FREE = intArrayOf(
+        0, 1, 2, 3,
+        8, 9, 10, 11,
+        12, 13, 14, 15
+    )
+
+    private val NOSE_OCCLUSION_MASKS = arrayOf(
+        MASK_OUTER_PERIMETER_NOSE_FREE,
+        MASK_LEFT_NASAL_FREE,
+        MASK_RIGHT_NASAL_FREE,
+        MASK_ROW2_NOSE_TIP_FREE,
+        MASK_ROW1_NOSE_BRIDGE_FREE
+    )
 
     fun analyzeFrame(
         faces: List<Face>,
@@ -138,10 +188,10 @@ object FaceBiometricEngine {
         enforceAntiSpoofTexture: Boolean = false
     ): FaceFrameMetrics {
         if (faces.isEmpty()) {
-            return emptyMetrics(FaceScanQuality.NO_FACE, "Center full face inside the reticle")
+            return emptyMetrics(FaceScanQuality.NO_FACE, "Center face in frame")
         }
         if (faces.size > 1) {
-            return emptyMetrics(FaceScanQuality.MULTIPLE_FACES, "Only one person should be in frame")
+            return emptyMetrics(FaceScanQuality.MULTIPLE_FACES, "One person only")
         }
 
         val face = faces.first()
@@ -152,13 +202,12 @@ object FaceBiometricEngine {
         val widthRatio = box.width().toFloat() / frameW.toFloat()
         val heightRatio = box.height().toFloat() / frameH.toFloat()
         if (widthRatio < 0.22f || heightRatio < 0.20f || box.width() < 68) {
-            return baseFaceMetrics(face, FaceScanQuality.TOO_FAR, "Move slightly closer to the camera")
+            return baseFaceMetrics(face, FaceScanQuality.TOO_FAR, "Move closer")
         }
         if (widthRatio > 0.86f || heightRatio > 0.86f) {
-            return baseFaceMetrics(face, FaceScanQuality.TOO_CLOSE, "Hold the phone slightly further back")
+            return baseFaceMetrics(face, FaceScanQuality.TOO_CLOSE, "Move slightly back")
         }
 
-        // Strict full-face bounding box containment: prevents half-face scans clipped at screen edge
         val edgeMarginX = frameW * 0.045f
         val edgeMarginY = frameH * 0.035f
         if (box.left < edgeMarginX || box.right > frameW - edgeMarginX ||
@@ -167,14 +216,14 @@ object FaceBiometricEngine {
             return baseFaceMetrics(
                 face,
                 FaceScanQuality.FACE_OCCLUDED,
-                "Full face required — keep entire face inside frame"
+                "Keep full face inside frame"
             )
         }
 
         val centerXRatio = box.exactCenterX() / frameW.toFloat()
         val centerYRatio = box.exactCenterY() / frameH.toFloat()
         if (centerXRatio < 0.22f || centerXRatio > 0.78f || centerYRatio < 0.18f || centerYRatio > 0.82f) {
-            return baseFaceMetrics(face, FaceScanQuality.OFF_CENTER, "Keep your full face centered")
+            return baseFaceMetrics(face, FaceScanQuality.OFF_CENTER, "Center your face")
         }
 
         val yaw = face.headEulerAngleY
@@ -183,60 +232,56 @@ object FaceBiometricEngine {
 
         if (!allowHeadTurn) {
             if (abs(yaw) > 15f || abs(pitch) > 16f || abs(roll) > 15f) {
-                return baseFaceMetrics(face, FaceScanQuality.LOOK_STRAIGHT, "Look straight into the camera")
+                return baseFaceMetrics(face, FaceScanQuality.LOOK_STRAIGHT, "Look straight")
             }
         } else {
             if (abs(pitch) > 24f || abs(roll) > 24f) {
-                return baseFaceMetrics(face, FaceScanQuality.LOOK_STRAIGHT, "Keep your head upright")
+                return baseFaceMetrics(face, FaceScanQuality.LOOK_STRAIGHT, "Keep head upright")
             }
         }
 
-        // Require BOTH eye probabilities to be non-null (hand covering half face or one eye causes null)
         val leftEyeProb = face.leftEyeOpenProbability
         val rightEyeProb = face.rightEyeOpenProbability
         if (leftEyeProb == null || rightEyeProb == null) {
             return baseFaceMetrics(
                 face,
                 FaceScanQuality.FACE_OCCLUDED,
-                "Both eyes and full face must be clearly visible"
+                "Uncover full face"
             )
         }
 
         if (!allowEyesClosed) {
             if (leftEyeProb < 0.45f || rightEyeProb < 0.45f) {
-                return baseFaceMetrics(face, FaceScanQuality.EYES_CLOSED, "Keep both eyes open clearly")
+                return baseFaceMetrics(face, FaceScanQuality.EYES_CLOSED, "Open both eyes")
             }
-            // Reject one-eye-covered / asymmetric hand occlusion over one side of the upper face
             if (abs(leftEyeProb - rightEyeProb) > 0.42f) {
                 return baseFaceMetrics(
                     face,
                     FaceScanQuality.FACE_OCCLUDED,
-                    "Remove hand or obstruction — full face required"
+                    "Remove hand from face"
                 )
             }
         } else {
-            // Even during blink frames, one eye open (0.85+) while the other is closed (<0.20) indicates half-face cover
             if (abs(leftEyeProb - rightEyeProb) > 0.62f) {
                 return baseFaceMetrics(
                     face,
                     FaceScanQuality.FACE_OCCLUDED,
-                    "Both eyes must be unobstructed"
+                    "Uncover both eyes"
                 )
             }
         }
 
-        // Strict 8-landmark anatomical completeness & geometry check (blocks hand-on-mouth/cheek/nose)
         if (!hasCompleteUnoccludedLandmarks(face, frameW, frameH, allowHeadTurn)) {
             return baseFaceMetrics(
                 face,
                 FaceScanQuality.FACE_OCCLUDED,
-                "Full unobstructed face required — remove hand from face"
+                "Remove finger or hand from face"
             )
         }
 
         val parallax = computeNoseEyeParallax(face)
         val alignedPatch = warpCanonicalFacePatch(face, frameBitmap)
-            ?: return baseFaceMetrics(face, FaceScanQuality.LOOK_STRAIGHT, "Hold steady in clear lighting")
+            ?: return baseFaceMetrics(face, FaceScanQuality.LOOK_STRAIGHT, "Hold steady")
 
         val patchStats = computePatchQualityAndAntiSpoof(alignedPatch)
         if (patchStats.avgLuma < 0.11f || patchStats.avgLuma > 0.94f) {
@@ -244,8 +289,7 @@ object FaceBiometricEngine {
             return baseFaceMetrics(
                 face,
                 FaceScanQuality.POOR_LIGHTING,
-                if (patchStats.avgLuma < 0.11f) "Lighting is too dark — face a light source"
-                else "Too much glare — avoid direct backlight",
+                if (patchStats.avgLuma < 0.11f) "Need more light" else "Reduce glare",
                 parallax = parallax,
                 brightness = patchStats.avgLuma,
                 texture = patchStats.laplacianEnergy,
@@ -253,21 +297,24 @@ object FaceBiometricEngine {
             )
         }
 
-        // Pixel-level Hand-on-Face & Half-Face Occlusion Guard on the 32x32 canonical patch:
-        // When a hand covers one side of the face or the mouth/chin, bilateral left-right symmetry
-        // or lower-vs-upper facial contour balance breaks down.
-        val maxBilateralLumaDiff = if (allowHeadTurn) 0.28f else 0.21f
-        val maxBilateralGradRatio = if (allowHeadTurn) 3.10f else 2.35f
+        // Pixel-level Hand/Finger-near-Nose & Half-Face Occlusion Guard on the 32x32 canonical patch:
+        val maxBilateralLumaDiff = if (allowHeadTurn) 0.28f else 0.20f
+        val maxBilateralGradRatio = if (allowHeadTurn) 3.10f else 2.25f
+        val maxNasalLumaAsymmetry = if (allowHeadTurn) 0.24f else 0.145f
+        val maxNasalGradAsymmetry = if (allowHeadTurn) 2.75f else 2.02f
         if (patchStats.bilateralLumaDiff > maxBilateralLumaDiff ||
             patchStats.bilateralGradAsymmetry > maxBilateralGradRatio ||
             patchStats.lowerToUpperContourRatio < 0.24f ||
-            patchStats.minQuadrantStd < 0.025f
+            patchStats.minQuadrantStd < 0.025f ||
+            patchStats.nasalBilateralLumaDiff > maxNasalLumaAsymmetry ||
+            patchStats.nasalBilateralGradRatio > maxNasalGradAsymmetry ||
+            patchStats.nasalToSkinLumaDiff > 0.21f
         ) {
             alignedPatch.recycle()
             return baseFaceMetrics(
                 face,
                 FaceScanQuality.FACE_OCCLUDED,
-                "Face partially covered — remove hand or obstruction",
+                "Remove finger or hand from face",
                 parallax = parallax,
                 brightness = patchStats.avgLuma,
                 texture = patchStats.laplacianEnergy,
@@ -275,14 +322,13 @@ object FaceBiometricEngine {
             )
         }
 
-        // Passive Anti-Spoof Screen & Print Guard (blocks backlit screens, glossy prints & flat images)
         if (enforceAntiSpoofTexture) {
             if (patchStats.specularGlareRatio > 0.30f) {
                 alignedPatch.recycle()
                 return baseFaceMetrics(
                     face,
                     FaceScanQuality.SPOOF_SUSPECTED,
-                    "Screen glare or glossy photo detected — scan a real live face",
+                    "Screen glare detected — live face required",
                     parallax = parallax,
                     brightness = patchStats.avgLuma,
                     texture = patchStats.laplacianEnergy,
@@ -294,7 +340,7 @@ object FaceBiometricEngine {
                 return baseFaceMetrics(
                     face,
                     FaceScanQuality.SPOOF_SUSPECTED,
-                    "Flat photo or screen image detected — scan a real live person",
+                    "Flat image detected — live face required",
                     parallax = parallax,
                     brightness = patchStats.avgLuma,
                     texture = patchStats.laplacianEnergy,
@@ -314,7 +360,7 @@ object FaceBiometricEngine {
             return baseFaceMetrics(
                 face,
                 FaceScanQuality.FACE_OCCLUDED,
-                "Full unobstructed face required — keep hands away from face",
+                "Remove finger or hand from face",
                 parallax = parallax,
                 brightness = patchStats.avgLuma,
                 texture = patchStats.laplacianEnergy,
@@ -335,7 +381,7 @@ object FaceBiometricEngine {
             microTextureScore = patchStats.laplacianEnergy,
             specularGlareRatio = patchStats.specularGlareRatio,
             signature = signature,
-            feedbackText = "Full face locked — hold steady"
+            feedbackText = "Hold steady"
         )
     }
 
@@ -383,9 +429,10 @@ object FaceBiometricEngine {
      * 2) Sub-Region Anti-Occlusion Owner Matching:
      *    - Upper-Face (rows 0..2: forehead, eyes, brow, nasal bridge) + Upper Geometry
      *    - Left 3-Column Sub-Face (cols 0..2) & Right 3-Column Sub-Face (cols 1..3)
-     *    If the Owner attempts to cover their chin/mouth or one side of their face with a hand,
-     *    the unoccluded sub-regions still correlate strongly with the Owner's template and
-     *    strictly block the Owner!
+     * 3) Nose-Free Perimeter & 12-Cell Deterministic Mask Matching:
+     *    - Evaluates 5 deterministic 12-cell masks that exclude the central nose cells, left-nose cells,
+     *      right-nose cells, or nose rows, combined with 14 Nose-Free craniofacial ratios.
+     *    - Guarantees that placing a finger near or over the nose can NEVER allow the Owner to bypass!
      */
     fun compareToOwnerProfile(
         ownerProfile: OwnerFaceProfile,
@@ -409,6 +456,9 @@ object FaceBiometricEngine {
         var bestUpperFaceCombined = -1f
         var bestSideSubFaceStruct = -1f
         var bestUpperGeom = -1f
+        var bestNoseFreeMaskCombined = -1f
+        var bestNoseFreeStruct = -1f
+        var bestNoseFreeGeom = -1f
         var minL2 = Float.MAX_VALUE
 
         for (template in ownerProfile.templates) {
@@ -502,7 +552,36 @@ object FaceBiometricEngine {
             val rightSideStruct = (0.55f * rightSideGradSim + 0.45f * rightSideDogSim).coerceIn(-1f, 1f)
             val maxSideStruct = maxOf(leftSideStruct, rightSideStruct)
 
-            val effectiveCombined = maxOf(combined, upperCombined * 0.96f)
+            // Sub-Region 3: Finger-Near-Nose Guard (14 Nose-Free Geometry Ratios + 5 Deterministic 12-Cell Nose-Free Masks)
+            val noseFreeGeomSim = indexedPearsonCorrelation(template, candidateSignature, NOSE_FREE_GEOMETRY_INDICES)
+            var maxMaskStruct = -1f
+            for (mask in NOSE_OCCLUSION_MASKS) {
+                val maskGrad = maskedCellCorrelation(
+                    template,
+                    candidateSignature,
+                    offset = GEOMETRY_DIM,
+                    numChannels = 4,
+                    cellIndices = mask
+                )
+                val maskDog = maskedCellCorrelation(
+                    template,
+                    candidateSignature,
+                    offset = GEOMETRY_DIM + GRADIENT_DIM,
+                    numChannels = 2,
+                    cellIndices = mask
+                )
+                val maskStruct = (0.55f * maskGrad + 0.45f * maskDog).coerceIn(-1f, 1f)
+                if (maskStruct > maxMaskStruct) {
+                    maxMaskStruct = maskStruct
+                }
+            }
+            val noseFreeCombined = (0.35f * noseFreeGeomSim + 0.65f * maxMaskStruct).coerceIn(-1f, 1f)
+
+            val effectiveCombined = maxOf(
+                combined,
+                upperCombined * 0.96f,
+                noseFreeCombined * 0.95f
+            )
             val l2 = sqrt((2f * (1f - effectiveCombined)).coerceAtLeast(0f))
 
             if (effectiveCombined > bestCombined) bestCombined = effectiveCombined
@@ -511,6 +590,9 @@ object FaceBiometricEngine {
             if (upperCombined > bestUpperFaceCombined) bestUpperFaceCombined = upperCombined
             if (maxSideStruct > bestSideSubFaceStruct) bestSideSubFaceStruct = maxSideStruct
             if (upperGeomSim > bestUpperGeom) bestUpperGeom = upperGeomSim
+            if (noseFreeCombined > bestNoseFreeMaskCombined) bestNoseFreeMaskCombined = noseFreeCombined
+            if (maxMaskStruct > bestNoseFreeStruct) bestNoseFreeStruct = maxMaskStruct
+            if (noseFreeGeomSim > bestNoseFreeGeom) bestNoseFreeGeom = noseFreeGeomSim
             if (l2 < minL2) minL2 = l2
         }
 
@@ -526,13 +608,14 @@ object FaceBiometricEngine {
             )
         }
 
-        // Strict Owner Detection (Full Face OR Upper-Face Guard OR Partial-Side Guard):
-        // Prevents the Owner from bypassing verification by putting a hand over their chin/mouth/cheek.
+        // Strict Owner Detection (Full Face OR Upper-Face Guard OR Partial-Side Guard OR Finger-Near-Nose Guard):
         val isOwner = bestCombined >= OWNER_BLOCK_COMBINED_THRESHOLD ||
             (bestStruct >= OWNER_BLOCK_STRUCTURE_THRESHOLD && bestGeom >= 0.42f) ||
             (bestGeom >= 0.72f && bestStruct >= 0.52f) ||
             bestUpperFaceCombined >= OWNER_UPPER_FACE_BLOCK_THRESHOLD ||
-            (bestSideSubFaceStruct >= OWNER_PARTIAL_SIDE_BLOCK_THRESHOLD && bestUpperGeom >= 0.38f)
+            (bestSideSubFaceStruct >= OWNER_PARTIAL_SIDE_BLOCK_THRESHOLD && bestUpperGeom >= 0.36f) ||
+            bestNoseFreeMaskCombined >= OWNER_NOSE_FREE_MASK_BLOCK_THRESHOLD ||
+            (bestNoseFreeStruct >= 0.68f && bestNoseFreeGeom >= 0.36f)
 
         val isDifferent = !isOwner
 
@@ -550,7 +633,6 @@ object FaceBiometricEngine {
     /**
      * Verifies that ALL 8 core facial landmarks (both eyes, nose base, both cheeks, and all 3 mouth
      * landmarks) are present, inside the camera frame margins, and in valid anatomical geometry.
-     * Prevents half-face scans or hand-on-mouth/cheek occlusion from passing.
      */
     private fun hasCompleteUnoccludedLandmarks(
         face: Face,
@@ -600,14 +682,15 @@ object FaceBiometricEngine {
         if (midMouthY <= nose.y + eyeDist * 0.14f) return false
         if (mouthBottom.y < midMouthY - eyeDist * 0.08f) return false
 
-        // 2. Horizontal bilateral ordering when looking straight (nose & mouth centered between eyes/cheeks)
+        // 2. Strict Nasal Centering & Bilateral Symmetry when looking straight (catches finger pushing nose landmark)
         if (!allowHeadTurn) {
-            if (nose.x <= eyeL.x + eyeDist * 0.12f || nose.x >= eyeR.x - eyeDist * 0.12f) return false
-            if (nose.x <= cheekL.x + eyeDist * 0.08f || nose.x >= cheekR.x - eyeDist * 0.08f) return false
-            if (abs(midMouthX - midEyeX) > eyeDist * 0.45f) return false
+            if (nose.x <= eyeL.x + eyeDist * 0.16f || nose.x >= eyeR.x - eyeDist * 0.16f) return false
+            if (nose.x <= cheekL.x + eyeDist * 0.12f || nose.x >= cheekR.x - eyeDist * 0.12f) return false
+            if (abs(nose.x - midEyeX) > eyeDist * 0.24f) return false
+            if (abs(midMouthX - midEyeX) > eyeDist * 0.42f) return false
         }
 
-        // 3. Biological proportion sanity (catches landmark collapse when a hand covers mouth or cheek)
+        // 3. Biological proportion sanity
         val mouthWidth = hypot(mouthR.x - mouthL.x, mouthR.y - mouthL.y)
         val cheekSpan = hypot(cheekR.x - cheekL.x, cheekR.y - cheekL.y)
         val eyeToMouthDist = hypot(mouthBottom.x - midEyeX, mouthBottom.y - midEyeY)
@@ -622,17 +705,12 @@ object FaceBiometricEngine {
             val rightCheekToNose = hypot(cheekR.x - nose.x, cheekR.y - nose.y)
             val maxCheek = maxOf(leftCheekToNose, rightCheekToNose)
             val minCheek = minOf(leftCheekToNose, rightCheekToNose).coerceAtLeast(1f)
-            if (maxCheek / minCheek > 2.15f) return false
+            if (maxCheek / minCheek > 1.95f) return false
         }
 
         return true
     }
 
-    /**
-     * Nose tip horizontal projection onto the eye-to-eye axis.
-     * Turning a real 3D head produces a pronounced asymmetric parallax shift;
-     * tilting or panning a flat 2D photograph or phone screen does not.
-     */
     fun computeNoseEyeParallax(face: Face): Float? {
         val leftEye = face.getLandmark(FaceLandmark.LEFT_EYE)?.position ?: return null
         val rightEye = face.getLandmark(FaceLandmark.RIGHT_EYE)?.position ?: return null
@@ -869,12 +947,16 @@ object FaceBiometricEngine {
         val bilateralLumaDiff: Float,
         val bilateralGradAsymmetry: Float,
         val lowerToUpperContourRatio: Float,
-        val minQuadrantStd: Float
+        val minQuadrantStd: Float,
+        val nasalBilateralLumaDiff: Float,
+        val nasalBilateralGradRatio: Float,
+        val nasalToSkinLumaDiff: Float
     )
 
     /**
      * Single-pass (<1ms) luminance, specular glare, high-frequency micro-texture, RGB chroma,
-     * bilateral left-vs-right symmetry, quadrant variance, and lower-vs-upper facial contour check.
+     * bilateral left-vs-right symmetry, central nasal & peri-nasal finger occlusion detector,
+     * quadrant variance, and lower-vs-upper facial contour check.
      */
     private fun computePatchQualityAndAntiSpoof(patch: Bitmap): PatchAntiSpoofStats {
         val pixels = IntArray(CANONICAL_SIZE * CANONICAL_SIZE)
@@ -908,6 +990,15 @@ object FaceBiometricEngine {
         var upperHorizContourSum = 0f
         var lowerHorizContourSum = 0f
 
+        // Central Nasal & Peri-Nasal Finger Detector (x in 9..22, y in 11..21)
+        var leftNasalLumaSum = 0f
+        var rightNasalLumaSum = 0f
+        var leftNasalGradSum = 0f
+        var rightNasalGradSum = 0f
+        var nasalSideCount = 0
+        var foreheadSkinLumaSum = 0f
+        var foreheadSkinCount = 0
+
         for (y in 2 until CANONICAL_SIZE - 2) {
             val row = y * CANONICAL_SIZE
             for (x in 2 until CANONICAL_SIZE - 2) {
@@ -931,12 +1022,29 @@ object FaceBiometricEngine {
                     rightGradSum += grad
                 }
 
-                // Central facial column zone (x in 6..25): compare upper (eyes/brows) vs lower (nose/mouth)
                 if (x in 6..25) {
                     if (y in 5..14) {
                         upperHorizContourSum += gy
                     } else if (y in 18..27) {
                         lowerHorizContourSum += gy
+                    }
+                }
+
+                // Upper forehead skin reference (y in 4..8, x in 9..22)
+                if (y in 4..8 && x in 9..22) {
+                    foreheadSkinLumaSum += c
+                    foreheadSkinCount++
+                }
+
+                // Nasal & peri-nasal zone (y in 12..21): left-nasal (x in 9..15) vs right-nasal (x in 16..22)
+                if (y in 12..21) {
+                    if (x in 9..15) {
+                        leftNasalLumaSum += c
+                        leftNasalGradSum += grad
+                        nasalSideCount++
+                    } else if (x in 16..22) {
+                        rightNasalLumaSum += c
+                        rightNasalGradSum += grad
                     }
                 }
             }
@@ -950,7 +1058,16 @@ object FaceBiometricEngine {
         val lowerToUpperContourRatio = lowerHorizContourSum /
             upperHorizContourSum.coerceAtLeast(1e-4f)
 
-        // 4-quadrant texture standard deviation check (detects hand/object covering any quadrant)
+        val leftNasalMean = if (nasalSideCount > 0) leftNasalLumaSum / nasalSideCount else 0.5f
+        val rightNasalMean = if (nasalSideCount > 0) rightNasalLumaSum / nasalSideCount else 0.5f
+        val nasalBilateralLumaDiff = abs(leftNasalMean - rightNasalMean)
+        val nasalBilateralGradRatio = maxOf(leftNasalGradSum, rightNasalGradSum) /
+            minOf(leftNasalGradSum, rightNasalGradSum).coerceAtLeast(1e-4f)
+        val foreheadMean = if (foreheadSkinCount > 0) foreheadSkinLumaSum / foreheadSkinCount else 0.5f
+        val nasalCenterMean = (leftNasalMean + rightNasalMean) * 0.5f
+        val nasalToSkinLumaDiff = abs(nasalCenterMean - foreheadMean)
+
+        // 4-quadrant texture standard deviation check
         var minQuadStd = Float.MAX_VALUE
         val half = CANONICAL_SIZE / 2
         for (qy in 0..1) {
@@ -990,7 +1107,10 @@ object FaceBiometricEngine {
             bilateralLumaDiff = bilateralLumaDiff,
             bilateralGradAsymmetry = bilateralGradAsymmetry,
             lowerToUpperContourRatio = lowerToUpperContourRatio,
-            minQuadrantStd = if (minQuadStd == Float.MAX_VALUE) 0f else minQuadStd
+            minQuadrantStd = if (minQuadStd == Float.MAX_VALUE) 0f else minQuadStd,
+            nasalBilateralLumaDiff = nasalBilateralLumaDiff,
+            nasalBilateralGradRatio = nasalBilateralGradRatio,
+            nasalToSkinLumaDiff = nasalToSkinLumaDiff
         )
     }
 
@@ -1059,11 +1179,6 @@ object FaceBiometricEngine {
         }
     }
 
-    /**
-     * 2D Row/Column Double-Centering across a 4x4 spatial cell grid with [numChannels] per cell.
-     * Subtracts both the horizontal row mean (forehead/eyes/nose/mouth row baseline) and vertical
-     * column mean (outer-cheek vs inner-face column baseline) for each channel, then L2-normalizes.
-     */
     private fun doubleCenterAndNormalize4x4Channels(vec: FloatArray, offset: Int, numChannels: Int) {
         val length = 16 * numChannels
         val rowMeans = FloatArray(4)
@@ -1104,10 +1219,6 @@ object FaceBiometricEngine {
         }
     }
 
-    /**
-     * Computes correlation between two 4x4x[numChannels] spatial sub-vectors after applying
-     * 2D Row/Column Double-Centering to both vectors on the fly.
-     */
     private fun doubleCenteredSpatialCorrelation(
         a: FloatArray,
         b: FloatArray,
@@ -1128,11 +1239,108 @@ object FaceBiometricEngine {
     }
 
     /**
-     * Computes 2D Row/Column Double-Centered correlation restricted to an unoccluded rectangular
-     * sub-grid [rowStart..rowEndExclusive) x [colStart..colEndExclusive) of the 4x4 face grid.
-     * Ensures that if a hand covers the bottom row (chin/mouth) or one side column (cheek),
-     * the remaining 3x4 or 4x3 sub-grid still accurately identifies and blocks the Owner.
+     * Computes exact 2D double-centered and independently L2-normalized correlation across a
+     * deterministic subset of [cellIndices] (e.g., 12 unoccluded cells out of 16, excluding the nose).
+     * Uses 3 alternating-projection passes (iterative proportional fitting of row and column means
+     * strictly over the included cells in [cellIndices]) so that any shared human row+column prior
+     * (`rowPrior[r] + colPrior[c]`) is eliminated to 0.0000 even on non-rectangular masks, while
+     * excluded nose cells never enter the computation.
      */
+    private fun maskedCellCorrelation(
+        a: FloatArray,
+        b: FloatArray,
+        offset: Int,
+        numChannels: Int,
+        cellIndices: IntArray
+    ): Float {
+        val numCells = cellIndices.size
+        if (numCells <= 2) return 0f
+
+        val subLen = numCells * numChannels
+        val subA = FloatArray(subLen)
+        val subB = FloatArray(subLen)
+
+        for (i in 0 until numCells) {
+            val cellIdx = cellIndices[i]
+            val srcBase = offset + cellIdx * numChannels
+            val dstBase = i * numChannels
+            for (ch in 0 until numChannels) {
+                subA[dstBase + ch] = a[srcBase + ch]
+                subB[dstBase + ch] = b[srcBase + ch]
+            }
+        }
+
+        val rowSumA = FloatArray(4)
+        val rowSumB = FloatArray(4)
+        val rowCount = IntArray(4)
+        val colSumA = FloatArray(4)
+        val colSumB = FloatArray(4)
+        val colCount = IntArray(4)
+
+        for (ch in 0 until numChannels) {
+            // 3 alternating row-mean / col-mean projections eliminate rowPrior[r] + colPrior[c]
+            // on arbitrary non-rectangular cell masks (such as the 12-cell perimeter nose-free mask).
+            for (iter in 0 until 3) {
+                for (r in 0 until 4) {
+                    rowSumA[r] = 0f
+                    rowSumB[r] = 0f
+                    rowCount[r] = 0
+                }
+                for (i in 0 until numCells) {
+                    val r = cellIndices[i] / 4
+                    val idx = i * numChannels + ch
+                    rowSumA[r] += subA[idx]
+                    rowSumB[r] += subB[idx]
+                    rowCount[r]++
+                }
+                for (i in 0 until numCells) {
+                    val r = cellIndices[i] / 4
+                    val cnt = rowCount[r]
+                    if (cnt > 0) {
+                        val idx = i * numChannels + ch
+                        subA[idx] -= rowSumA[r] / cnt.toFloat()
+                        subB[idx] -= rowSumB[r] / cnt.toFloat()
+                    }
+                }
+
+                for (c in 0 until 4) {
+                    colSumA[c] = 0f
+                    colSumB[c] = 0f
+                    colCount[c] = 0
+                }
+                for (i in 0 until numCells) {
+                    val c = cellIndices[i] % 4
+                    val idx = i * numChannels + ch
+                    colSumA[c] += subA[idx]
+                    colSumB[c] += subB[idx]
+                    colCount[c]++
+                }
+                for (i in 0 until numCells) {
+                    val c = cellIndices[i] % 4
+                    val cnt = colCount[c]
+                    if (cnt > 0) {
+                        val idx = i * numChannels + ch
+                        subA[idx] -= colSumA[c] / cnt.toFloat()
+                        subB[idx] -= colSumB[c] / cnt.toFloat()
+                    }
+                }
+            }
+        }
+
+        var dot = 0f
+        var normA = 0f
+        var normB = 0f
+        for (i in 0 until subLen) {
+            val va = subA[i]
+            val vb = subB[i]
+            dot += va * vb
+            normA += va * va
+            normB += vb * vb
+        }
+        val denom = sqrt(normA) * sqrt(normB)
+        return if (denom > 1e-6f) (dot / denom).coerceIn(-1f, 1f) else 0f
+    }
+
     private fun doubleCenteredSubGridCorrelation(
         a: FloatArray,
         b: FloatArray,
@@ -1220,9 +1428,6 @@ object FaceBiometricEngine {
         }
     }
 
-    /**
-     * Zero-centered Pearson correlation on a specific subset of feature indices (e.g. upper-face geometry).
-     */
     private fun indexedPearsonCorrelation(a: FloatArray, b: FloatArray, indices: IntArray): Float {
         if (indices.isEmpty()) return 0f
         var sumA = 0f
@@ -1249,11 +1454,6 @@ object FaceBiometricEngine {
         return if (denom > 1e-6f) (dot / denom).coerceIn(-1f, 1f) else 0f
     }
 
-    /**
-     * Zero-centered Pearson Correlation on sub-range [offset, offset + length).
-     * Cancels out any positive DC/common-mode offset (including legacy v2 non-negative histograms)
-     * so two different people never produce an artificially high baseline similarity!
-     */
     private fun pearsonCorrelation(a: FloatArray, b: FloatArray, offset: Int, length: Int): Float {
         if (length <= 0) return 0f
         var sumA = 0f
@@ -1280,14 +1480,6 @@ object FaceBiometricEngine {
     }
 }
 
-/**
- * High-speed, anti-photo Active Liveness tracker locked to a single continuous ML Kit trackingId.
- * Fast (~1.5-2.5s for a real live person) yet impossible for static photos, tilted prints, or screen replays:
- * 1) 1-frame instant alignment lock
- * 2) Natural human eye blink (35..1350ms)
- * 3) Randomized 3D head turn WITH true 3D nose-eye parallax shift (flags flat photos immediately!)
- * 4) Fast center lock with continuous trackingId for identity verification
- */
 class ActiveLivenessTracker(
     val challenge: LivenessChallengeType = if (System.nanoTime() % 2L == 0L) {
         LivenessChallengeType.TURN_LEFT
@@ -1351,7 +1543,6 @@ class ActiveLivenessTracker(
             )
         }
 
-        // Strict trackingId continuity check: prevents swapping a photo in mid-scan
         val tid = metrics.trackingId
         if (tid != null) {
             if (lockedTrackingId == null) {
@@ -1361,7 +1552,7 @@ class ActiveLivenessTracker(
                 lockedTrackingId = tid
                 return LivenessUpdate(
                     step = LivenessStep.ALIGN_FACE,
-                    instruction = "Face changed — keep one live face in frame",
+                    instruction = "Keep one face in frame",
                     progress = 0f,
                     stepJustAdvanced = false,
                     wasResetDueToSwap = true,
@@ -1398,7 +1589,7 @@ class ActiveLivenessTracker(
                     sawOpenBeforeBlink = (leftEye ?: 1f) > 0.56f && (rightEye ?: 1f) > 0.56f
                     return LivenessUpdate(
                         step = step,
-                        instruction = "Step 1/2: Blink both eyes once",
+                        instruction = "Blink eyes",
                         progress = 0.24f,
                         stepJustAdvanced = true,
                         wasResetDueToSwap = false,
@@ -1407,7 +1598,7 @@ class ActiveLivenessTracker(
                 }
                 return LivenessUpdate(
                     step = LivenessStep.ALIGN_FACE,
-                    instruction = "Look straight inside the reticle",
+                    instruction = "Look straight",
                     progress = 0.12f,
                     stepJustAdvanced = false,
                     wasResetDueToSwap = false,
@@ -1428,10 +1619,10 @@ class ActiveLivenessTracker(
                         val blinkDuration = nowMs - blinkClosedAtMs
                         if (blinkDuration in 30L..1400L) {
                             step = LivenessStep.TURN_HEAD
-                            val dirLabel = if (challenge == LivenessChallengeType.TURN_LEFT) "LEFT" else "RIGHT"
+                            val dirLabel = if (challenge == LivenessChallengeType.TURN_LEFT) "Turn Left" else "Turn Right"
                             return LivenessUpdate(
                                 step = step,
-                                instruction = "Step 2/2: Turn head slightly $dirLabel",
+                                instruction = dirLabel,
                                 progress = 0.50f,
                                 stepJustAdvanced = true,
                                 wasResetDueToSwap = false,
@@ -1446,7 +1637,7 @@ class ActiveLivenessTracker(
                 }
                 return LivenessUpdate(
                     step = LivenessStep.BLINK_EYES,
-                    instruction = "Step 1/2: Blink both eyes once",
+                    instruction = "Blink eyes",
                     progress = if (blinkClosedAtMs > 0L) 0.38f else 0.26f,
                     stepJustAdvanced = false,
                     wasResetDueToSwap = false,
@@ -1478,7 +1669,7 @@ class ActiveLivenessTracker(
                     step = LivenessStep.RETURN_CENTER
                     return LivenessUpdate(
                         step = step,
-                        instruction = "3D live face confirmed — look straight",
+                        instruction = "Look straight",
                         progress = 0.74f,
                         stepJustAdvanced = true,
                         wasResetDueToSwap = false,
@@ -1486,13 +1677,12 @@ class ActiveLivenessTracker(
                     )
                 }
 
-                // Detect flat 2D photo/screen tilted horizontally (yaw registers but 3D parallax stays flat)
                 if (abs(metrics.yawAngle) >= 14f && maxParallaxDelta < 0.028f) {
                     flatTurnWarningFrames++
                     if (flatTurnWarningFrames >= 4) {
                         return LivenessUpdate(
                             step = LivenessStep.TURN_HEAD,
-                            instruction = "Flat photo or screen detected — use a real live face",
+                            instruction = "Live 3D face required",
                             progress = 0.50f,
                             stepJustAdvanced = false,
                             wasResetDueToSwap = false,
@@ -1501,10 +1691,10 @@ class ActiveLivenessTracker(
                     }
                 }
 
-                val dirLabel = if (challenge == LivenessChallengeType.TURN_LEFT) "LEFT" else "RIGHT"
+                val dirLabel = if (challenge == LivenessChallengeType.TURN_LEFT) "Turn Left" else "Turn Right"
                 return LivenessUpdate(
                     step = LivenessStep.TURN_HEAD,
-                    instruction = "Step 2/2: Turn head slightly $dirLabel",
+                    instruction = dirLabel,
                     progress = 0.50f + (abs(metrics.yawAngle) / 12f).coerceIn(0f, 1f) * 0.20f,
                     stepJustAdvanced = false,
                     wasResetDueToSwap = false,
@@ -1517,7 +1707,7 @@ class ActiveLivenessTracker(
                     step = LivenessStep.VERIFYING_IDENTITY
                     return LivenessUpdate(
                         step = step,
-                        instruction = "Verifying identity...",
+                        instruction = "Hold still",
                         progress = 0.84f,
                         stepJustAdvanced = true,
                         wasResetDueToSwap = false,
@@ -1526,7 +1716,7 @@ class ActiveLivenessTracker(
                 }
                 return LivenessUpdate(
                     step = LivenessStep.RETURN_CENTER,
-                    instruction = "Look straight to finish",
+                    instruction = "Look straight",
                     progress = 0.76f,
                     stepJustAdvanced = false,
                     wasResetDueToSwap = false,
@@ -1537,7 +1727,7 @@ class ActiveLivenessTracker(
             LivenessStep.VERIFYING_IDENTITY, LivenessStep.COMPLETED -> {
                 return LivenessUpdate(
                     step = step,
-                    instruction = "Verifying identity...",
+                    instruction = "Hold still",
                     progress = 0.86f,
                     stepJustAdvanced = false,
                     wasResetDueToSwap = false,

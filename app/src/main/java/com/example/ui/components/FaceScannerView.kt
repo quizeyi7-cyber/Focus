@@ -36,14 +36,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Block
-import androidx.compose.material.icons.rounded.CenterFocusStrong
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.FaceRetouchingNatural
-import androidx.compose.material.icons.rounded.RemoveRedEye
-import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -58,15 +54,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -79,6 +79,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.face.ActiveLivenessTracker
 import com.example.face.FaceBiometricEngine
 import com.example.face.FaceScanQuality
+import com.example.face.LivenessChallengeType
 import com.example.face.LivenessStep
 import com.example.face.OwnerFaceProfile
 import com.example.ui.theme.LocalFocusPalette
@@ -93,6 +94,16 @@ import kotlin.math.abs
 enum class FaceScanMode {
     ENROLL_OWNER,
     VERIFY_DIFFERENT_PERSON
+}
+
+enum class FaceVisualCue {
+    LOOK_STRAIGHT,
+    BLINK_EYES,
+    TURN_LEFT,
+    TURN_RIGHT,
+    REMOVE_OBSTRUCTION,
+    OWNER_BLOCKED,
+    VERIFIED
 }
 
 private enum class EnrollPoseStage {
@@ -112,22 +123,19 @@ private class FaceScanSessionState(val mode: FaceScanMode) {
     var ownerBlockedStreak: Int = 0
     var lastPeerSignature: FloatArray? = null
 
-    // Fast 3-angle Owner Enrollment (3 center + 2 left + 2 right = 7 crisp templates)
     var enrollStage: EnrollPoseStage = EnrollPoseStage.CENTER
     val centerSamples = ArrayList<FloatArray>(3)
     val leftSamples = ArrayList<FloatArray>(2)
     val rightSamples = ArrayList<FloatArray>(2)
 
-    // High-speed Anti-Photo / Anti-Screen Active Liveness tracker
     val livenessTracker = ActiveLivenessTracker()
 }
 
 /**
- * High-speed, Lifecycle-Safe, Anti-Spoof Biometric Face Scanner:
- * - PERFORMANCE_MODE_FAST + CONTOUR_MODE_NONE + LANDMARK_MODE_ALL + 480x360 @ 45ms pacing (~22fps)
- * - Strictly binds CameraX ONLY while mounted and unbinds immediately on dispose / ON_STOP
- * - Instant early Owner rejection during Emergency Unlock + mandatory Active Blink & 3D Parallax
- *   + Passive Glare/Texture anti-spoof checks so static photos & phone screens can NEVER bypass!
+ * Visual-First Animated Biometric Face Scanner:
+ * - Features a real-time animated 3D Face Avatar Guide (`AnimatedFaceActionCueCard` + in-reticle holographic guide)
+ *   that visually demonstrates what to do (Look Straight, Blink Eyes, Turn Left, Turn Right, or Uncover Face)
+ *   without cluttered text walls.
  */
 @Composable
 fun FaceScannerView(
@@ -144,18 +152,10 @@ fun FaceScannerView(
     val haptics = LocalHapticFeedback.current
 
     var statusText by remember(mode) {
-        mutableStateOf(
-            if (mode == FaceScanMode.ENROLL_OWNER) {
-                "Step 1/3: Look straight into the reticle"
-            } else {
-                "Ask another live person to look in the reticle"
-            }
-        )
+        mutableStateOf("Look Straight")
     }
-    var stepBadgeText by remember(mode) {
-        mutableStateOf(
-            if (mode == FaceScanMode.ENROLL_OWNER) "FAST 3-ANGLE ENROLLMENT" else "ANTI-SPOOF LIVENESS"
-        )
+    var visualCue by remember(mode) {
+        mutableStateOf(FaceVisualCue.LOOK_STRAIGHT)
     }
     var scanProgress by remember(mode) { mutableFloatStateOf(0f) }
     var isOwnerRejectedState by remember(mode) { mutableStateOf(false) }
@@ -217,23 +217,45 @@ fun FaceScannerView(
     val ringColor by animateColorAsState(
         targetValue = when {
             isSuccessState -> palette.emerald
-            isOwnerRejectedState -> palette.coral
+            isOwnerRejectedState || visualCue == FaceVisualCue.REMOVE_OBSTRUCTION -> palette.coral
             isLivenessPromptState -> palette.gold
             scanProgress > 0.05f -> palette.accent
-            else -> Color.White.copy(alpha = 0.55f)
+            else -> Color.White.copy(alpha = 0.60f)
         },
         label = "ring_color"
     )
 
-    val scanBeamTransition = rememberInfiniteTransition(label = "reticle_scan_beam")
-    val beamFraction by scanBeamTransition.animateFloat(
+    val guideTransition = rememberInfiniteTransition(label = "face_guide_anim")
+    val beamFraction by guideTransition.animateFloat(
         initialValue = 0.16f,
         targetValue = 0.84f,
         animationSpec = infiniteRepeatable(
-            animation = tween(1450, easing = FastOutSlowInEasing),
+            animation = tween(1400, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "beam_y"
+    )
+
+    // Smooth wave (-1f .. +1f) used by the animated face avatar to turn left/right or pulse
+    val headMotionPhase by guideTransition.animateFloat(
+        initialValue = -1f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(850, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "head_motion_phase"
+    )
+
+    // Periodic blink wave (0f .. 1f) used by the animated face avatar to close & open eyes
+    val blinkCycle by guideTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(680, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "blink_cycle"
     )
 
     BoxWithConstraints(
@@ -246,43 +268,29 @@ fun FaceScannerView(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Live Biometric Step Indicator Dots
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                repeat(3) { idx ->
-                    val completed = isSuccessState || idx < activeStepIndex
-                    val active = !isSuccessState && idx == activeStepIndex
-                    Box(
-                        modifier = Modifier
-                            .height(6.dp)
-                            .width(if (active) 28.dp else 10.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(
-                                when {
-                                    completed -> palette.emerald
-                                    active && isOwnerRejectedState -> palette.coral
-                                    active && isLivenessPromptState -> palette.gold
-                                    active -> palette.accent
-                                    else -> palette.border
-                                }
-                            )
-                    )
-                }
-            }
+            // Top Animated Face Guide Pill + Step Dots (Visual-first, minimal text)
+            AnimatedFaceActionCueBar(
+                cue = visualCue,
+                shortLabel = statusText,
+                ringColor = ringColor,
+                activeStepIndex = activeStepIndex,
+                isSuccess = isSuccessState,
+                headMotionPhase = headMotionPhase,
+                blinkCycle = blinkCycle
+            )
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             Box(
                 modifier = Modifier
                     .widthIn(max = viewportWidth)
                     .fillMaxWidth()
-                    .heightIn(min = 240.dp, max = 380.dp)
-                    .aspectRatio(0.84f)
+                    .heightIn(min = 240.dp, max = 370.dp)
+                    .aspectRatio(0.85f)
                     .clip(RoundedCornerShape(30.dp))
                     .background(palette.surface)
-                    .border(1.5.dp, ringColor.copy(alpha = 0.78f), RoundedCornerShape(30.dp)),
+                    .border(1.5.dp, ringColor.copy(alpha = 0.80f), RoundedCornerShape(30.dp))
+                    .testTag("face_scanner_viewport"),
                 contentAlignment = Alignment.Center
             ) {
                 if (cameraError != null) {
@@ -294,12 +302,12 @@ fun FaceScannerView(
                             imageVector = Icons.Rounded.FaceRetouchingNatural,
                             contentDescription = null,
                             tint = palette.coral,
-                            modifier = Modifier.size(46.dp)
+                            modifier = Modifier.size(44.dp)
                         )
-                        Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = cameraError ?: "Camera unavailable",
-                            style = MaterialTheme.typography.bodyMedium,
+                            text = "Camera unavailable",
+                            style = MaterialTheme.typography.titleSmall,
                             color = palette.inkPrimary,
                             textAlign = TextAlign.Center
                         )
@@ -414,8 +422,8 @@ fun FaceScannerView(
                                                             handleEnrollmentFrame(
                                                                 session = session,
                                                                 metrics = metrics,
-                                                                onUpdateUi = { badge, text, prog, stepIdx, liveness, success ->
-                                                                    stepBadgeText = badge
+                                                                onUpdateUi = { cue, text, prog, stepIdx, liveness, success ->
+                                                                    visualCue = cue
                                                                     statusText = text
                                                                     scanProgress = prog
                                                                     activeStepIndex = stepIdx
@@ -434,8 +442,8 @@ fun FaceScannerView(
                                                                 session = session,
                                                                 ownerProfile = ownerProfile,
                                                                 metrics = metrics,
-                                                                onUpdateUi = { badge, text, prog, stepIdx, liveness, rejected, success ->
-                                                                    stepBadgeText = badge
+                                                                onUpdateUi = { cue, text, prog, stepIdx, liveness, rejected, success ->
+                                                                    visualCue = cue
                                                                     statusText = text
                                                                     scanProgress = prog
                                                                     activeStepIndex = stepIdx
@@ -473,8 +481,8 @@ fun FaceScannerView(
                                         ) {
                                             cameraProvider.bindToLifecycle(lifecycleOwner, selector, preview, analysis)
                                         }
-                                    } catch (e: Exception) {
-                                        cameraError = "Unable to start front camera: ${e.localizedMessage ?: "Permission or hardware unavailable"}"
+                                    } catch (_: Exception) {
+                                        cameraError = "Camera unavailable"
                                     }
                                 },
                                 ContextCompat.getMainExecutor(ctx)
@@ -483,21 +491,23 @@ fun FaceScannerView(
                         }
                     )
 
-                    // Precision Biometric Reticle, Corner Brackets, Sweep Beam & Progress Arc
+                    // Precision Biometric Reticle + Subtle Holographic Animated Face Mesh Overlay
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         val ovalW = size.width * 0.66f
-                        val ovalH = size.height * 0.62f
+                        val ovalH = size.height * 0.64f
                         val left = (size.width - ovalW) / 2f
-                        val top = (size.height - ovalH) / 2f - size.height * 0.02f
+                        val top = (size.height - ovalH) / 2f
                         val right = left + ovalW
                         val bottom = top + ovalH
+                        val centerX = size.width / 2f
+                        val centerY = size.height / 2f
 
                         drawRect(
                             brush = Brush.verticalGradient(
-                                0.0f to Color(0x88070712),
-                                0.20f to Color.Transparent,
+                                0.0f to Color(0x7A070712),
+                                0.22f to Color.Transparent,
                                 0.78f to Color.Transparent,
-                                1.0f to Color(0xBF070712)
+                                1.0f to Color(0x9E070712)
                             )
                         )
 
@@ -507,7 +517,7 @@ fun FaceScannerView(
                                 brush = Brush.horizontalGradient(
                                     listOf(
                                         Color.Transparent,
-                                        ringColor.copy(alpha = 0.75f),
+                                        ringColor.copy(alpha = 0.72f),
                                         Color.Transparent
                                     ),
                                     startX = left + 12.dp.toPx(),
@@ -516,6 +526,75 @@ fun FaceScannerView(
                                 start = Offset(left + 12.dp.toPx(), beamY),
                                 end = Offset(right - 12.dp.toPx(), beamY),
                                 strokeWidth = 2.dp.toPx()
+                            )
+                        }
+
+                        // Subtle animated 3D face mesh guide inside the reticle showing turn/blink direction
+                        val turnShiftX = when (visualCue) {
+                            FaceVisualCue.TURN_LEFT -> -ovalW * 0.08f * ((headMotionPhase + 1f) * 0.5f)
+                            FaceVisualCue.TURN_RIGHT -> ovalW * 0.08f * ((headMotionPhase + 1f) * 0.5f)
+                            else -> 0f
+                        }
+                        val guideColor = ringColor.copy(alpha = 0.34f)
+                        val eyeY = centerY - ovalH * 0.08f
+                        val eyeOffsetX = ovalW * 0.17f
+                        val eyeRadiusX = ovalW * 0.065f
+                        val eyeOpenRatio = if (visualCue == FaceVisualCue.BLINK_EYES) {
+                            (1f - blinkCycle).coerceIn(0.10f, 1f)
+                        } else {
+                            1f
+                        }
+                        val eyeRadiusY = (ovalH * 0.032f * eyeOpenRatio).coerceAtLeast(1.5.dp.toPx())
+
+                        // Left & Right animated guide eyes
+                        drawOval(
+                            color = guideColor,
+                            topLeft = Offset(centerX - eyeOffsetX + turnShiftX - eyeRadiusX, eyeY - eyeRadiusY),
+                            size = Size(eyeRadiusX * 2f, eyeRadiusY * 2f),
+                            style = Stroke(width = 1.8.dp.toPx())
+                        )
+                        drawOval(
+                            color = guideColor,
+                            topLeft = Offset(centerX + eyeOffsetX + turnShiftX - eyeRadiusX, eyeY - eyeRadiusY),
+                            size = Size(eyeRadiusX * 2f, eyeRadiusY * 2f),
+                            style = Stroke(width = 1.8.dp.toPx())
+                        )
+
+                        // Animated 3D nose bridge line
+                        val noseTopY = eyeY + ovalH * 0.02f
+                        val noseBottomY = centerY + ovalH * 0.09f
+                        val noseTipX = centerX + turnShiftX * 1.35f
+                        drawLine(
+                            color = guideColor,
+                            start = Offset(centerX + turnShiftX * 0.7f, noseTopY),
+                            end = Offset(noseTipX, noseBottomY),
+                            strokeWidth = 1.8.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                        drawLine(
+                            color = guideColor,
+                            start = Offset(noseTipX - ovalW * 0.04f, noseBottomY),
+                            end = Offset(noseTipX + ovalW * 0.04f, noseBottomY),
+                            strokeWidth = 1.8.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+
+                        // Directional animated chevrons inside reticle when turning head left/right
+                        if (visualCue == FaceVisualCue.TURN_LEFT || visualCue == FaceVisualCue.TURN_RIGHT) {
+                            val isLeft = visualCue == FaceVisualCue.TURN_LEFT
+                            val arrowDir = if (isLeft) -1f else 1f
+                            val chevronBaseX = if (isLeft) left - 18.dp.toPx() else right + 18.dp.toPx()
+                            val chevronSize = 11.dp.toPx()
+                            val pulseAlpha = (0.45f + 0.50f * ((headMotionPhase + 1f) * 0.5f)).coerceIn(0.3f, 0.95f)
+                            val arrowPath = Path().apply {
+                                moveTo(chevronBaseX - arrowDir * chevronSize * 0.5f, centerY - chevronSize)
+                                lineTo(chevronBaseX + arrowDir * chevronSize * 0.5f, centerY)
+                                lineTo(chevronBaseX - arrowDir * chevronSize * 0.5f, centerY + chevronSize)
+                            }
+                            drawPath(
+                                path = arrowPath,
+                                color = ringColor.copy(alpha = pulseAlpha),
+                                style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
                             )
                         }
 
@@ -537,7 +616,7 @@ fun FaceScannerView(
                         drawLine(ringColor, Offset(bR, bB), Offset(bR, bB - bracketLen), bracketStroke, StrokeCap.Round)
 
                         drawOval(
-                            color = ringColor.copy(alpha = 0.30f),
+                            color = ringColor.copy(alpha = 0.32f),
                             topLeft = Offset(left, top),
                             size = Size(ovalW, ovalH),
                             style = Stroke(width = 2.5.dp.toPx())
@@ -556,73 +635,164 @@ fun FaceScannerView(
                         }
                     }
                 }
+            }
+        }
+    }
+}
 
-                // Top floating security mode pill
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = 12.dp, start = 14.dp, end = 14.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0xC9070712))
-                        .border(1.dp, ringColor.copy(alpha = 0.50f), RoundedCornerShape(14.dp))
-                        .padding(horizontal = 11.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = if (isLivenessPromptState) {
-                            Icons.Rounded.RemoveRedEye
-                        } else {
-                            Icons.Rounded.VerifiedUser
-                        },
-                        contentDescription = null,
-                        tint = ringColor,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = stepBadgeText,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+/**
+ * Compact Animated Face Avatar Bar above the camera viewport:
+ * Renders an animated mini 3D face avatar that blinks, turns left, turns right, or pulses
+ * alongside a short 1-2 word visual cue and 3 step progress dots.
+ */
+@Composable
+private fun AnimatedFaceActionCueBar(
+    cue: FaceVisualCue,
+    shortLabel: String,
+    ringColor: Color,
+    activeStepIndex: Int,
+    isSuccess: Boolean,
+    headMotionPhase: Float,
+    blinkCycle: Float
+) {
+    val palette = LocalFocusPalette.current
 
-                // Bottom floating live instruction chip
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(12.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(Color(0xE2080716))
-                        .border(1.dp, ringColor.copy(alpha = 0.60f), RoundedCornerShape(18.dp))
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    Icon(
-                        imageVector = when {
-                            isSuccessState -> Icons.Rounded.CheckCircle
-                            isOwnerRejectedState -> Icons.Rounded.Block
-                            isLivenessPromptState -> Icons.Rounded.RemoveRedEye
-                            else -> Icons.Rounded.CenterFocusStrong
-                        },
-                        contentDescription = null,
-                        tint = ringColor,
-                        modifier = Modifier.size(18.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(palette.surface.copy(alpha = 0.92f))
+            .border(1.dp, ringColor.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .testTag("animated_face_guide_bar"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f)
+        ) {
+            // Live Animated Mini 3D Face Avatar
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(ringColor.copy(alpha = 0.15f))
+                    .border(1.5.dp, ringColor.copy(alpha = 0.75f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Canvas(modifier = Modifier.size(32.dp)) {
+                    val w = size.width
+                    val h = size.height
+                    val cx = w / 2f
+                    val cy = h / 2f
+
+                    val yawShift = when (cue) {
+                        FaceVisualCue.TURN_LEFT -> -w * 0.14f * ((headMotionPhase + 1f) * 0.5f)
+                        FaceVisualCue.TURN_RIGHT -> w * 0.14f * ((headMotionPhase + 1f) * 0.5f)
+                        else -> 0f
+                    }
+
+                    // Head contour
+                    drawOval(
+                        color = ringColor,
+                        topLeft = Offset(w * 0.16f, h * 0.10f),
+                        size = Size(w * 0.68f, h * 0.80f),
+                        style = Stroke(width = 2.dp.toPx())
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = statusText,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
+
+                    // Animated eyes (blink when cue == BLINK_EYES)
+                    val eyeOpen = if (cue == FaceVisualCue.BLINK_EYES) {
+                        (1f - blinkCycle).coerceIn(0.08f, 1f)
+                    } else {
+                        1f
+                    }
+                    val eyeY = cy - h * 0.08f
+                    val eyeSpacing = w * 0.15f
+                    val eyeW = w * 0.11f
+                    val eyeH = (h * 0.09f * eyeOpen).coerceAtLeast(1.5.dp.toPx())
+
+                    drawRoundRect(
+                        color = ringColor,
+                        topLeft = Offset(cx - eyeSpacing + yawShift - eyeW / 2f, eyeY - eyeH / 2f),
+                        size = Size(eyeW, eyeH),
+                        cornerRadius = CornerRadius(eyeW / 2f, eyeW / 2f)
                     )
+                    drawRoundRect(
+                        color = ringColor,
+                        topLeft = Offset(cx + eyeSpacing + yawShift - eyeW / 2f, eyeY - eyeH / 2f),
+                        size = Size(eyeW, eyeH),
+                        cornerRadius = CornerRadius(eyeW / 2f, eyeW / 2f)
+                    )
+
+                    // Animated nose bridge shifting with 3D head turn
+                    val noseX = cx + yawShift * 1.35f
+                    drawLine(
+                        color = ringColor,
+                        start = Offset(cx + yawShift * 0.6f, eyeY + h * 0.04f),
+                        end = Offset(noseX, cy + h * 0.11f),
+                        strokeWidth = 1.8.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+
+                    // Mouth arc / warning line
+                    if (cue == FaceVisualCue.REMOVE_OBSTRUCTION || cue == FaceVisualCue.OWNER_BLOCKED) {
+                        drawLine(
+                            color = ringColor,
+                            start = Offset(cx - w * 0.12f, cy + h * 0.22f),
+                            end = Offset(cx + w * 0.12f, cy + h * 0.22f),
+                            strokeWidth = 2.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                    } else {
+                        drawArc(
+                            color = ringColor,
+                            startAngle = 20f,
+                            sweepAngle = 140f,
+                            useCenter = false,
+                            topLeft = Offset(cx - w * 0.13f + yawShift * 0.8f, cy + h * 0.11f),
+                            size = Size(w * 0.26f, h * 0.14f),
+                            style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round)
+                        )
+                    }
                 }
+            }
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Text(
+                text = shortLabel,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = palette.inkPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Spacer(modifier = Modifier.width(10.dp))
+
+        // 3 Step Progress Pills
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            repeat(3) { idx ->
+                val completed = isSuccess || idx < activeStepIndex
+                val active = !isSuccess && idx == activeStepIndex
+                Box(
+                    modifier = Modifier
+                        .height(7.dp)
+                        .width(if (active) 22.dp else 8.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(
+                            when {
+                                completed -> palette.emerald
+                                active -> ringColor
+                                else -> palette.border
+                            }
+                        )
+                )
             }
         }
     }
@@ -631,7 +801,7 @@ fun FaceScannerView(
 private fun handleEnrollmentFrame(
     session: FaceScanSessionState,
     metrics: com.example.face.FaceFrameMetrics,
-    onUpdateUi: (badge: String, text: String, progress: Float, stepIdx: Int, liveness: Boolean, success: Boolean) -> Unit,
+    onUpdateUi: (cue: FaceVisualCue, text: String, progress: Float, stepIdx: Int, liveness: Boolean, success: Boolean) -> Unit,
     onHaptic: (HapticFeedbackType) -> Unit,
     onCompleted: (OwnerFaceProfile) -> Unit
 ) {
@@ -642,9 +812,15 @@ private fun handleEnrollmentFrame(
             EnrollPoseStage.TURN_RIGHT -> 2
             EnrollPoseStage.DONE -> 2
         }
+        val cue = when {
+            metrics.quality == FaceScanQuality.FACE_OCCLUDED -> FaceVisualCue.REMOVE_OBSTRUCTION
+            session.enrollStage == EnrollPoseStage.TURN_LEFT -> FaceVisualCue.TURN_LEFT
+            session.enrollStage == EnrollPoseStage.TURN_RIGHT -> FaceVisualCue.TURN_RIGHT
+            else -> FaceVisualCue.LOOK_STRAIGHT
+        }
         val baseProgress = (session.centerSamples.size + session.leftSamples.size + session.rightSamples.size) / 7f
         onUpdateUi(
-            "FAST 3-ANGLE ENROLLMENT",
+            cue,
             metrics.feedbackText,
             baseProgress.coerceIn(0f, 0.95f),
             stepIdx,
@@ -663,8 +839,8 @@ private fun handleEnrollmentFrame(
                     session.enrollStage = EnrollPoseStage.TURN_LEFT
                     onHaptic(HapticFeedbackType.TextHandleMove)
                     onUpdateUi(
-                        "ANGLE 2 OF 3 • LEFT",
-                        "Now turn your head slightly LEFT",
+                        FaceVisualCue.TURN_LEFT,
+                        "Turn Left",
                         0.45f,
                         1,
                         true,
@@ -672,8 +848,8 @@ private fun handleEnrollmentFrame(
                     )
                 } else {
                     onUpdateUi(
-                        "ANGLE 1 OF 3 • FRONT",
-                        "Hold straight (${session.centerSamples.size}/3)...",
+                        FaceVisualCue.LOOK_STRAIGHT,
+                        "Look Straight",
                         prog,
                         0,
                         false,
@@ -681,7 +857,7 @@ private fun handleEnrollmentFrame(
                     )
                 }
             } else {
-                onUpdateUi("ANGLE 1 OF 3 • FRONT", "Look straight at the camera", 0.1f, 0, false, false)
+                onUpdateUi(FaceVisualCue.LOOK_STRAIGHT, "Look Straight", 0.1f, 0, false, false)
             }
         }
 
@@ -693,8 +869,8 @@ private fun handleEnrollmentFrame(
                     session.enrollStage = EnrollPoseStage.TURN_RIGHT
                     onHaptic(HapticFeedbackType.TextHandleMove)
                     onUpdateUi(
-                        "ANGLE 3 OF 3 • RIGHT",
-                        "Now turn your head slightly RIGHT",
+                        FaceVisualCue.TURN_RIGHT,
+                        "Turn Right",
                         0.74f,
                         2,
                         true,
@@ -702,8 +878,8 @@ private fun handleEnrollmentFrame(
                     )
                 } else {
                     onUpdateUi(
-                        "ANGLE 2 OF 3 • LEFT",
-                        "Capturing left angle (${session.leftSamples.size}/2)...",
+                        FaceVisualCue.TURN_LEFT,
+                        "Turn Left",
                         prog,
                         1,
                         true,
@@ -712,8 +888,8 @@ private fun handleEnrollmentFrame(
                 }
             } else {
                 onUpdateUi(
-                    "ANGLE 2 OF 3 • LEFT",
-                    "Turn your head gently to the LEFT",
+                    FaceVisualCue.TURN_LEFT,
+                    "Turn Left",
                     0.45f,
                     1,
                     true,
@@ -731,8 +907,8 @@ private fun handleEnrollmentFrame(
                     session.isCompleted.set(true)
                     onHaptic(HapticFeedbackType.LongPress)
                     onUpdateUi(
-                        "OWNER LOCK READY",
-                        "Owner Face enrolled securely",
+                        FaceVisualCue.VERIFIED,
+                        "Enrolled",
                         1f,
                         2,
                         false,
@@ -746,8 +922,8 @@ private fun handleEnrollmentFrame(
                     onCompleted(profile)
                 } else {
                     onUpdateUi(
-                        "ANGLE 3 OF 3 • RIGHT",
-                        "Capturing right angle (${session.rightSamples.size}/2)...",
+                        FaceVisualCue.TURN_RIGHT,
+                        "Turn Right",
                         prog,
                         2,
                         true,
@@ -756,8 +932,8 @@ private fun handleEnrollmentFrame(
                 }
             } else {
                 onUpdateUi(
-                    "ANGLE 3 OF 3 • RIGHT",
-                    "Turn your head gently to the RIGHT",
+                    FaceVisualCue.TURN_RIGHT,
+                    "Turn Right",
                     0.74f,
                     2,
                     true,
@@ -774,17 +950,17 @@ private fun handlePeerUnlockFrame(
     session: FaceScanSessionState,
     ownerProfile: OwnerFaceProfile?,
     metrics: com.example.face.FaceFrameMetrics,
-    onUpdateUi: (badge: String, text: String, progress: Float, stepIdx: Int, liveness: Boolean, rejected: Boolean, success: Boolean) -> Unit,
+    onUpdateUi: (cue: FaceVisualCue, text: String, progress: Float, stepIdx: Int, liveness: Boolean, rejected: Boolean, success: Boolean) -> Unit,
     onHaptic: (HapticFeedbackType) -> Unit,
     onOwnerRejected: () -> Unit,
     onVerified: () -> Unit
 ) {
     if (ownerProfile == null || ownerProfile.templates.isEmpty()) {
-        onUpdateUi("LOCK ERROR", "Owner biometric profile missing", 0f, 0, false, true, false)
+        onUpdateUi(FaceVisualCue.OWNER_BLOCKED, "Profile Missing", 0f, 0, false, true, false)
         return
     }
 
-    // Early Owner check on alignment frame (blocks full-face, upper-face, or partial-side Owner match)
+    // Early Owner check on alignment frame (blocks full-face, upper-face, partial-side, or finger-near-nose Owner match)
     if (session.livenessTracker.step == LivenessStep.ALIGN_FACE &&
         metrics.quality == FaceScanQuality.GOOD &&
         metrics.signature != null
@@ -800,8 +976,8 @@ private fun handlePeerUnlockFrame(
                     onOwnerRejected()
                 }
                 onUpdateUi(
-                    "OWNER FACE BLOCKED",
-                    "Your face is blocked! Ask another live person to scan.",
+                    FaceVisualCue.OWNER_BLOCKED,
+                    "Owner Blocked",
                     0.15f,
                     0,
                     false,
@@ -824,13 +1000,13 @@ private fun handlePeerUnlockFrame(
             session.lastRejectNotifyMs = now
             onHaptic(HapticFeedbackType.LongPress)
         }
-        val badge = when {
-            livenessUpdate.wasResetDueToSwap -> "ANTI-SPOOF RESET"
-            metrics.quality == FaceScanQuality.FACE_OCCLUDED -> "FACE OCCLUDED"
-            else -> "SPOOF BLOCKED"
+        val cue = if (metrics.quality == FaceScanQuality.FACE_OCCLUDED) {
+            FaceVisualCue.REMOVE_OBSTRUCTION
+        } else {
+            FaceVisualCue.OWNER_BLOCKED
         }
         onUpdateUi(
-            badge,
+            cue,
             livenessUpdate.instruction,
             livenessUpdate.progress,
             0,
@@ -853,14 +1029,18 @@ private fun handlePeerUnlockFrame(
             LivenessStep.TURN_HEAD, LivenessStep.RETURN_CENTER -> 1
             else -> 2
         }
-        val badge = when (livenessUpdate.step) {
-            LivenessStep.BLINK_EYES -> "ANTI-PHOTO • BLINK"
-            LivenessStep.TURN_HEAD -> "ANTI-PHOTO • 3D TURN"
-            LivenessStep.RETURN_CENTER -> "3D LIVE CONFIRMED"
-            else -> "ANTI-SPOOF LIVENESS"
+        val cue = when (livenessUpdate.step) {
+            LivenessStep.BLINK_EYES -> FaceVisualCue.BLINK_EYES
+            LivenessStep.TURN_HEAD ->
+                if (session.livenessTracker.challenge == LivenessChallengeType.TURN_LEFT) {
+                    FaceVisualCue.TURN_LEFT
+                } else {
+                    FaceVisualCue.TURN_RIGHT
+                }
+            else -> FaceVisualCue.LOOK_STRAIGHT
         }
         onUpdateUi(
-            badge,
+            cue,
             livenessUpdate.instruction,
             livenessUpdate.progress,
             stepIdx,
@@ -871,12 +1051,16 @@ private fun handlePeerUnlockFrame(
         return
     }
 
-    // Liveness + 3D parallax + passive anti-spoof passed -> verify against multi-pose Owner Profile
     if (metrics.quality != FaceScanQuality.GOOD || metrics.signature == null) {
         session.differentPersonConsecutiveFrames = 0
         session.lastPeerSignature = null
+        val cue = if (metrics.quality == FaceScanQuality.FACE_OCCLUDED) {
+            FaceVisualCue.REMOVE_OBSTRUCTION
+        } else {
+            FaceVisualCue.LOOK_STRAIGHT
+        }
         onUpdateUi(
-            "IDENTITY VERIFICATION",
+            cue,
             metrics.feedbackText,
             0.84f,
             2,
@@ -900,8 +1084,8 @@ private fun handlePeerUnlockFrame(
                 onOwnerRejected()
             }
             onUpdateUi(
-                "OWNER FACE BLOCKED",
-                "Owner face detected! Ask another person to scan.",
+                FaceVisualCue.OWNER_BLOCKED,
+                "Owner Blocked",
                 0.84f,
                 2,
                 false,
@@ -910,8 +1094,8 @@ private fun handlePeerUnlockFrame(
             )
         } else {
             onUpdateUi(
-                "CHECKING IDENTITY",
-                "Hold still for biometric comparison...",
+                FaceVisualCue.LOOK_STRAIGHT,
+                "Hold Still",
                 0.85f,
                 2,
                 false,
@@ -927,39 +1111,45 @@ private fun handlePeerUnlockFrame(
             for (i in metrics.signature.indices) {
                 dot += prevSig[i] * metrics.signature[i]
             }
-            // The 3 normalized sub-vectors have combined squared norm = 3.0 -> divide by 3f
-            (dot / 3f) >= 0.68f
+            dot >= 0.45f
         } else {
             true
         }
         session.lastPeerSignature = metrics.signature
 
-        if (!isStableWithPrev) {
-            session.differentPersonConsecutiveFrames = 1
-        } else {
+        if (comparison.isVerifiedDifferentPerson && isStableWithPrev) {
             session.differentPersonConsecutiveFrames++
-        }
-
-        val requiredFrames = 3
-        val prog = 0.85f + (session.differentPersonConsecutiveFrames.toFloat() / requiredFrames) * 0.15f
-        if (session.differentPersonConsecutiveFrames >= requiredFrames) {
-            session.isCompleted.set(true)
-            onHaptic(HapticFeedbackType.LongPress)
-            onUpdateUi(
-                "LIVE PEER VERIFIED",
-                "Another live person verified",
-                1f,
-                2,
-                false,
-                false,
-                true
-            )
-            onVerified()
+            val progress = 0.86f + (session.differentPersonConsecutiveFrames / 2f).coerceIn(0f, 1f) * 0.14f
+            if (session.differentPersonConsecutiveFrames >= 2) {
+                session.isCompleted.set(true)
+                onHaptic(HapticFeedbackType.LongPress)
+                onUpdateUi(
+                    FaceVisualCue.VERIFIED,
+                    "Verified",
+                    1f,
+                    2,
+                    false,
+                    false,
+                    true
+                )
+                onVerified()
+            } else {
+                onUpdateUi(
+                    FaceVisualCue.LOOK_STRAIGHT,
+                    "Hold Still",
+                    progress,
+                    2,
+                    false,
+                    false,
+                    false
+                )
+            }
         } else {
+            session.differentPersonConsecutiveFrames = 0
             onUpdateUi(
-                "CONFIRMING PEER",
-                "Hold full face steady (${session.differentPersonConsecutiveFrames}/$requiredFrames)...",
-                prog,
+                FaceVisualCue.LOOK_STRAIGHT,
+                "Look Straight",
+                0.84f,
                 2,
                 false,
                 false,
@@ -968,4 +1158,3 @@ private fun handlePeerUnlockFrame(
         }
     }
 }
-

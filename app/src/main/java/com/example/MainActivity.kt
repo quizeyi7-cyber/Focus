@@ -26,10 +26,12 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FactCheck
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.QueryStats
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.rounded.FactCheck
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.QueryStats
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Icon
@@ -52,6 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.AppIconCache
+import com.example.data.FocusSessionLog
 import com.example.system.FocusMonitorService
 import com.example.system.FocusOverlayController
 import com.example.system.FocusWatchdogReceiver
@@ -61,6 +64,7 @@ import com.example.ui.screens.ActiveFocusScreen
 import com.example.ui.screens.BlockedAppsScreen
 import com.example.ui.screens.EmergencyUnlockOverlay
 import com.example.ui.screens.FocusSanctuaryScreen
+import com.example.ui.screens.InsightsScreen
 import com.example.ui.screens.OnboardingScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.TasksScreen
@@ -201,6 +205,7 @@ private fun FocusAppRoot(
 ) {
     val palette = LocalFocusPalette.current
     val tasks by viewModel.tasks.collectAsStateWithLifecycle()
+    val recentSessions by viewModel.recentSessions.collectAsStateWithLifecycle()
     val todayMinutes by viewModel.todayFocusMinutes.collectAsStateWithLifecycle()
     val todaySessions by viewModel.todayCompletedSessions.collectAsStateWithLifecycle()
 
@@ -258,6 +263,7 @@ private fun FocusAppRoot(
         val navItems = listOf(
             Triple(MainTab.FOCUS, "Focus", Icons.Rounded.Home to Icons.Outlined.Home),
             Triple(MainTab.TASKS, "Tasks", Icons.Rounded.FactCheck to Icons.Outlined.FactCheck),
+            Triple(MainTab.INSIGHTS, "Insights", Icons.Rounded.QueryStats to Icons.Outlined.QueryStats),
             Triple(MainTab.APPS, "Shield", Icons.Rounded.Shield to Icons.Outlined.Shield),
             Triple(MainTab.SETTINGS, "Settings", Icons.Rounded.Settings to Icons.Outlined.Settings)
         )
@@ -313,6 +319,7 @@ private fun FocusAppRoot(
                         FocusAppTabContent(
                             uiState = uiState,
                             tasks = tasks,
+                            recentSessions = recentSessions,
                             todayMinutes = todayMinutes,
                             todaySessions = todaySessions,
                             viewModel = viewModel
@@ -377,6 +384,7 @@ private fun FocusAppRoot(
                         FocusAppTabContent(
                             uiState = uiState,
                             tasks = tasks,
+                            recentSessions = recentSessions,
                             todayMinutes = todayMinutes,
                             todaySessions = todaySessions,
                             viewModel = viewModel
@@ -392,6 +400,7 @@ private fun FocusAppRoot(
 private fun FocusAppTabContent(
     uiState: FocusUiState,
     tasks: List<com.example.data.StudyTask>,
+    recentSessions: List<FocusSessionLog>,
     todayMinutes: Int,
     todaySessions: Int,
     viewModel: FocusViewModel
@@ -414,6 +423,7 @@ private fun FocusAppTabContent(
                 onSelectTask = viewModel::selectTaskForSession,
                 onDismissCompletion = viewModel::dismissCompletionBanner,
                 onOpenTasksTab = { viewModel.selectTab(MainTab.TASKS) },
+                onOpenInsightsTab = { viewModel.selectTab(MainTab.INSIGHTS) },
                 onOpenAppsTab = { viewModel.selectTab(MainTab.APPS) },
                 onOpenSettingsTab = { viewModel.selectTab(MainTab.SETTINGS) },
                 onStartFocus = viewModel::startFocusSession
@@ -428,6 +438,15 @@ private fun FocusAppTabContent(
                 onDeleteTask = viewModel::deleteTask,
                 onClearCompleted = viewModel::clearCompletedTasks,
                 onFocusTask = viewModel::launchFocusForTask
+            )
+
+            MainTab.INSIGHTS -> InsightsScreen(
+                sessions = recentSessions,
+                tasks = tasks,
+                todayMinutes = todayMinutes,
+                todaySessions = todaySessions,
+                onOpenTasksTab = { viewModel.selectTab(MainTab.TASKS) },
+                onOpenFocusTab = { viewModel.selectTab(MainTab.FOCUS) }
             )
 
             MainTab.APPS -> BlockedAppsScreen(
