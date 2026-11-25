@@ -262,4 +262,19 @@ class ExampleUnitTest {
             assertTrue(peerResult.isVerifiedDifferentPerson)
         }
     }
+
+    @Test
+    fun livingFocusTreeStages_progressSmoothlyFromSeedToFullyGrown() {
+        val seed = com.example.ui.components.treeStageForElapsedFraction(0.05f)
+        val sprout = com.example.ui.components.treeStageForElapsedFraction(0.22f)
+        val sapling = com.example.ui.components.treeStageForElapsedFraction(0.48f)
+        val youngTree = com.example.ui.components.treeStageForElapsedFraction(0.72f)
+        val fullyGrown = com.example.ui.components.treeStageForElapsedFraction(0.95f)
+
+        assertTrue(seed == com.example.ui.components.TreeGrowthStage.SEED)
+        assertTrue(sprout == com.example.ui.components.TreeGrowthStage.SPROUT)
+        assertTrue(sapling == com.example.ui.components.TreeGrowthStage.SAPLING)
+        assertTrue(youngTree == com.example.ui.components.TreeGrowthStage.YOUNG_TREE)
+        assertTrue(fullyGrown == com.example.ui.components.TreeGrowthStage.FULLY_GROWN)
+    }
 }

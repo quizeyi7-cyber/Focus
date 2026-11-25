@@ -67,7 +67,7 @@ class FocusLockStore(context: Context) {
         set(value) = prefs.edit().putInt(KEY_PREV_DND_FILTER, value).apply()
 
     var selectedThemeId: String
-        get() = prefs.getString(KEY_SELECTED_THEME_ID, "glass_obsidian") ?: "glass_obsidian"
+        get() = prefs.getString(KEY_SELECTED_THEME_ID, "emerald_forest") ?: "emerald_forest"
         set(value) = prefs.edit().putString(KEY_SELECTED_THEME_ID, value).apply()
 
     fun savePreviousDndPolicy(

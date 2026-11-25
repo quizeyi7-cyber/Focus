@@ -11,9 +11,9 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,8 +23,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,10 +31,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.FaceRetouchingNatural
-import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Park
 import androidx.compose.material.icons.rounded.PhoneInTalk
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -48,6 +48,8 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -65,9 +67,11 @@ import com.example.data.StudyTask
 import com.example.system.FocusMonitorService
 import com.example.system.PermissionHelper
 import com.example.ui.components.FocusAtmosphereBackground
-import com.example.ui.components.FocusProgressRing
 import com.example.ui.components.GlassObsidianCard
+import com.example.ui.components.LivingFocusTreeDial
+import com.example.ui.components.TreeGrowthStage
 import com.example.ui.components.iosSpringClick
+import com.example.ui.components.treeStageForElapsedFraction
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalFocusPalette
 import com.example.viewmodel.PomodoroPhaseInfo
@@ -80,7 +84,10 @@ fun ActiveFocusScreen(
     tasks: List<StudyTask>,
     allowedApps: List<InstalledAppInfo>,
     onToggleTaskComplete: (StudyTask) -> Unit,
-    onOpenEmergencyUnlock: () -> Unit
+    onOpenEmergencyUnlock: () -> Unit,
+    totalHealthyTrees: Int = 0,
+    totalFocusHoursText: String = "0.0h",
+    dailyStreakDays: Int = 1
 ) {
     // Strictly prevent exiting active focus lock with system Back gesture/button
     BackHandler(enabled = true) {
@@ -91,10 +98,18 @@ fun ActiveFocusScreen(
     val context = LocalContext.current
     val fontScale = LocalDensity.current.fontScale
     val isBreak = pomodoroPhase?.isBreak == true
-    val ringProgress = if (session.totalDurationMs > 0L) {
-        (session.remainingMs.toFloat() / session.totalDurationMs.toFloat()).coerceIn(0f, 1f)
-    } else 0f
 
+    val totalMs = session.totalDurationMs.coerceAtLeast(1L)
+    val elapsedMs = (totalMs - session.remainingMs).coerceAtLeast(0L)
+    val elapsedFraction = (elapsedMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
+    val ringProgress = if (session.pomodoroEnabled && pomodoroPhase != null && pomodoroPhase.phaseTotalMs > 0L) {
+        val phaseElapsed = (pomodoroPhase.phaseTotalMs - pomodoroPhase.phaseRemainingMs).coerceAtLeast(0L)
+        (phaseElapsed.toFloat() / pomodoroPhase.phaseTotalMs.toFloat()).coerceIn(0.02f, 1f)
+    } else {
+        elapsedFraction.coerceIn(0.02f, 1f)
+    }
+
+    val currentStage = treeStageForElapsedFraction(elapsedFraction)
     val activeTaskList = tasks.filter { !it.isCompleted }.take(3)
 
     FocusAtmosphereBackground(isLockedMode = true) {
@@ -110,21 +125,21 @@ fun ActiveFocusScreen(
                     .fillMaxSize()
                     .widthIn(max = 600.dp)
             ) {
-                val ringDiameter = minOf(maxWidth * 0.70f, maxHeight * 0.36f).coerceIn(196.dp, 276.dp)
+                val dialDiameter = minOf(maxWidth * 0.68f, maxHeight * 0.34f).coerceIn(192.dp, 268.dp)
                 val isHoursFormat = session.remainingMs >= 3600_000L
                 val timerSp = when {
-                    fontScale >= 1.45f -> if (isHoursFormat) 24.sp else 30.sp
-                    ringDiameter < 230.dp -> if (isHoursFormat) 28.sp else 36.sp
-                    else -> if (isHoursFormat) 36.sp else 46.sp
+                    fontScale >= 1.45f -> if (isHoursFormat) 30.sp else 38.sp
+                    dialDiameter < 220.dp -> if (isHoursFormat) 34.sp else 44.sp
+                    else -> if (isHoursFormat) 40.sp else 52.sp
                 }
 
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                        .padding(horizontal = 18.dp, vertical = 12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    // Top Lock Status & Blocked Counter Pills
+                    // Top Status Bar: Strict Lock Pill + Growth Stage Pill + Shielded Counter
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -132,10 +147,10 @@ fun ActiveFocusScreen(
                     ) {
                         Surface(
                             shape = RoundedCornerShape(20.dp),
-                            color = if (isBreak) palette.emeraldContainer else palette.coralContainer,
+                            color = if (isBreak) palette.emeraldContainer else Color(0xFF0A281E),
                             border = BorderStroke(
                                 1.dp,
-                                if (isBreak) palette.emerald.copy(alpha = 0.5f) else palette.coral.copy(alpha = 0.55f)
+                                if (isBreak) palette.emerald.copy(alpha = 0.6f) else palette.accent.copy(alpha = 0.55f)
                             )
                         ) {
                             Row(
@@ -143,14 +158,14 @@ fun ActiveFocusScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Lock,
+                                    imageVector = if (isBreak) Icons.Rounded.Park else Icons.Rounded.Lock,
                                     contentDescription = "Strict focus lock active",
-                                    tint = if (isBreak) palette.emerald else palette.coral,
+                                    tint = if (isBreak) palette.gold else palette.emerald,
                                     modifier = Modifier.size(15.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = if (isBreak) "BREAK • LOCKED" else "STRICT LOCK ACTIVE",
+                                    text = if (isBreak) "PEACEFUL FOREST BREAK" else "STRICT LOCK • GROWING",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = palette.inkPrimary,
@@ -162,23 +177,24 @@ fun ActiveFocusScreen(
 
                         Surface(
                             shape = RoundedCornerShape(18.dp),
-                            color = palette.surface.copy(alpha = 0.90f),
-                            border = BorderStroke(1.dp, palette.border)
+                            color = palette.surface.copy(alpha = 0.92f),
+                            border = BorderStroke(1.dp, palette.gold.copy(alpha = 0.42f))
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.VerifiedUser,
+                                    imageVector = Icons.Rounded.Park,
                                     contentDescription = null,
-                                    tint = palette.accent,
+                                    tint = palette.gold,
                                     modifier = Modifier.size(15.dp)
                                 )
-                                Spacer(modifier = Modifier.width(6.dp))
+                                Spacer(modifier = Modifier.width(5.dp))
                                 Text(
-                                    text = "${session.blockedAppAttempts} blocked",
+                                    text = "${currentStage.title} • ${session.blockedAppAttempts} shielded",
                                     style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
                                     color = palette.inkPrimary,
                                     maxLines = 1
                                 )
@@ -193,48 +209,60 @@ fun ActiveFocusScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
-                        Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
 
                         Text(
                             text = session.activeTaskTitle,
-                            style = MaterialTheme.typography.headlineMedium,
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
                             color = palette.inkPrimary,
                             textAlign = TextAlign.Center,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
 
-                        if (session.pomodoroEnabled && pomodoroPhase != null) {
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = if (isBreak) {
-                                    "Cycle ${pomodoroPhase.cycleNumber} • Short Rest (${FocusMonitorService.formatDuration(pomodoroPhase.phaseRemainingMs)})"
-                                } else {
-                                    "Pomodoro Cycle ${pomodoroPhase.cycleNumber} • Deep Work (${FocusMonitorService.formatDuration(pomodoroPhase.phaseRemainingMs)})"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (isBreak) palette.emerald else palette.inkSecondary,
-                                textAlign = TextAlign.Center
-                            )
-                        }
+                        Spacer(modifier = Modifier.height(4.dp))
 
-                        Spacer(modifier = Modifier.height(18.dp))
+                        Text(
+                            text = if (isBreak) {
+                                "Peaceful Forest Sanctuary • Cycle ${pomodoroPhase?.cycleNumber ?: 1} Rest"
+                            } else {
+                                "Stage ${currentStage.stageNumber}/5: ${currentStage.title} — ${currentStage.subtitle}"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (isBreak) palette.gold else palette.emerald,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.testTag("active_tree_stage_label")
+                        )
 
-                        // Viewport-Aware Glowing Countdown Ring
-                        FocusProgressRing(
-                            progress = ringProgress,
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        // 1. Centerpiece 3D Living Focus Tree inside Glowing Emerald Progress Ring
+                        LivingFocusTreeDial(
+                            elapsedFraction = elapsedFraction,
+                            ringProgress = ringProgress,
                             isBreak = isBreak,
-                            size = ringDiameter
+                            cycleNumber = pomodoroPhase?.cycleNumber ?: 1,
+                            dialSize = dialDiameter
+                        )
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        // 2. Large Countdown Timer Below the Tree + Growth Stages Bar
+                        GlassObsidianCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("living_tree_countdown_card"),
+                            cornerRadius = 24.dp,
+                            accentBorderColor = palette.accent.copy(alpha = 0.45f)
                         ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(
-                                    text = "REMAINING",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = palette.inkSecondary,
-                                    letterSpacing = 1.4.sp,
-                                    maxLines = 1
-                                )
-                                Spacer(modifier = Modifier.height(6.dp))
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
                                 Text(
                                     text = FocusMonitorService.formatDuration(session.remainingMs),
                                     fontFamily = JetBrainsMonoFamily,
@@ -245,37 +273,175 @@ fun ActiveFocusScreen(
                                     softWrap = false,
                                     modifier = Modifier.testTag("active_timer_text")
                                 )
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center
+
+                                // Pomodoro Cycle & Calls Allowed Sub-bar
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.PhoneInTalk,
-                                        contentDescription = null,
-                                        tint = palette.emerald,
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(5.dp))
-                                    Text(
-                                        text = "Calls allowed",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = palette.emerald,
-                                        maxLines = 1
-                                    )
+                                    if (session.pomodoroEnabled && pomodoroPhase != null) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(7.dp)
+                                                    .clip(CircleShape)
+                                                    .background(if (isBreak) palette.gold else palette.accent)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = if (isBreak) {
+                                                    "Cycle ${pomodoroPhase.cycleNumber} Rest (${FocusMonitorService.formatDuration(pomodoroPhase.phaseRemainingMs)})"
+                                                } else {
+                                                    "Cycle ${pomodoroPhase.cycleNumber} Focus (${FocusMonitorService.formatDuration(pomodoroPhase.phaseRemainingMs)})"
+                                                },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = palette.inkSecondary
+                                            )
+                                        }
+                                    }
+
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.PhoneInTalk,
+                                            contentDescription = null,
+                                            tint = palette.emerald,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = "Calls allowed",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = palette.emerald
+                                        )
+                                    }
+                                }
+
+                                // 5-Stage Tree Evolution Timeline (Seed → Sprout → Sapling → Young Tree → Fully Grown)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    TreeGrowthStage.entries.forEach { stage ->
+                                        val isReached = currentStage.stageNumber >= stage.stageNumber
+                                        val isCurrent = currentStage == stage
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(5.dp)
+                                                    .clip(RoundedCornerShape(99.dp))
+                                                    .background(
+                                                        when {
+                                                            isCurrent -> Brush.horizontalGradient(
+                                                                listOf(palette.accent, palette.emerald, palette.gold)
+                                                            )
+                                                            isReached -> Brush.horizontalGradient(
+                                                                listOf(palette.accentDeep, palette.accent)
+                                                            )
+                                                            else -> Brush.horizontalGradient(
+                                                                listOf(palette.elevated, palette.elevated)
+                                                            )
+                                                        }
+                                                    )
+                                            )
+                                            Text(
+                                                text = when (stage) {
+                                                    TreeGrowthStage.SEED -> "Seed"
+                                                    TreeGrowthStage.SPROUT -> "Sprout"
+                                                    TreeGrowthStage.SAPLING -> "Sapling"
+                                                    TreeGrowthStage.YOUNG_TREE -> "Young"
+                                                    TreeGrowthStage.FULLY_GROWN -> "Grown"
+                                                },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontSize = 10.sp,
+                                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                                color = when {
+                                                    isCurrent -> palette.gold
+                                                    isReached -> palette.emerald
+                                                    else -> palette.inkSubtle
+                                                },
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // Personal Forest Live Metrics Strip (Total Trees • Focus Hours • Daily Streak)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(palette.elevated.copy(alpha = 0.72f))
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceEvenly,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Park,
+                                            contentDescription = null,
+                                            tint = palette.emerald,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Text(
+                                            text = "$totalHealthyTrees Trees",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = palette.inkPrimary
+                                        )
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Schedule,
+                                            contentDescription = null,
+                                            tint = palette.accentSoft,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Text(
+                                            text = "$totalFocusHoursText Focused",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = palette.inkPrimary
+                                        )
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.LocalFireDepartment,
+                                            contentDescription = null,
+                                            tint = palette.gold,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = "${dailyStreakDays}d Streak",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = palette.gold
+                                        )
+                                    }
                                 }
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(18.dp))
+                        Spacer(modifier = Modifier.height(14.dp))
 
-                        // Allowed Apps Home Launcher Grid (Beautiful 4-Column Rounded-Squircle App Grid)
+                        // Allowed Apps Home Launcher Grid (4-Column Rounded-Squircle App Grid)
                         GlassObsidianCard(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("active_allowed_apps_launcher_card"),
                             cornerRadius = 24.dp,
-                            accentBorderColor = palette.emerald.copy(alpha = 0.45f)
+                            accentBorderColor = palette.emerald.copy(alpha = 0.42f)
                         ) {
                             Column(
                                 modifier = Modifier
@@ -305,7 +471,6 @@ fun ActiveFocusScreen(
                                     )
                                 }
 
-                                // Combine always-allowed Phone/Dialer + user's manually allowed study apps in a 4-column Home Grid
                                 val allAllowedSlots = listOf<InstalledAppInfo?>(null) + allowedApps
                                 val gridRows = allAllowedSlots.chunked(4)
 
@@ -320,7 +485,6 @@ fun ActiveFocusScreen(
                                         ) {
                                             rowItems.forEach { appOrPhone ->
                                                 if (appOrPhone == null) {
-                                                    // Always-Allowed Phone / Dialer Home Tile
                                                     AllowedPhoneHomeGridTile(
                                                         onClick = { PermissionHelper.launchDialer(context) },
                                                         modifier = Modifier.weight(1f)
@@ -402,7 +566,7 @@ fun ActiveFocusScreen(
                         Spacer(modifier = Modifier.height(14.dp))
                     }
 
-                    // Optimized Emergency Stop Button (clean single-line pill, no extra clutter text)
+                    // Optimized Emergency Stop Button (clean single-line pill)
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()

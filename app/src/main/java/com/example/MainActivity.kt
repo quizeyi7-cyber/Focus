@@ -226,13 +226,25 @@ private fun FocusAppRoot(
                 onClear = viewModel::onDigitClear
             )
         } else {
+            val totalHealthyTrees = maxOf(
+                recentSessions.count { it.completedNaturally },
+                todaySessions
+            )
+            val totalFocusMinutes = maxOf(
+                recentSessions.sumOf { it.actualDurationMinutes },
+                todayMinutes
+            )
+            val totalFocusHoursText = String.format(java.util.Locale.US, "%.1fh", totalFocusMinutes / 60f)
             ActiveFocusScreen(
                 session = activeSession,
                 pomodoroPhase = uiState.pomodoroPhase,
                 tasks = tasks,
                 allowedApps = uiState.allowedApps,
                 onToggleTaskComplete = viewModel::toggleTaskComplete,
-                onOpenEmergencyUnlock = viewModel::openEmergencyUnlock
+                onOpenEmergencyUnlock = viewModel::openEmergencyUnlock,
+                totalHealthyTrees = totalHealthyTrees,
+                totalFocusHoursText = totalFocusHoursText,
+                dailyStreakDays = maxOf(1, todaySessions)
             )
         }
         return
@@ -426,7 +438,8 @@ private fun FocusAppTabContent(
                 onOpenInsightsTab = { viewModel.selectTab(MainTab.INSIGHTS) },
                 onOpenAppsTab = { viewModel.selectTab(MainTab.APPS) },
                 onOpenSettingsTab = { viewModel.selectTab(MainTab.SETTINGS) },
-                onStartFocus = viewModel::startFocusSession
+                onStartFocus = viewModel::startFocusSession,
+                recentSessions = recentSessions
             )
 
             MainTab.TASKS -> TasksScreen(

@@ -653,11 +653,27 @@ private fun SimpleStudyTaskCard(
                             )
                         }
                         Text(
-                            text = "• ${task.completedPomodoros}/${task.estimatedPomodoros} sessions",
+                            text = "• ${task.completedPomodoros}/${task.estimatedPomodoros} trees/cycles",
                             style = MaterialTheme.typography.labelSmall,
                             color = palette.inkSecondary
                         )
                     }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    val taskPomoFraction = if (task.isCompleted) {
+                        1f
+                    } else {
+                        (task.completedPomodoros.toFloat() / task.estimatedPomodoros.coerceAtLeast(1).toFloat())
+                            .coerceIn(0.06f, 1f)
+                    }
+                    LinearProgressIndicator(
+                        progress = { taskPomoFraction },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(99.dp)),
+                        color = if (task.isCompleted) palette.emerald else palette.accent,
+                        trackColor = palette.elevated
+                    )
                 }
             }
 
@@ -688,7 +704,7 @@ private fun SimpleStudyTaskCard(
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = if (isSelectedForFocus) "Selected for Focus" else "Focus",
+                                text = if (isSelectedForFocus) "Selected • Plant & Focus" else "Plant & Focus",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = if (palette.isLight) palette.accent else palette.inkPrimary

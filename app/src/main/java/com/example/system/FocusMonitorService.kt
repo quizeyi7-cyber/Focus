@@ -470,11 +470,42 @@ class FocusMonitorService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val snapshot = lockStore.getActiveSessionSnapshot()
+        val totalMs = snapshot.totalDurationMs.coerceAtLeast(1L)
+        val elapsedMs = (totalMs - remainingMs).coerceAtLeast(0L)
+        val elapsedFraction = (elapsedMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
+        val stageTitle = when {
+            elapsedFraction < 0.15f -> "Seed"
+            elapsedFraction < 0.35f -> "Sprout"
+            elapsedFraction < 0.60f -> "Sapling"
+            elapsedFraction < 0.85f -> "Young Tree"
+            else -> "Fully Grown Tree"
+        }
+
+        val phaseLabel = if (snapshot.pomodoroEnabled) {
+            val workMs = snapshot.pomodoroWorkMinutes.coerceAtLeast(1) * 60_000L
+            val breakMs = snapshot.pomodoroBreakMinutes.coerceAtLeast(1) * 60_000L
+            val cycleMs = workMs + breakMs
+            val cycleNumber = (elapsedMs / cycleMs).toInt() + 1
+            val posInCycle = elapsedMs % cycleMs
+            if (posInCycle < workMs) {
+                "Cycle $cycleNumber Deep Work"
+            } else {
+                "Cycle $cycleNumber Peaceful Forest Break"
+            }
+        } else {
+            "Deep Focus Sanctuary"
+        }
+
+        val progressPermille = (elapsedFraction * 1000f).toInt().coerceIn(0, 1000)
         val formatted = formatDuration(remainingMs)
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("Focus Locked • $formatted remaining")
-            .setContentText("Studying: $taskTitle • Calls allowed")
+            .setContentTitle("Focus Tree ($stageTitle) • $formatted left")
+            .setContentText("$phaseLabel • $taskTitle • Calls allowed")
+            .setSubText(stageTitle)
+            .setProgress(1000, progressPermille, false)
+            .setOnlyAlertOnce(true)
             .setOngoing(true)
             .setSilent(true)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
@@ -496,8 +527,8 @@ class FocusMonitorService : Service() {
         )
         val notif = NotificationCompat.Builder(this, COMPLETION_CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("Focus Session Complete")
-            .setContentText("Completed $minutes min on $taskTitle. All apps unlocked.")
+            .setContentTitle("Healthy Tree Added to Your Forest!")
+            .setContentText("Completed $minutes min on $taskTitle. Your Focus Tree is fully grown & all apps unlocked.")
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setContentIntent(pi)

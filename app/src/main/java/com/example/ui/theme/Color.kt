@@ -57,8 +57,8 @@ enum class FocusAppTheme(
     ),
     EMERALD_FOREST(
         id = "emerald_forest",
-        displayName = "Emerald Zen",
-        subtitle = "Calm pine obsidian & radiant mint",
+        displayName = "Emerald Sanctuary",
+        subtitle = "AMOLED black, emerald green, mint & subtle gold",
         isLight = false
     ),
     AURORA_ROSE(
@@ -76,7 +76,7 @@ enum class FocusAppTheme(
 
     companion object {
         fun fromId(id: String?): FocusAppTheme {
-            return entries.firstOrNull { it.id == id } ?: GLASS_OBSIDIAN
+            return entries.firstOrNull { it.id == id } ?: EMERALD_FOREST
         }
     }
 }
@@ -108,26 +108,26 @@ data class FocusPalette(
 fun paletteForTheme(theme: FocusAppTheme): FocusPalette = when (theme) {
     FocusAppTheme.GLASS_OBSIDIAN -> FocusPalette(
         isLight = false,
-        canvas = Color(0xFF070712),
-        surface = Color(0xFF111024),
-        elevated = Color(0xFF181732),
-        glassHighlight = Color(0xFF252348),
-        border = Color(0xFF2F2B5A),
-        specularBorder = Color(0x42FFFFFF),
-        accent = Color(0xFF8372FF),
-        accentDeep = Color(0xFF4F38E6),
-        accentSoft = Color(0xFFC4BCFF),
-        coral = Color(0xFFFF4D7D),
-        coralContainer = Color(0xFF351326),
-        gold = Color(0xFFFFC95C),
-        goldContainer = Color(0xFF362810),
-        emerald = Color(0xFF38E8A8),
-        emeraldContainer = Color(0xFF0E3228),
-        inkPrimary = Color(0xFFF7F6FF),
-        inkSecondary = Color(0xFFACA6D4),
-        inkSubtle = Color(0xFF746E9B),
-        navBarSurface = Color(0xEB111024),
-        dockSurface = Color(0xCC1B1938)
+        canvas = Color(0xFF040708),
+        surface = Color(0xFF0B1312),
+        elevated = Color(0xFF111E1B),
+        glassHighlight = Color(0xFF192D28),
+        border = Color(0xFF1F3B33),
+        specularBorder = Color(0x406EE7B7),
+        accent = Color(0xFF10B981),
+        accentDeep = Color(0xFF047857),
+        accentSoft = Color(0xFF6EE7B7),
+        coral = Color(0xFFFF5A79),
+        coralContainer = Color(0xFF33121B),
+        gold = Color(0xFFF5C451),
+        goldContainer = Color(0xFF2E2410),
+        emerald = Color(0xFF34D399),
+        emeraldContainer = Color(0xFF092B20),
+        inkPrimary = Color(0xFFF4FFF9),
+        inkSecondary = Color(0xFFA3C9B9),
+        inkSubtle = Color(0xFF628779),
+        navBarSurface = Color(0xF008100E),
+        dockSurface = Color(0xD90E1B18)
     )
 
     FocusAppTheme.IOS_MIDNIGHT -> FocusPalette(
@@ -156,26 +156,26 @@ fun paletteForTheme(theme: FocusAppTheme): FocusPalette = when (theme) {
 
     FocusAppTheme.EMERALD_FOREST -> FocusPalette(
         isLight = false,
-        canvas = Color(0xFF05110E),
-        surface = Color(0xFF0C1E19),
-        elevated = Color(0xFF122C25),
-        glassHighlight = Color(0xFF1B3F35),
-        border = Color(0xFF214D40),
-        specularBorder = Color(0x3DFFFFFF),
-        accent = Color(0xFF2EE6A6),
-        accentDeep = Color(0xFF0EA574),
-        accentSoft = Color(0xFFA5F7DA),
-        coral = Color(0xFFFF6B7A),
-        coralContainer = Color(0xFF3A161E),
-        gold = Color(0xFFFFD166),
-        goldContainer = Color(0xFF362B11),
-        emerald = Color(0xFF47F2B8),
-        emeraldContainer = Color(0xFF0E3A2C),
-        inkPrimary = Color(0xFFF2FFF9),
-        inkSecondary = Color(0xFF9AC9B8),
-        inkSubtle = Color(0xFF608B7C),
-        navBarSurface = Color(0xEB0C1E19),
-        dockSurface = Color(0xCC15342B)
+        canvas = Color(0xFF030706),
+        surface = Color(0xFF091411),
+        elevated = Color(0xFF0F211C),
+        glassHighlight = Color(0xFF16332B),
+        border = Color(0xFF1E4237),
+        specularBorder = Color(0x426EE7B7),
+        accent = Color(0xFF10B981),
+        accentDeep = Color(0xFF047857),
+        accentSoft = Color(0xFF6EE7B7),
+        coral = Color(0xFFFF5E7A),
+        coralContainer = Color(0xFF34131C),
+        gold = Color(0xFFF5C451),
+        goldContainer = Color(0xFF2F250F),
+        emerald = Color(0xFF6EE7B7),
+        emeraldContainer = Color(0xFF0B2E23),
+        inkPrimary = Color(0xFFF3FFF9),
+        inkSecondary = Color(0xFF9EC7B7),
+        inkSubtle = Color(0xFF5D8777),
+        navBarSurface = Color(0xF207100D),
+        dockSurface = Color(0xD90E201A)
     )
 
     FocusAppTheme.AURORA_ROSE -> FocusPalette(

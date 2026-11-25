@@ -61,7 +61,7 @@ data class FocusUiState(
     val hasOwnerFaceEnrolled: Boolean = false,
     val permissions: StrictPermissionStatus = StrictPermissionStatus(),
     val selectedTab: MainTab = MainTab.FOCUS,
-    val selectedTheme: FocusAppTheme = FocusAppTheme.GLASS_OBSIDIAN,
+    val selectedTheme: FocusAppTheme = FocusAppTheme.EMERALD_FOREST,
 
     // Dashboard / Focus Sanctuary session configuration
     val selectedHours: Int = 0,

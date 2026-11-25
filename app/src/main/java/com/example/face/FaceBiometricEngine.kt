@@ -652,8 +652,8 @@ object FaceBiometricEngine {
         val allPoints = arrayOf(
             leftEye, rightEye, nose, mouthLeft, mouthRight, mouthBottom, leftCheek, rightCheek
         )
-        val marginX = frameW * 0.05f
-        val marginY = frameH * 0.04f
+        val marginX = frameW * 0.025f
+        val marginY = frameH * 0.020f
         for (pt in allPoints) {
             if (pt.x < marginX || pt.x > frameW - marginX ||
                 pt.y < marginY || pt.y > frameH - marginY
@@ -670,7 +670,7 @@ object FaceBiometricEngine {
         val mouthR = if (mouthLeft.x <= mouthRight.x) mouthRight else mouthLeft
 
         val eyeDist = hypot(eyeR.x - eyeL.x, eyeR.y - eyeL.y)
-        if (eyeDist < 16f) return false
+        if (eyeDist < 14f) return false
 
         val midEyeX = (eyeL.x + eyeR.x) * 0.5f
         val midEyeY = (eyeL.y + eyeR.y) * 0.5f
@@ -678,16 +678,16 @@ object FaceBiometricEngine {
         val midMouthY = (mouthL.y + mouthR.y) * 0.5f
 
         // 1. Vertical anatomical hierarchy: Eyes -> Nose -> Mouth -> Lower Lip/Chin
-        if (nose.y <= midEyeY + eyeDist * 0.16f) return false
-        if (midMouthY <= nose.y + eyeDist * 0.14f) return false
-        if (mouthBottom.y < midMouthY - eyeDist * 0.08f) return false
+        if (nose.y <= midEyeY + eyeDist * 0.12f) return false
+        if (midMouthY <= nose.y + eyeDist * 0.10f) return false
+        if (mouthBottom.y < midMouthY - eyeDist * 0.10f) return false
 
-        // 2. Strict Nasal Centering & Bilateral Symmetry when looking straight (catches finger pushing nose landmark)
+        // 2. Nasal centering when looking straight
         if (!allowHeadTurn) {
-            if (nose.x <= eyeL.x + eyeDist * 0.16f || nose.x >= eyeR.x - eyeDist * 0.16f) return false
-            if (nose.x <= cheekL.x + eyeDist * 0.12f || nose.x >= cheekR.x - eyeDist * 0.12f) return false
-            if (abs(nose.x - midEyeX) > eyeDist * 0.24f) return false
-            if (abs(midMouthX - midEyeX) > eyeDist * 0.42f) return false
+            if (nose.x <= eyeL.x + eyeDist * 0.08f || nose.x >= eyeR.x - eyeDist * 0.08f) return false
+            if (nose.x <= cheekL.x + eyeDist * 0.06f || nose.x >= cheekR.x - eyeDist * 0.06f) return false
+            if (abs(nose.x - midEyeX) > eyeDist * 0.34f) return false
+            if (abs(midMouthX - midEyeX) > eyeDist * 0.48f) return false
         }
 
         // 3. Biological proportion sanity
@@ -695,9 +695,9 @@ object FaceBiometricEngine {
         val cheekSpan = hypot(cheekR.x - cheekL.x, cheekR.y - cheekL.y)
         val eyeToMouthDist = hypot(mouthBottom.x - midEyeX, mouthBottom.y - midEyeY)
 
-        if (mouthWidth / eyeDist !in 0.44f..1.65f) return false
-        if (cheekSpan / eyeDist !in 0.72f..2.25f) return false
-        if (eyeToMouthDist / eyeDist !in 0.68f..1.82f) return false
+        if (mouthWidth / eyeDist !in 0.38f..1.80f) return false
+        if (cheekSpan / eyeDist !in 0.65f..2.45f) return false
+        if (eyeToMouthDist / eyeDist !in 0.60f..1.95f) return false
 
         // 4. Cheek bilateral symmetry relative to nose when looking straight
         if (!allowHeadTurn) {
@@ -705,7 +705,7 @@ object FaceBiometricEngine {
             val rightCheekToNose = hypot(cheekR.x - nose.x, cheekR.y - nose.y)
             val maxCheek = maxOf(leftCheekToNose, rightCheekToNose)
             val minCheek = minOf(leftCheekToNose, rightCheekToNose).coerceAtLeast(1f)
-            if (maxCheek / minCheek > 1.95f) return false
+            if (maxCheek / minCheek > 2.35f) return false
         }
 
         return true

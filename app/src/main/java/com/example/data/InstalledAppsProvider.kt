@@ -26,12 +26,14 @@ data class InstalledAppInfo(
 
     val isFocusVirtualApp: Boolean
         get() = packageName == LauncherPreferencesDataStore.FOCUS_HUB_VIRTUAL_PACKAGE
+
+    val searchKey: String = "${label.lowercase()} ${packageName.lowercase()}"
 }
 
 /**
  * Hardware-adaptive, low-RAM-safe app icon cache:
  * - Scales LruCache capacity and icon resolution dynamically based on device RAM & ActivityManager.isLowRamDevice.
- * - Uses a bounded concurrency Semaphore(2) during background decoding so flinging a LazyColumn
+ * - Uses a bounded concurrency Semaphore(4) during background decoding so flinging a LazyColumn
  *   on 2GB/3GB/4GB devices or budget SoCs never saturates CPU cores or triggers GC pauses.
  */
 object AppIconCache {
@@ -42,9 +44,9 @@ object AppIconCache {
     @Volatile
     private var iconPixelSize = 68
 
-    private val decodeSemaphore = Semaphore(2)
+    private val decodeSemaphore = Semaphore(4)
 
-    private var cache: LruCache<String, ImageBitmap> = LruCache(110)
+    private var cache: LruCache<String, ImageBitmap> = LruCache(140)
 
     private fun ensureConfigured(context: Context) {
         if (isConfigured) return
@@ -53,7 +55,7 @@ object AppIconCache {
             val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
             val isLowRam = am?.isLowRamDevice == true || (am?.memoryClass ?: 128) <= 160
             iconPixelSize = if (isLowRam) 56 else 72
-            val maxEntries = if (isLowRam) 80 else 160
+            val maxEntries = if (isLowRam) 96 else 200
             cache = LruCache(maxEntries)
             isConfigured = true
         }

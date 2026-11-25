@@ -107,16 +107,18 @@ fun BlockedAppsScreen(
     val haptics = LocalHapticFeedback.current
     val listState = rememberLazyListState()
 
+    val normalizedQuery = remember(uiState.appSearchQuery) {
+        uiState.appSearchQuery.trim().lowercase()
+    }
+
     val filteredApps = remember(
         uiState.installedApps,
-        uiState.appSearchQuery,
+        normalizedQuery,
         uiState.selectedAppCategory,
         uiState.appStatusFilter
     ) {
         uiState.installedApps.filter { app ->
-            val matchesQuery = uiState.appSearchQuery.isBlank() ||
-                app.label.contains(uiState.appSearchQuery, ignoreCase = true) ||
-                app.packageName.contains(uiState.appSearchQuery, ignoreCase = true)
+            val matchesQuery = normalizedQuery.isEmpty() || app.searchKey.contains(normalizedQuery)
             val matchesCat = uiState.selectedAppCategory == "All" || app.category == uiState.selectedAppCategory
             val matchesStatus = when (uiState.appStatusFilter) {
                 AppStatusFilter.ALL -> true
@@ -129,7 +131,7 @@ fun BlockedAppsScreen(
 
     // Progressive scroll-down pagination state so scrolling down loads smoothly with a premium bottom loader
     var visibleCount by remember(
-        uiState.appSearchQuery,
+        normalizedQuery,
         uiState.selectedAppCategory,
         uiState.appStatusFilter
     ) {
@@ -147,7 +149,7 @@ fun BlockedAppsScreen(
             val layoutInfo = listState.layoutInfo
             val totalItems = layoutInfo.totalItemsCount
             val lastVisibleIndex = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            totalItems > 0 && lastVisibleIndex >= totalItems - 4
+            totalItems > 0 && lastVisibleIndex >= totalItems - 5
         }
     }
 
@@ -162,13 +164,13 @@ fun BlockedAppsScreen(
                 nextEnd.coerceIn(0, filteredApps.size)
             )
             withContext(Dispatchers.IO) {
-                for (app in nextBatch.take(10)) {
+                for (app in nextBatch.take(14)) {
                     if (AppIconCache.getCached(app.packageName) == null) {
                         AppIconCache.loadIcon(context, app.packageName)
                     }
                 }
             }
-            delay(140L)
+            delay(65L)
             visibleCount = nextEnd
             isLoadingMoreDown = false
         }
@@ -693,9 +695,6 @@ private fun InstalledAppAllowRow(
         key1 = app.packageName
     ) {
         if (value == null) {
-            if (isScrolling) {
-                delay(48L)
-            }
             value = AppIconCache.loadIcon(context, app.packageName)
         }
     }

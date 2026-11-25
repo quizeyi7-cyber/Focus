@@ -361,6 +361,141 @@ fun InsightsScreen(
                 )
             }
 
+            // Personal Forest Sanctuary Card (Planted 3D Healthy Trees, Total Focus Hours & Daily Streak)
+            run {
+                val healthySessions = remember(sessions) { sessions.filter { it.completedNaturally } }
+                val totalHealthyTrees = maxOf(healthySessions.size, todaySessions)
+                val allTimeMinutes = maxOf(sessions.sumOf { it.actualDurationMinutes }, todayMinutes)
+                val allTimeHoursText = String.format(Locale.US, "%.1fh", allTimeMinutes / 60f)
+
+                GlassObsidianCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("personal_forest_sanctuary_card"),
+                    cornerRadius = 24.dp,
+                    accentBorderColor = palette.emerald.copy(alpha = 0.45f)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "PERSONAL FOREST SANCTUARY",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = palette.emerald,
+                                    letterSpacing = 1.0.sp
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "$totalHealthyTrees Healthy Trees • $allTimeHoursText Total Focus • ${activeStreakDays}d Streak",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = palette.inkPrimary
+                                )
+                            }
+                            Surface(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable(onClick = onOpenFocusTab),
+                                shape = RoundedCornerShape(12.dp),
+                                color = palette.goldContainer.copy(alpha = 0.85f),
+                                border = BorderStroke(1.dp, palette.gold.copy(alpha = 0.55f))
+                            ) {
+                                Text(
+                                    text = "+ Plant Tree",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = palette.gold,
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+
+                        // Visual Forest Grove Grid of Planted 3D Emerald Trees
+                        val displayTrees = if (healthySessions.isNotEmpty()) {
+                            healthySessions.take(8)
+                        } else {
+                            emptyList()
+                        }
+
+                        if (displayTrees.isNotEmpty()) {
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                displayTrees.forEach { treeSession ->
+                                    Surface(
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = palette.elevated.copy(alpha = 0.82f),
+                                        border = BorderStroke(1.dp, palette.emerald.copy(alpha = 0.35f))
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .width(72.dp)
+                                                .padding(vertical = 8.dp, horizontal = 6.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            com.example.ui.components.MiniSanctuaryTreeIcon(
+                                                growth = (treeSession.actualDurationMinutes / 25f).coerceIn(0.65f, 1f),
+                                                modifier = Modifier.size(44.dp)
+                                            )
+                                            Text(
+                                                text = "${treeSession.actualDurationMinutes}m",
+                                                fontFamily = JetBrainsMonoFamily,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 11.sp,
+                                                color = palette.emerald,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(palette.elevated.copy(alpha = 0.65f))
+                                    .padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                com.example.ui.components.MiniSanctuaryTreeIcon(
+                                    growth = 1f,
+                                    modifier = Modifier.size(44.dp)
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Complete a Focus Session to plant your first tree",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = palette.inkPrimary
+                                    )
+                                    Text(
+                                        text = "Every completed session permanently grows a 3D emerald tree in your offline sanctuary.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontSize = 11.sp,
+                                        color = palette.inkSecondary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // 1. Recharts-Style Daily Focus Time Trend Card (Area / Bar Interactive Chart)
             GlassObsidianCard(
                 modifier = Modifier

@@ -124,7 +124,8 @@ fun FocusSanctuaryScreen(
     onOpenInsightsTab: () -> Unit = {},
     onOpenAppsTab: () -> Unit,
     onOpenSettingsTab: () -> Unit,
-    onStartFocus: () -> Unit
+    onStartFocus: () -> Unit,
+    recentSessions: List<com.example.data.FocusSessionLog> = emptyList()
 ) {
     val palette = LocalFocusPalette.current
     val context = LocalContext.current
@@ -133,6 +134,41 @@ fun FocusSanctuaryScreen(
     var showCustomTimerControls by remember { mutableStateOf(true) }
     var showConfirmStartDialog by remember { mutableStateOf(false) }
     var showMissingPermDialog by remember { mutableStateOf(false) }
+
+    // Personal Forest metrics (Healthy Trees, Focus Hours, Daily Streak)
+    val totalHealthyTrees = remember(recentSessions, todaySessions) {
+        maxOf(recentSessions.count { it.completedNaturally }, todaySessions)
+    }
+    val totalFocusMinutesAllTime = remember(recentSessions, todayMinutes) {
+        maxOf(recentSessions.sumOf { it.actualDurationMinutes }, todayMinutes)
+    }
+    val totalFocusHoursText = remember(totalFocusMinutesAllTime) {
+        String.format(Locale.US, "%.1fh", totalFocusMinutesAllTime / 60f)
+    }
+    val currentStreakDays = remember(recentSessions, todayMinutes) {
+        val cal = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 0)
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        val todayStart = cal.timeInMillis
+        val dayMs = 24L * 60L * 60L * 1000L
+        var streak = 0
+        for (daysAgo in 0..30) {
+            val start = todayStart - daysAgo * dayMs
+            val end = start + dayMs
+            val mins = recentSessions
+                .filter { it.endedAt in start until end }
+                .sumOf { it.actualDurationMinutes } + if (daysAgo == 0) todayMinutes else 0
+            if (mins > 0) {
+                streak++
+            } else if (daysAgo > 0) {
+                break
+            }
+        }
+        streak
+    }
 
     // Zero-polling time listener for accurate "Ends h:mm a" calculation
     var currentTimeMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -191,28 +227,16 @@ fun FocusSanctuaryScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Box(
+                    com.example.ui.components.MiniSanctuaryTreeIcon(
+                        growth = 1f,
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(46.dp)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(
-                                Brush.linearGradient(
-                                    listOf(palette.accent, palette.accentDeep, palette.coral)
-                                )
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Lock,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
+                    )
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Focus Mode Sanctuary",
+                            text = "Focus Sanctuary",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             color = palette.inkPrimary,
@@ -220,7 +244,7 @@ fun FocusSanctuaryScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Strict Anti-Tamper & Call-Safe Study Lock",
+                            text = "Living Focus Tree & Strict Study Lock",
                             style = MaterialTheme.typography.bodySmall,
                             color = palette.inkSecondary,
                             maxLines = 1,
@@ -275,7 +299,76 @@ fun FocusSanctuaryScreen(
                 }
             }
 
-            // Session Completion Celebration Banner (appears after Focus finishes & DND turns OFF)
+            // Personal Forest Summary Banner (Total Trees • Focus Hours • Daily Streak)
+            GlassObsidianCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onOpenInsightsTab)
+                    .testTag("personal_forest_summary_banner"),
+                cornerRadius = 22.dp,
+                accentBorderColor = palette.emerald.copy(alpha = 0.45f)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        com.example.ui.components.MiniSanctuaryTreeIcon(
+                            growth = 1f,
+                            modifier = Modifier.size(48.dp)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "YOUR PERSONAL FOREST",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.emerald,
+                                letterSpacing = 0.9.sp
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "$totalHealthyTrees Trees • $totalFocusHoursText Focused • ${currentStreakDays}d Streak",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.inkPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "Seed → Sprout → Sapling → Young → Fully Grown",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontSize = 11.sp,
+                                color = palette.inkSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Surface(
+                        shape = RoundedCornerShape(11.dp),
+                        color = palette.goldContainer.copy(alpha = 0.85f),
+                        border = BorderStroke(1.dp, palette.gold.copy(alpha = 0.50f))
+                    ) {
+                        Text(
+                            text = "Forest →",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.gold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+            }
+
+            // Session Completion Celebration Banner (appears after Focus finishes & adds a Healthy Tree)
             AnimatedVisibility(
                 visible = uiState.showCompletionBanner,
                 enter = expandVertically() + fadeIn(),
@@ -286,8 +379,8 @@ fun FocusSanctuaryScreen(
                         .fillMaxWidth()
                         .testTag("completion_celebration_banner"),
                     shape = RoundedCornerShape(20.dp),
-                    color = palette.emeraldContainer.copy(alpha = 0.90f),
-                    border = BorderStroke(1.dp, palette.emerald.copy(alpha = 0.60f))
+                    color = palette.emeraldContainer.copy(alpha = 0.92f),
+                    border = BorderStroke(1.dp, palette.gold.copy(alpha = 0.65f))
                 ) {
                     Row(
                         modifier = Modifier
@@ -298,19 +391,19 @@ fun FocusSanctuaryScreen(
                         Icon(
                             imageVector = Icons.Rounded.CheckCircle,
                             contentDescription = null,
-                            tint = palette.emerald,
+                            tint = palette.gold,
                             modifier = Modifier.size(24.dp)
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Focus Session Complete!",
+                                text = "Healthy Tree Planted in Your Forest!",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = palette.inkPrimary
                             )
                             Text(
-                                text = "${uiState.lastCompletedMinutes}m logged • All apps unlocked & Do Not Disturb turned OFF.",
+                                text = "${uiState.lastCompletedMinutes}m logged • Tree fully grown & Do Not Disturb turned OFF.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = palette.inkSecondary
                             )
