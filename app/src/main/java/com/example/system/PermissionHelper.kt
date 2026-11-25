@@ -39,11 +39,7 @@ data class StrictPermissionStatus(
     val deviceAdminActive: Boolean = false,
     val postNotificationsGranted: Boolean = true,
     val batteryUnrestricted: Boolean = false,
-    val isDefaultHomeLauncher: Boolean = false,
-    val isDeviceOwnerActive: Boolean = false,
-    val isShizukuInstalled: Boolean = false,
-    val isShizukuRunning: Boolean = false,
-    val isShizukuPermissionGranted: Boolean = false
+    val isDefaultHomeLauncher: Boolean = false
 ) {
     private val needsPostNotifications: Boolean
         get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
@@ -117,11 +113,7 @@ object PermissionHelper {
             deviceAdminActive = isDeviceAdminActive(context),
             postNotificationsGranted = hasPostNotificationsPermission(context),
             batteryUnrestricted = isIgnoringBatteryOptimizations(context),
-            isDefaultHomeLauncher = isDefaultHomeLauncher(context),
-            isDeviceOwnerActive = FocusDpcController.isDeviceOwner(context),
-            isShizukuInstalled = FocusDpcController.isShizukuInstalled(context),
-            isShizukuRunning = FocusDpcController.isShizukuRunning(),
-            isShizukuPermissionGranted = FocusDpcController.isShizukuPermissionGranted()
+            isDefaultHomeLauncher = isDefaultHomeLauncher(context)
         )
     }
 
@@ -397,7 +389,6 @@ object PermissionHelper {
      */
     fun deactivateDeviceAdmin(context: Context): Boolean {
         return try {
-            FocusDpcController.removeDeviceOwnerAndAdmin(context, alsoRemoveDeviceAdmin = true)
             val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager
                 ?: return false
             val adminComponent = ComponentName(context, FocusDeviceAdminReceiver::class.java)

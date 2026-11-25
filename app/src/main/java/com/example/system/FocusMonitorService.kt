@@ -104,7 +104,6 @@ class FocusMonitorService : Service() {
         }
 
         enableCallSafePriorityDnd()
-        FocusDpcController.enforceActiveFocusDpcPolicies(applicationContext)
         FocusWatchdogReceiver.scheduleNext(applicationContext)
         lastWatchdogArmMs = System.currentTimeMillis()
         lastNotifUpdateMs = System.currentTimeMillis()
@@ -142,7 +141,6 @@ class FocusMonitorService : Service() {
             FocusWatchdogReceiver.scheduleNext(applicationContext, intervalMs = 2_000L)
         } else {
             turnOffDoNotDisturb(applicationContext)
-            FocusDpcController.releaseFocusDpcPolicies(applicationContext)
         }
         super.onDestroy()
     }
@@ -152,7 +150,6 @@ class FocusMonitorService : Service() {
         monitorJob?.cancel()
         FocusWatchdogReceiver.cancel(this)
         restoreDoNotDisturb()
-        FocusDpcController.releaseFocusDpcPolicies(this)
         FocusOverlayController.dismiss(this)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -357,7 +354,6 @@ class FocusMonitorService : Service() {
         lockStore.stopFocusSession()
         FocusWatchdogReceiver.cancel(this)
         restoreDoNotDisturb()
-        FocusDpcController.releaseFocusDpcPolicies(this)
         FocusOverlayController.dismiss(this)
 
         try {
@@ -532,7 +528,6 @@ class FocusMonitorService : Service() {
 
         fun stop(context: Context) {
             turnOffDoNotDisturb(context)
-            FocusDpcController.releaseFocusDpcPolicies(context)
             try {
                 context.stopService(Intent(context, FocusMonitorService::class.java))
             } catch (_: Exception) {
@@ -542,7 +537,6 @@ class FocusMonitorService : Service() {
         fun stopIfInactive(context: Context) {
             if (!FocusLockStore(context).isSessionActiveFast()) {
                 turnOffDoNotDisturb(context)
-                FocusDpcController.releaseFocusDpcPolicies(context)
                 stop(context)
             }
         }

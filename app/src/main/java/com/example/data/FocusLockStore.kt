@@ -190,27 +190,6 @@ class FocusLockStore(context: Context) {
     fun setWhitelistedPackages(packages: Set<String>) = setAllowedPackages(packages)
     fun getWhitelistedPackages(): Set<String> = getAllowedPackages()
 
-    /**
-     * Tracks packages suspended at the OS level via Device Owner (DPC) during an active Focus session
-     * so they are guaranteed to be unsuspended when Focus ends.
-     */
-    fun setDpcSuspendedPackages(packages: Set<String>) {
-        prefs.edit()
-            .putStringSet(KEY_DPC_SUSPENDED_PACKAGES, HashSet(packages))
-            .apply()
-    }
-
-    fun getDpcSuspendedPackages(): Set<String> {
-        val stored = prefs.getStringSet(KEY_DPC_SUSPENDED_PACKAGES, null) ?: return emptySet()
-        return HashSet(stored)
-    }
-
-    fun clearDpcSuspendedPackages() {
-        if (prefs.contains(KEY_DPC_SUSPENDED_PACKAGES)) {
-            prefs.edit().remove(KEY_DPC_SUSPENDED_PACKAGES).apply()
-        }
-    }
-
     fun startFocusSession(
         durationMs: Long,
         taskId: Long,
@@ -355,7 +334,6 @@ class FocusLockStore(context: Context) {
         private const val KEY_PREV_DND_MSG_SENDERS = "previous_dnd_msg_senders"
         private const val KEY_PREV_DND_SUPPRESSED = "previous_dnd_suppressed"
         private const val KEY_WHITELISTED_PACKAGES = "whitelisted_packages"
-        private const val KEY_DPC_SUSPENDED_PACKAGES = "dpc_suspended_packages"
         private const val KEY_SESSION_START_WALL = "session_start_wall"
         private const val KEY_SESSION_END_WALL = "session_end_wall"
         private const val KEY_SESSION_TOTAL_MS = "session_total_ms"

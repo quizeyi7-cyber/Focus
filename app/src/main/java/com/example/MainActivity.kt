@@ -450,9 +450,7 @@ private fun FocusAppTabContent(
                 onOpenReEnrollFace = { viewModel.setReEnrollFaceOpen(true) },
                 onCloseReEnrollFace = { viewModel.setReEnrollFaceOpen(false) },
                 onOwnerFaceReEnrolled = viewModel::onOwnerFaceEnrolled,
-                onActivateDeviceOwnerViaShizuku = viewModel::activateDeviceOwnerViaShizuku,
-                onRemoveDeviceOwnerDpc = viewModel::removeDeviceOwnerDpc,
-                onClearDpcStatusMessage = viewModel::clearDpcStatusMessage
+                onDeactivateDeviceAdmin = viewModel::deactivateDeviceAdminForUninstall
             )
         }
     }

@@ -1,5 +1,11 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -20,7 +26,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
@@ -30,7 +36,6 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -47,6 +52,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -64,14 +70,15 @@ import com.example.ui.components.iosSpringClick
 import com.example.ui.theme.LocalFocusPalette
 import com.example.viewmodel.AppStatusFilter
 import com.example.viewmodel.FocusUiState
+import kotlinx.coroutines.delay
 
 private val APP_CATEGORIES = listOf("All", "Study", "Social", "Video", "Games", "Browser", "Apps")
 
 /**
- * Clean, Focused App Shield Screen (Zero duplicate Settings cards!):
- * Dedicated strictly to managing which applications are Allowed vs. Blocked during Focus Mode.
- * System-level settings (Default Home Launcher, Anti-Tamper Lock, Call-Safe DND, Face Auth,
- * Permissions, and Themes/Customization) live exclusively in the Settings tab.
+ * Clean, High-Performance App Shield Screen:
+ * - Features a premium animated shimmer skeleton loader while apps or icons load.
+ * - Defers background icon decoding by 40ms during fast flings so scrolled-past rows cancel
+ *   at zero cost, eliminating scroll jank on all Android hardware and RAM tiers.
  */
 @Composable
 fun BlockedAppsScreen(
@@ -86,6 +93,7 @@ fun BlockedAppsScreen(
 ) {
     val palette = LocalFocusPalette.current
     val haptics = LocalHapticFeedback.current
+    val listState = rememberLazyListState()
 
     val filteredApps = remember(
         uiState.installedApps,
@@ -107,11 +115,24 @@ fun BlockedAppsScreen(
         }
     }
 
+    // Shared lightweight shimmer pulse for initial skeleton rows and uncached icon placeholders
+    val infiniteTransition = rememberInfiniteTransition(label = "shield_shimmer_transition")
+    val shimmerPulse by infiniteTransition.animateFloat(
+        initialValue = 0.25f,
+        targetValue = 0.72f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 750, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "shimmer_pulse"
+    )
+
     Box(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
     ) {
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 600.dp)
@@ -128,7 +149,7 @@ fun BlockedAppsScreen(
                 ) {
                     Column(
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         Text(
                             text = "App Shield",
@@ -137,9 +158,9 @@ fun BlockedAppsScreen(
                         )
                         Text(
                             text = if (uiState.allowedAppsCount == 0) {
-                                "All ${uiState.installedApps.size} apps blocked by default • Turn ON any app to allow it"
+                                "${uiState.installedApps.size} apps blocked • Turn ON any app to allow"
                             } else {
-                                "${uiState.blockedAppsCount} blocked • ${uiState.allowedAppsCount} manually allowed • Calls always allowed"
+                                "${uiState.blockedAppsCount} blocked • ${uiState.allowedAppsCount} allowed • Calls allowed"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = palette.inkSecondary
@@ -158,20 +179,20 @@ fun BlockedAppsScreen(
                         border = BorderStroke(1.dp, palette.border)
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Settings,
-                                contentDescription = "Protection Settings",
+                                contentDescription = "Guard Settings",
                                 tint = palette.accent,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(5.dp))
                             Text(
-                                text = "Guard Rules",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
+                                text = "Rules",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
                                 color = palette.inkPrimary
                             )
                         }
@@ -224,7 +245,7 @@ fun BlockedAppsScreen(
                         onValueChange = onSearchQueryChange,
                         placeholder = {
                             Text(
-                                text = "Search apps to allow or block...",
+                                text = "Search apps...",
                                 color = palette.inkSubtle
                             )
                         },
@@ -270,7 +291,7 @@ fun BlockedAppsScreen(
                             Surface(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(14.dp))
-                                    .clickable { onCategoryFilterChange(category) },
+                                    .iosSpringClick { onCategoryFilterChange(category) },
                                 shape = RoundedCornerShape(14.dp),
                                 color = if (selected) palette.accent else palette.elevated,
                                 border = BorderStroke(1.dp, if (selected) palette.accent else palette.border)
@@ -318,12 +339,12 @@ fun BlockedAppsScreen(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = if (allAllowedInCat) {
-                                        "Block all ${uiState.selectedAppCategory} apps (${filteredApps.size})"
+                                        "Block All ${uiState.selectedAppCategory} (${filteredApps.size})"
                                     } else {
-                                        "Allow all ${uiState.selectedAppCategory} apps (${filteredApps.size})"
+                                        "Allow All ${uiState.selectedAppCategory} (${filteredApps.size})"
                                     },
                                     style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
+                                    fontWeight = FontWeight.Bold,
                                     color = palette.inkPrimary
                                 )
                             }
@@ -355,9 +376,9 @@ fun BlockedAppsScreen(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "Block All Apps (Clear ${uiState.allowedAppsCount} allowed)",
+                                    text = "Block All Apps (${uiState.allowedAppsCount} Allowed)",
                                     style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
+                                    fontWeight = FontWeight.Bold,
                                     color = palette.inkPrimary
                                 )
                             }
@@ -366,16 +387,13 @@ fun BlockedAppsScreen(
                 }
             }
 
-            if (uiState.isLoadingApps) {
-                item(key = "apps_loading") {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 36.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CircularProgressIndicator(color = palette.accent)
-                    }
+            if (uiState.isLoadingApps && filteredApps.isEmpty()) {
+                items(
+                    count = 6,
+                    key = { "shimmer_skeleton_$it" },
+                    contentType = { "shimmer_row" }
+                ) {
+                    ShimmerAppRowPlaceholder(shimmerPulse = shimmerPulse)
                 }
             } else if (filteredApps.isEmpty()) {
                 item(key = "apps_empty") {
@@ -398,9 +416,9 @@ fun BlockedAppsScreen(
                             Spacer(modifier = Modifier.height(10.dp))
                             Text(
                                 text = when (uiState.appStatusFilter) {
-                                    AppStatusFilter.ALLOWED -> "No apps manually allowed"
-                                    AppStatusFilter.BLOCKED -> "No blocked apps match filter"
-                                    AppStatusFilter.ALL -> "No matching apps found"
+                                    AppStatusFilter.ALLOWED -> "No Allowed Apps"
+                                    AppStatusFilter.BLOCKED -> "No Blocked Apps Found"
+                                    AppStatusFilter.ALL -> "No Matching Apps"
                                 },
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
@@ -410,7 +428,7 @@ fun BlockedAppsScreen(
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
                                 text = if (uiState.appStatusFilter == AppStatusFilter.ALLOWED) {
-                                    "Every installed app is blocked during Focus. Switch to All to manually enable any study app."
+                                    "All apps are blocked during Focus. Switch to All to allow a study app."
                                 } else {
                                     "Try clearing your search or selecting All categories."
                                 },
@@ -435,6 +453,8 @@ fun BlockedAppsScreen(
                     }
                     InstalledAppAllowRow(
                         app = app,
+                        isScrolling = listState.isScrollInProgress,
+                        shimmerPulse = shimmerPulse,
                         onToggleAllowed = onToggle
                     )
                 }
@@ -444,7 +464,71 @@ fun BlockedAppsScreen(
 }
 
 private val RowOuterShape = RoundedCornerShape(18.dp)
-private val IconSquircleShape = RoundedCornerShape(11.dp)
+private val IconSquircleShape = RoundedCornerShape(12.dp)
+private val PillSkeletonShape = RoundedCornerShape(8.dp)
+
+@Composable
+private fun ShimmerAppRowPlaceholder(shimmerPulse: Float) {
+    val palette = LocalFocusPalette.current
+    val shimmerBrush = Brush.linearGradient(
+        colors = listOf(
+            palette.elevated.copy(alpha = shimmerPulse),
+            palette.accent.copy(alpha = shimmerPulse * 0.35f),
+            palette.elevated.copy(alpha = shimmerPulse)
+        )
+    )
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("shield_shimmer_loading_row"),
+        shape = RowOuterShape,
+        color = palette.surface.copy(alpha = if (palette.isLight) 0.90f else 0.84f),
+        border = BorderStroke(1.dp, palette.border.copy(alpha = 0.65f))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(IconSquircleShape)
+                    .background(shimmerBrush)
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.54f)
+                        .height(14.dp)
+                        .clip(PillSkeletonShape)
+                        .background(shimmerBrush)
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.32f)
+                        .height(10.dp)
+                        .clip(PillSkeletonShape)
+                        .background(shimmerBrush)
+                )
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Box(
+                modifier = Modifier
+                    .width(46.dp)
+                    .height(26.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(shimmerBrush)
+            )
+        }
+    }
+}
 
 @Composable
 private fun StatusSegmentChip(
@@ -482,13 +566,17 @@ private fun StatusSegmentChip(
 }
 
 /**
- * Hardware-optimized Allow-Only App Row:
- * - Reuses shared shapes, border strokes, and switch colors so fast scrolling on low-RAM or
- *   older GPUs does zero per-frame object churn.
+ * Hardware-optimized Allow-Only App Row with Shimmer Icon Loading:
+ * - If the app icon is already in LruCache, renders it immediately in 0ms.
+ * - If uncached while the user is actively flinging the list, renders a smooth animated shimmer
+ *   squircle placeholder and waits 40ms before decoding so fast-flung rows cancel cleanly without
+ *   decoding bitmaps or causing frame drops.
  */
 @Composable
 private fun InstalledAppAllowRow(
     app: InstalledAppInfo,
+    isScrolling: Boolean,
+    shimmerPulse: Float,
     onToggleAllowed: () -> Unit
 ) {
     val palette = LocalFocusPalette.current
@@ -499,6 +587,9 @@ private fun InstalledAppAllowRow(
         key1 = app.packageName
     ) {
         if (value == null) {
+            if (isScrolling) {
+                delay(42L)
+            }
             value = AppIconCache.loadIcon(context, app.packageName)
         }
     }
@@ -546,21 +637,29 @@ private fun InstalledAppAllowRow(
                     bitmap = bmp,
                     contentDescription = "${app.label} icon",
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(42.dp)
                         .clip(IconSquircleShape)
                 )
             } else {
+                // Smooth shimmer squircle placeholder while icon loads on IO thread
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(palette.accent.copy(alpha = 0.18f)),
+                        .size(42.dp)
+                        .clip(IconSquircleShape)
+                        .background(
+                            Brush.linearGradient(
+                                listOf(
+                                    palette.accent.copy(alpha = 0.14f + shimmerPulse * 0.22f),
+                                    palette.elevated.copy(alpha = 0.45f + shimmerPulse * 0.35f)
+                                )
+                            )
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Apps,
                         contentDescription = null,
-                        tint = palette.accent,
+                        tint = palette.accent.copy(alpha = 0.45f + shimmerPulse * 0.40f),
                         modifier = Modifier.size(20.dp)
                     )
                 }

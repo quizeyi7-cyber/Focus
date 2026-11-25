@@ -1,33 +1,50 @@
 package com.example.data
 
 import android.content.Context
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.withContext
 import java.util.Calendar
 
-class FocusRepository(context: Context) {
+class FocusRepository(private val context: Context) {
 
-    private val database = FocusDatabase.getInstance(context)
-    private val taskDao = database.studyTaskDao()
-    private val sessionLogDao = database.focusSessionLogDao()
-    private val blockedAppDao = database.blockedAppDao()
+    private val database by lazy { FocusDatabase.getInstance(context) }
+    private val taskDao by lazy { database.studyTaskDao() }
+    private val sessionLogDao by lazy { database.focusSessionLogDao() }
+    private val blockedAppDao by lazy { database.blockedAppDao() }
+
     val lockStore = FocusLockStore(context)
     val appsProvider = InstalledAppsProvider(context)
 
-    val allTasks: Flow<List<StudyTask>> = taskDao.observeAllTasks()
-    val recentSessions: Flow<List<FocusSessionLog>> = sessionLogDao.observeRecentSessions()
-    val blockedAppsEntities: Flow<List<BlockedAppEntity>> = blockedAppDao.observeBlockedApps()
+    val allTasks: Flow<List<StudyTask>> = flow {
+        emitAll(taskDao.observeAllTasks())
+    }.flowOn(Dispatchers.IO)
 
-    fun observeTodayFocusMinutes(): Flow<Int> = sessionLogDao.observeMinutesSince(startOfTodayMillis())
+    val recentSessions: Flow<List<FocusSessionLog>> = flow {
+        emitAll(sessionLogDao.observeRecentSessions())
+    }.flowOn(Dispatchers.IO)
 
-    fun observeTodayCompletedSessions(): Flow<Int> =
-        sessionLogDao.observeCompletedCountSince(startOfTodayMillis())
+    val blockedAppsEntities: Flow<List<BlockedAppEntity>> = flow {
+        emitAll(blockedAppDao.observeBlockedApps())
+    }.flowOn(Dispatchers.IO)
+
+    fun observeTodayFocusMinutes(): Flow<Int> = flow {
+        emitAll(sessionLogDao.observeMinutesSince(startOfTodayMillis()))
+    }.flowOn(Dispatchers.IO)
+
+    fun observeTodayCompletedSessions(): Flow<Int> = flow {
+        emitAll(sessionLogDao.observeCompletedCountSince(startOfTodayMillis()))
+    }.flowOn(Dispatchers.IO)
 
     suspend fun addTask(
         title: String,
         subject: String = "General",
         estimatedPomodoros: Int = 1,
         priority: Int = 1
-    ) {
+    ) = withContext(Dispatchers.IO) {
         taskDao.insertTask(
             StudyTask(
                 title = title.trim(),
@@ -38,29 +55,29 @@ class FocusRepository(context: Context) {
         )
     }
 
-    suspend fun updateTask(task: StudyTask) {
+    suspend fun updateTask(task: StudyTask) = withContext(Dispatchers.IO) {
         taskDao.updateTask(task)
     }
 
-    suspend fun toggleTaskComplete(task: StudyTask) {
+    suspend fun toggleTaskComplete(task: StudyTask) = withContext(Dispatchers.IO) {
         taskDao.setTaskCompleted(task.id, !task.isCompleted)
     }
 
-    suspend fun incrementTaskPomodoro(taskId: Long) {
+    suspend fun incrementTaskPomodoro(taskId: Long) = withContext(Dispatchers.IO) {
         if (taskId > 0L) {
             taskDao.incrementTaskPomodoro(taskId)
         }
     }
 
-    suspend fun deleteTask(taskId: Long) {
+    suspend fun deleteTask(taskId: Long) = withContext(Dispatchers.IO) {
         taskDao.deleteTask(taskId)
     }
 
-    suspend fun deleteCompletedTasks() {
+    suspend fun deleteCompletedTasks() = withContext(Dispatchers.IO) {
         taskDao.deleteCompletedTasks()
     }
 
-    suspend fun logSession(log: FocusSessionLog) {
+    suspend fun logSession(log: FocusSessionLog) = withContext(Dispatchers.IO) {
         sessionLogDao.insertSessionLog(log)
     }
 
@@ -69,7 +86,7 @@ class FocusRepository(context: Context) {
      * allowed = true  -> app manually enabled for use during Focus
      * allowed = false -> app blocked during Focus (default for all apps)
      */
-    suspend fun setAppAllowed(app: InstalledAppInfo, allowed: Boolean) {
+    suspend fun setAppAllowed(app: InstalledAppInfo, allowed: Boolean) = withContext(Dispatchers.IO) {
         val currentAllowed = lockStore.getAllowedPackages().toMutableSet()
         if (allowed) {
             currentAllowed.add(app.packageName)
@@ -87,24 +104,25 @@ class FocusRepository(context: Context) {
         )
     }
 
-    suspend fun setCategoryAllowed(apps: List<InstalledAppInfo>, category: String, allowed: Boolean) {
-        val matching = apps.filter { it.category == category }
-        if (matching.isEmpty()) return
-        val currentAllowed = lockStore.getAllowedPackages().toMutableSet()
-        val entities = matching.map { app ->
-            if (allowed) currentAllowed.add(app.packageName) else currentAllowed.remove(app.packageName)
-            BlockedAppEntity(
-                packageName = app.packageName,
-                appName = app.label,
-                isBlocked = !allowed,
-                isWhitelistedForStudy = allowed
-            )
+    suspend fun setCategoryAllowed(apps: List<InstalledAppInfo>, category: String, allowed: Boolean) =
+        withContext(Dispatchers.IO) {
+            val matching = apps.filter { it.category == category }
+            if (matching.isEmpty()) return@withContext
+            val currentAllowed = lockStore.getAllowedPackages().toMutableSet()
+            val entities = matching.map { app ->
+                if (allowed) currentAllowed.add(app.packageName) else currentAllowed.remove(app.packageName)
+                BlockedAppEntity(
+                    packageName = app.packageName,
+                    appName = app.label,
+                    isBlocked = !allowed,
+                    isWhitelistedForStudy = allowed
+                )
+            }
+            lockStore.setAllowedPackages(currentAllowed)
+            blockedAppDao.upsertAll(entities)
         }
-        lockStore.setAllowedPackages(currentAllowed)
-        blockedAppDao.upsertAll(entities)
-    }
 
-    suspend fun blockAllApps(apps: List<InstalledAppInfo>) {
+    suspend fun blockAllApps(apps: List<InstalledAppInfo>) = withContext(Dispatchers.IO) {
         lockStore.setAllowedPackages(emptySet())
         if (apps.isNotEmpty()) {
             blockedAppDao.upsertAll(

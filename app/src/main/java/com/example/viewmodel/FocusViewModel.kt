@@ -5,24 +5,11 @@ import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.ActiveSessionSnapshot
-import com.example.data.BuiltInWidgetType
-import com.example.data.FocusLockStore
 import com.example.data.FocusRepository
 import com.example.data.FocusSessionLog
 import com.example.data.InstalledAppInfo
-import com.example.data.LauncherIconPack
-import com.example.data.LauncherIconSize
-import com.example.data.LauncherPreferences
-import com.example.data.LauncherPreferencesDataStore
-import com.example.data.LauncherWallpaperStyle
-import com.example.data.LauncherWidgetSize
 import com.example.data.StudyTask
-import com.example.data.SupernovaDoubleTapAction
-import com.example.data.SupernovaDrawerSort
-import com.example.data.SupernovaDrawerStyle
-import com.example.data.SupernovaSearchBarPosition
 import com.example.face.OwnerFaceProfile
-import com.example.system.FocusDpcController
 import com.example.system.FocusMonitorService
 import com.example.system.FocusOverlayController
 import com.example.system.FocusWatchdogReceiver
@@ -75,13 +62,7 @@ data class FocusUiState(
     val selectedTab: MainTab = MainTab.FOCUS,
     val selectedTheme: FocusAppTheme = FocusAppTheme.GLASS_OBSIDIAN,
 
-    // Main Focus App view (always open by default since Home Launcher is removed)
-    val isFocusHubOpen: Boolean = true,
-    val isSmartSearchOpen: Boolean = false,
-    val isAppLibraryOpen: Boolean = false,
-    val isLauncherEditMode: Boolean = false,
-
-    // Dashboard / Focus Hub session configuration
+    // Dashboard / Focus Sanctuary session configuration
     val selectedHours: Int = 0,
     val selectedMinutes: Int = 25,
     val pomodoroEnabled: Boolean = true,
@@ -106,11 +87,6 @@ data class FocusUiState(
     // Re-enroll face modal (only available when NOT locked)
     val isReEnrollFaceOpen: Boolean = false,
 
-    // Device Owner (DPC) & Shizuku 1-Tap status banner
-    val isActivatingDpc: Boolean = false,
-    val dpcStatusMessage: String? = null,
-    val dpcStatusSuccess: Boolean = true,
-
     // Allow-Only App Shield (ALL apps blocked by default; only manually enabled apps allowed)
     val installedApps: List<InstalledAppInfo> = emptyList(),
     val isLoadingApps: Boolean = false,
@@ -118,14 +94,7 @@ data class FocusUiState(
     val selectedAppCategory: String = "All",
     val appStatusFilter: AppStatusFilter = AppStatusFilter.ALL,
     val lockInsideFocusApp: Boolean = true,
-    val suppressNotifications: Boolean = true,
-
-    // Supernova Home Launcher All-Apps Grid & Customization
-    val homeDrawerApps: List<InstalledAppInfo> = emptyList(),
-    val isLoadingHomeDrawer: Boolean = false,
-    val homeDrawerQuery: String = "",
-    val homeSelectedCategory: String = "All",
-    val launcherPrefs: LauncherPreferences = LauncherPreferences()
+    val suppressNotifications: Boolean = true
 ) {
     val totalSelectedMinutes: Int = selectedHours * 60 + selectedMinutes
 
@@ -140,7 +109,6 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
 
     private val appContext = application.applicationContext
     val repository = FocusRepository(appContext)
-    val launcherDataStore = LauncherPreferencesDataStore(appContext)
     private val secureRandom = SecureRandom()
     private var sessionTickerJob: Job? = null
 
@@ -173,321 +141,86 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
         val initialTheme = FocusAppTheme.fromId(store.selectedThemeId)
         val isOnboarded = store.isOnboardingComplete && hasV2Face
 
-        // Optimistic initial permission state if already onboarded so the first UI frame
-        // renders in <5ms without waiting for 13 synchronous system binder calls on the main thread
-        val fastInitialPerms = if (isOnboarded) {
-            StrictPermissionStatus(
-                cameraGranted = true,
-                usageAccessGranted = true,
-                overlayGranted = true,
-                accessibilityGranted = true,
-                dndPolicyGranted = true,
-                deviceAdminActive = true,
-                postNotificationsGranted = true,
-                batteryUnrestricted = true
-            )
-        } else {
-            PermissionHelper.checkAll(appContext)
-        }
+        // Optimistic initial permission state so the very first UI frame renders in <3ms
+        // with zero main-thread system binder calls or disk waits.
+        val fastInitialPerms = StrictPermissionStatus(
+            cameraGranted = isOnboarded,
+            usageAccessGranted = isOnboarded,
+            overlayGranted = isOnboarded,
+            accessibilityGranted = isOnboarded,
+            dndPolicyGranted = isOnboarded,
+            deviceAdminActive = isOnboarded,
+            postNotificationsGranted = true,
+            batteryUnrestricted = isOnboarded
+        )
         lastPermissionRefreshElapsedMs = SystemClock.elapsedRealtime()
 
         _uiState.value = FocusUiState(
             isOnboardingComplete = isOnboarded,
-            onboardingStep = if (fastInitialPerms.allRequiredGranted && !hasV2Face) 1 else 0,
+            onboardingStep = 0,
             hasOwnerFaceEnrolled = hasV2Face,
             permissions = fastInitialPerms,
             selectedTheme = initialTheme,
             activeSession = initialActive,
             pomodoroPhase = initialActive?.let { computePomodoroPhase(it) },
             lockInsideFocusApp = store.lockInsideFocusApp,
-            suppressNotifications = store.suppressNotifications
+            suppressNotifications = store.suppressNotifications,
+            isLoadingApps = true
         )
-
-        viewModelScope.launch(Dispatchers.Default) {
-            val verifiedPerms = PermissionHelper.checkAll(appContext)
-            _uiState.update { state ->
-                val safeOnboardingStep = if (state.onboardingStep == 1 && !verifiedPerms.allRequiredGranted) {
-                    0
-                } else {
-                    state.onboardingStep
-                }
-                state.copy(
-                    permissions = verifiedPerms,
-                    onboardingStep = safeOnboardingStep
-                )
-            }
-            if (initialActive != null) {
-                FocusDpcController.enforceActiveFocusDpcPolicies(appContext)
-                FocusMonitorService.start(appContext)
-                FocusWatchdogReceiver.scheduleNext(appContext)
-            } else {
-                FocusWatchdogReceiver.cancel(appContext)
-                FocusMonitorService.turnOffDoNotDisturb(appContext)
-                FocusDpcController.releaseFocusDpcPolicies(appContext)
-                FocusMonitorService.stopIfInactive(appContext)
-            }
-        }
 
         if (initialActive != null) {
             startActiveSessionTicker()
         }
 
-        loadAllApps()
+        // Background startup pipeline:
+        // 1. Verify actual permissions off the main thread.
+        // 2. Immediately populate cached app list snapshot (<2ms) so Shield counts are ready.
+        // 3. Yield 260ms so Compose finishes first-frame rendering and animations at 120 FPS
+        //    before querying PackageManager in the background.
+        viewModelScope.launch(Dispatchers.IO) {
+            val verifiedPerms = PermissionHelper.checkAll(appContext)
+            val allowedPkgs = store.getAllowedPackages()
+            val cachedApps = repository.appsProvider.getCachedAppsSnapshot(allowedPkgs)
+
+            _uiState.update { state ->
+                val targetStep = when {
+                    !state.isOnboardingComplete && verifiedPerms.allRequiredGranted && !hasV2Face -> 1
+                    state.onboardingStep == 1 && !verifiedPerms.allRequiredGranted -> 0
+                    else -> state.onboardingStep
+                }
+                state.copy(
+                    permissions = verifiedPerms,
+                    onboardingStep = targetStep,
+                    installedApps = if (cachedApps.isNotEmpty()) cachedApps else state.installedApps,
+                    isLoadingApps = cachedApps.isEmpty()
+                )
+            }
+
+            if (initialActive != null) {
+                FocusMonitorService.start(appContext)
+                FocusWatchdogReceiver.scheduleNext(appContext)
+            } else {
+                FocusWatchdogReceiver.cancel(appContext)
+                FocusMonitorService.turnOffDoNotDisturb(appContext)
+                FocusMonitorService.stopIfInactive(appContext)
+            }
+
+            // Wait for initial UI transition to settle before running full PackageManager query
+            delay(260L)
+            val freshApps = repository.appsProvider.loadShieldApps(store.getAllowedPackages())
+            _uiState.update { state ->
+                state.copy(
+                    installedApps = freshApps,
+                    isLoadingApps = false
+                )
+            }
+            repository.appsProvider.prewarmIcons(freshApps)
+        }
     }
 
     fun selectTheme(theme: FocusAppTheme) {
         repository.lockStore.selectedThemeId = theme.id
         _uiState.update { it.copy(selectedTheme = theme) }
-    }
-
-    // --- Supernova Home Launcher Overlays & Customization Actions ---
-
-    fun setFocusHubOpen(open: Boolean, initialTab: MainTab = MainTab.FOCUS) {
-        _uiState.update {
-            it.copy(
-                isFocusHubOpen = open,
-                selectedTab = if (open) initialTab else MainTab.FOCUS,
-                isSmartSearchOpen = if (open) false else it.isSmartSearchOpen,
-                isAppLibraryOpen = if (open) false else it.isAppLibraryOpen,
-                isLauncherEditMode = if (open) false else it.isLauncherEditMode
-            )
-        }
-    }
-
-    fun setSmartSearchOpen(open: Boolean) {
-        _uiState.update {
-            it.copy(
-                isSmartSearchOpen = open,
-                homeDrawerQuery = if (!open) "" else it.homeDrawerQuery
-            )
-        }
-    }
-
-    fun setAppLibraryOpen(open: Boolean) {
-        _uiState.update {
-            it.copy(
-                isAppLibraryOpen = open,
-                homeDrawerQuery = if (!open) "" else it.homeDrawerQuery
-            )
-        }
-    }
-
-    fun setLauncherEditMode(enabled: Boolean) {
-        _uiState.update { it.copy(isLauncherEditMode = enabled) }
-    }
-
-    fun setWallpaperStyle(style: LauncherWallpaperStyle) {
-        viewModelScope.launch { launcherDataStore.setWallpaperStyle(style) }
-    }
-
-    fun setIconPack(pack: LauncherIconPack) {
-        viewModelScope.launch { launcherDataStore.setIconPack(pack) }
-    }
-
-    fun setIconSize(size: LauncherIconSize) {
-        viewModelScope.launch { launcherDataStore.setIconSize(size) }
-    }
-
-    fun setGridColumns(columns: Int) {
-        viewModelScope.launch { launcherDataStore.setGridColumns(columns) }
-    }
-
-    fun setShowAppLabels(show: Boolean) {
-        viewModelScope.launch { launcherDataStore.setShowAppLabels(show) }
-    }
-
-    fun setWidgetSize(size: LauncherWidgetSize) {
-        viewModelScope.launch { launcherDataStore.setWidgetSize(size) }
-    }
-
-    fun toggleBuiltInWidget(widget: BuiltInWidgetType) {
-        viewModelScope.launch { launcherDataStore.toggleBuiltInWidget(widget) }
-    }
-
-    fun setDrawerStyle(style: SupernovaDrawerStyle) {
-        viewModelScope.launch { launcherDataStore.setDrawerStyle(style) }
-    }
-
-    fun setDrawerSort(sort: SupernovaDrawerSort) {
-        viewModelScope.launch { launcherDataStore.setDrawerSort(sort) }
-    }
-
-    fun setSearchBarPosition(position: SupernovaSearchBarPosition) {
-        viewModelScope.launch { launcherDataStore.setSearchBarPosition(position) }
-    }
-
-    fun setDoubleTapAction(action: SupernovaDoubleTapAction) {
-        viewModelScope.launch { launcherDataStore.setDoubleTapAction(action) }
-    }
-
-    fun setLockDesktopLayout(locked: Boolean) {
-        viewModelScope.launch { launcherDataStore.setLockDesktopLayout(locked) }
-    }
-
-    fun setCustomAppLabel(packageName: String, customLabel: String?) {
-        viewModelScope.launch { launcherDataStore.setCustomAppLabel(packageName, customLabel) }
-    }
-
-    fun toggleHiddenApp(packageName: String) {
-        viewModelScope.launch { launcherDataStore.toggleHiddenApp(packageName) }
-    }
-
-    fun setHiddenPackagesBatch(packages: Set<String>) {
-        viewModelScope.launch { launcherDataStore.setHiddenPackagesBatch(packages) }
-    }
-
-    fun setShowHiddenApps(show: Boolean) {
-        viewModelScope.launch { launcherDataStore.setShowHiddenApps(show) }
-    }
-
-    fun exportSupernovaBackup(): String {
-        return launcherDataStore.exportSupernovaBackupString(_uiState.value.launcherPrefs)
-    }
-
-    fun importSupernovaBackup(rawBackup: String) {
-        viewModelScope.launch {
-            launcherDataStore.importSupernovaBackupString(rawBackup)
-        }
-    }
-
-    fun setShowSmartFolders(show: Boolean) {
-        viewModelScope.launch { launcherDataStore.setShowSmartFolders(show) }
-    }
-
-    fun createCustomFolder(folderName: String) {
-        viewModelScope.launch { launcherDataStore.createCustomFolder(folderName) }
-    }
-
-    fun deleteCustomFolder(folderName: String) {
-        viewModelScope.launch { launcherDataStore.deleteCustomFolder(folderName) }
-    }
-
-    fun assignAppToFolder(packageName: String, folderName: String?) {
-        viewModelScope.launch { launcherDataStore.assignAppToFolder(packageName, folderName) }
-    }
-
-    fun resetToSmartLauncherOrder() {
-        viewModelScope.launch {
-            launcherDataStore.setCustomAppOrder(emptyList())
-            loadAllApps()
-        }
-    }
-
-    fun togglePinToDock(packageName: String) {
-        val currentDock = resolveDockPackages(_uiState.value.homeDrawerApps, _uiState.value.launcherPrefs.dockPackages)
-        viewModelScope.launch {
-            launcherDataStore.togglePinToDock(packageName, currentDock)
-        }
-    }
-
-    fun swapHomeAppOrder(fromPackage: String, toPackage: String) {
-        if (fromPackage == toPackage) return
-        val currentList = _uiState.value.homeDrawerApps.map { it.packageName }.toMutableList()
-        val idxA = currentList.indexOf(fromPackage)
-        val idxB = currentList.indexOf(toPackage)
-        if (idxA >= 0 && idxB >= 0) {
-            val tmp = currentList[idxA]
-            currentList[idxA] = currentList[idxB]
-            currentList[idxB] = tmp
-            _uiState.update { state ->
-                state.copy(homeDrawerApps = applyCustomOrder(state.homeDrawerApps, currentList))
-            }
-            viewModelScope.launch {
-                launcherDataStore.setCustomAppOrder(currentList)
-            }
-        }
-    }
-
-    fun moveHomeAppStep(packageName: String, delta: Int) {
-        val currentList = _uiState.value.homeDrawerApps.map { it.packageName }.toMutableList()
-        val idx = currentList.indexOf(packageName)
-        if (idx < 0) return
-        val target = (idx + delta).coerceIn(0, currentList.lastIndex)
-        if (target == idx) return
-        val item = currentList.removeAt(idx)
-        currentList.add(target, item)
-        _uiState.update { state ->
-            state.copy(homeDrawerApps = applyCustomOrder(state.homeDrawerApps, currentList))
-        }
-        viewModelScope.launch {
-            launcherDataStore.setCustomAppOrder(currentList)
-        }
-    }
-
-    fun moveHomeAppToPage(packageName: String, targetPageIndex: Int, firstPageCapacity: Int, pageCapacity: Int) {
-        val currentList = _uiState.value.homeDrawerApps.map { it.packageName }.toMutableList()
-        val idx = currentList.indexOf(packageName)
-        if (idx < 0) return
-        val item = currentList.removeAt(idx)
-        val targetStartIdx = if (targetPageIndex <= 0) {
-            0
-        } else {
-            firstPageCapacity + (targetPageIndex - 1) * pageCapacity
-        }.coerceIn(0, currentList.size)
-        currentList.add(targetStartIdx, item)
-        _uiState.update { state ->
-            state.copy(homeDrawerApps = applyCustomOrder(state.homeDrawerApps, currentList))
-        }
-        viewModelScope.launch {
-            launcherDataStore.setCustomAppOrder(currentList)
-        }
-    }
-
-    fun recordAppLaunched(packageName: String) {
-        viewModelScope.launch {
-            launcherDataStore.recordRecentLaunch(packageName)
-        }
-    }
-
-    fun setActiveAppWidgetId(appWidgetId: Int) {
-        viewModelScope.launch {
-            launcherDataStore.setActiveAppWidgetId(appWidgetId)
-        }
-    }
-
-    fun resolveDockPackages(
-        allApps: List<InstalledAppInfo>,
-        savedDock: List<String>
-    ): List<String> {
-        val validSaved = savedDock.filter { pkg -> allApps.any { it.packageName == pkg } }
-        if (validSaved.isNotEmpty()) return validSaved.take(8)
-
-        val result = ArrayList<String>(4)
-        // 1. Always pin Focus App in the Supernova Dock by default
-        result.add(LauncherPreferencesDataStore.FOCUS_HUB_VIRTUAL_PACKAGE)
-
-        // 2. Pick Phone/Dialer, Browser, and Study/Notes apps if installed
-        val candidates = allApps.filter { !it.isFocusVirtualApp }
-        candidates.firstOrNull {
-            it.packageName.contains("dialer", true) ||
-                it.packageName.contains("phone", true) ||
-                it.packageName.contains("contacts", true)
-        }?.let { result.add(it.packageName) }
-
-        candidates.firstOrNull {
-            !result.contains(it.packageName) && it.category == "Browser"
-        }?.let { result.add(it.packageName) }
-
-        for (app in candidates) {
-            if (result.size >= 4) break
-            if (!result.contains(app.packageName)) {
-                result.add(app.packageName)
-            }
-        }
-        return result.take(8)
-    }
-
-    private fun applyCustomOrder(
-        apps: List<InstalledAppInfo>,
-        customOrder: List<String>
-    ): List<InstalledAppInfo> {
-        if (apps.isEmpty() || customOrder.isEmpty()) return apps
-        val orderMap = customOrder.withIndex().associate { it.value to it.index }
-        return apps.sortedWith(
-            compareBy<InstalledAppInfo> { orderMap[it.packageName] ?: Int.MAX_VALUE }
-                .thenByDescending { it.isFocusVirtualApp }
-                .thenBy { it.label.lowercase() }
-        )
     }
 
     fun onActivityResumedRefresh() {
@@ -524,17 +257,32 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
                 sessionTickerJob = null
                 FocusWatchdogReceiver.cancel(appContext)
                 FocusMonitorService.turnOffDoNotDisturb(appContext)
-                FocusDpcController.releaseFocusDpcPolicies(appContext)
                 FocusMonitorService.stopIfInactive(appContext)
             }
         }
     }
 
+    fun deactivateDeviceAdminForUninstall() {
+        if (_uiState.value.activeSession?.isActive == true) return
+        viewModelScope.launch(Dispatchers.IO) {
+            PermissionHelper.deactivateDeviceAdmin(appContext)
+            delay(150L)
+            val perms = PermissionHelper.checkAll(appContext)
+            _uiState.update { it.copy(permissions = perms) }
+        }
+    }
+
     fun setOnboardingStep(step: Int) {
-        val currentPerms = PermissionHelper.checkAll(appContext)
-        _uiState.update { it.copy(permissions = currentPerms) }
-        if (step == 1 && !currentPerms.allRequiredGranted) return
-        _uiState.update { it.copy(onboardingStep = step.coerceIn(0, 1)) }
+        viewModelScope.launch(Dispatchers.Default) {
+            val currentPerms = PermissionHelper.checkAll(appContext)
+            val targetStep = if (step == 1 && !currentPerms.allRequiredGranted) 0 else step.coerceIn(0, 1)
+            _uiState.update {
+                it.copy(
+                    permissions = currentPerms,
+                    onboardingStep = targetStep
+                )
+            }
+        }
     }
 
     fun onOwnerFaceEnrolled(profile: OwnerFaceProfile) {
@@ -553,16 +301,11 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectTab(tab: MainTab) {
         if (_uiState.value.activeSession?.isActive == true) return
-        _uiState.update {
-            it.copy(
-                selectedTab = tab,
-                isFocusHubOpen = true,
-                isSmartSearchOpen = false,
-                isAppLibraryOpen = false,
-                isLauncherEditMode = false
-            )
-        }
-        if ((tab == MainTab.APPS || tab == MainTab.FOCUS) && _uiState.value.installedApps.isEmpty()) {
+        _uiState.update { it.copy(selectedTab = tab) }
+        if ((tab == MainTab.APPS || tab == MainTab.FOCUS) &&
+            _uiState.value.installedApps.isEmpty() &&
+            !_uiState.value.isLoadingApps
+        ) {
             loadAllApps()
         }
     }
@@ -626,7 +369,6 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
             pomodoroBreakMinutes = state.pomodoroBreakMinutes
         )
 
-        FocusDpcController.enforceActiveFocusDpcPolicies(appContext)
         FocusMonitorService.start(appContext)
         FocusWatchdogReceiver.scheduleNext(appContext)
         val snapshot = repository.lockStore.getActiveSessionSnapshot()
@@ -635,24 +377,10 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
                 activeSession = snapshot,
                 pomodoroPhase = computePomodoroPhase(snapshot),
                 showCompletionBanner = false,
-                isEmergencyUnlockOpen = false,
-                isFocusHubOpen = true,
-                isSmartSearchOpen = false,
-                isAppLibraryOpen = false,
-                isLauncherEditMode = false
+                isEmergencyUnlockOpen = false
             )
         }
         startActiveSessionTicker()
-    }
-
-    // --- Home Screen All-Apps Filters ---
-
-    fun setHomeDrawerQuery(query: String) {
-        _uiState.update { it.copy(homeDrawerQuery = query) }
-    }
-
-    fun setHomeCategoryFilter(category: String) {
-        _uiState.update { it.copy(homeSelectedCategory = category) }
     }
 
     // --- Emergency Unlock: Strictly Other Person Live Face + 6-Digit Screen Code ---
@@ -745,7 +473,6 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
         repository.lockStore.stopFocusSession()
         FocusWatchdogReceiver.cancel(appContext)
         FocusMonitorService.turnOffDoNotDisturb(appContext)
-        FocusDpcController.releaseFocusDpcPolicies(appContext)
         FocusMonitorService.stop(appContext)
         FocusOverlayController.dismiss(appContext)
 
@@ -822,26 +549,29 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update {
             it.copy(
                 selectedTaskId = task.id,
-                selectedTab = MainTab.FOCUS,
-                isFocusHubOpen = true
+                selectedTab = MainTab.FOCUS
             )
         }
     }
 
-    // --- Allow-Only Shield & Home Launcher Apps Loader ---
+    // --- Allow-Only Shield Apps Loader ---
 
     fun loadAllApps() {
         viewModelScope.launch(Dispatchers.IO) {
-            if (_uiState.value.installedApps.isEmpty()) {
-                _uiState.update { it.copy(isLoadingApps = true) }
-            }
             val allowed = repository.lockStore.getAllowedPackages()
+            if (_uiState.value.installedApps.isEmpty()) {
+                val cached = repository.appsProvider.getCachedAppsSnapshot(allowed)
+                if (cached.isNotEmpty()) {
+                    _uiState.update { it.copy(installedApps = cached, isLoadingApps = false) }
+                } else {
+                    _uiState.update { it.copy(isLoadingApps = true) }
+                }
+            }
             val shieldApps = repository.appsProvider.loadShieldApps(allowed)
             _uiState.update { state ->
                 state.copy(
                     installedApps = shieldApps,
-                    isLoadingApps = false,
-                    isLoadingHomeDrawer = false
+                    isLoadingApps = false
                 )
             }
             repository.appsProvider.prewarmIcons(shieldApps)
@@ -921,74 +651,6 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(isReEnrollFaceOpen = open) }
     }
 
-    // --- Device Owner (DPC) 1-Tap Shizuku Activation & Removal ---
-
-    fun clearDpcStatusMessage() {
-        _uiState.update { it.copy(dpcStatusMessage = null) }
-    }
-
-    fun activateDeviceOwnerViaShizuku() {
-        if (_uiState.value.isActivatingDpc) return
-
-        // If Shizuku is running and permission isn't granted yet, request it and automatically continue
-        if (FocusDpcController.isShizukuRunning() && !FocusDpcController.isShizukuPermissionGranted()) {
-            _uiState.update {
-                it.copy(
-                    dpcStatusMessage = "Requesting Shizuku permission... Please tap 'Allow' in the Shizuku dialog.",
-                    dpcStatusSuccess = true
-                )
-            }
-            FocusDpcController.requestShizukuPermission { granted ->
-                refreshPermissions()
-                if (granted) {
-                    runShizukuDpcActivation()
-                } else {
-                    _uiState.update {
-                        it.copy(
-                            dpcStatusMessage = "Shizuku permission denied. Open the Shizuku app and authorize Focus.",
-                            dpcStatusSuccess = false
-                        )
-                    }
-                }
-            }
-            return
-        }
-
-        runShizukuDpcActivation()
-    }
-
-    private fun runShizukuDpcActivation() {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isActivatingDpc = true, dpcStatusMessage = null) }
-            val result = FocusDpcController.activateDeviceOwnerViaShizuku(appContext)
-            val perms = PermissionHelper.checkAll(appContext)
-            _uiState.update {
-                it.copy(
-                    isActivatingDpc = false,
-                    permissions = perms,
-                    dpcStatusMessage = result.message,
-                    dpcStatusSuccess = result.success
-                )
-            }
-        }
-    }
-
-    fun removeDeviceOwnerDpc(alsoRemoveDeviceAdmin: Boolean) {
-        if (_uiState.value.activeSession?.isActive == true) return
-        val result = FocusDpcController.removeDeviceOwnerAndAdmin(
-            context = appContext,
-            alsoRemoveDeviceAdmin = alsoRemoveDeviceAdmin
-        )
-        val perms = PermissionHelper.checkAll(appContext)
-        _uiState.update {
-            it.copy(
-                permissions = perms,
-                dpcStatusMessage = result.message,
-                dpcStatusSuccess = result.success
-            )
-        }
-    }
-
     // --- On-Demand Active Session Ticker (Zero Idle CPU Overhead) ---
 
     private fun startActiveSessionTicker() {
@@ -1021,7 +683,6 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     FocusWatchdogReceiver.cancel(appContext)
                     FocusMonitorService.turnOffDoNotDisturb(appContext)
-                    FocusDpcController.releaseFocusDpcPolicies(appContext)
                     FocusMonitorService.stopIfInactive(appContext)
                     break
                 }

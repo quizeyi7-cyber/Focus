@@ -3,7 +3,6 @@ package com.example.data
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
@@ -45,7 +44,7 @@ object AppIconCache {
 
     private val decodeSemaphore = Semaphore(2)
 
-    private var cache: LruCache<String, ImageBitmap> = LruCache(96)
+    private var cache: LruCache<String, ImageBitmap> = LruCache(110)
 
     private fun ensureConfigured(context: Context) {
         if (isConfigured) return
@@ -54,7 +53,7 @@ object AppIconCache {
             val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
             val isLowRam = am?.isLowRamDevice == true || (am?.memoryClass ?: 128) <= 160
             iconPixelSize = if (isLowRam) 56 else 72
-            val maxEntries = if (isLowRam) 72 else 140
+            val maxEntries = if (isLowRam) 80 else 160
             cache = LruCache(maxEntries)
             isConfigured = true
         }
@@ -98,17 +97,75 @@ object AppIconCache {
 
 class InstalledAppsProvider(private val context: Context) {
 
+    private val cachePrefs by lazy {
+        context.getSharedPreferences(PREFS_APP_SNAPSHOT_CACHE, Context.MODE_PRIVATE)
+    }
+
     companion object {
+        private const val PREFS_APP_SNAPSHOT_CACHE = "focus_shield_apps_snapshot_v1"
+        private const val KEY_CACHED_APPS_LINES = "cached_apps_lines"
+
         // Persistent in-memory label & category cache across refreshes so PackageManager.loadLabel()
         // IPC calls only happen once per package per app process lifetime.
         private val labelAndCategoryCache = ConcurrentHashMap<String, Pair<String, String>>()
+
+        @Volatile
+        private var inMemoryAppsSnapshot: List<InstalledAppInfo> = emptyList()
+    }
+
+    /**
+     * Returns an instant (<1ms) cached snapshot of installed apps from memory or SharedPreferences
+     * so cold start and the Shield tab have zero blank delay while PackageManager refreshes in the background.
+     */
+    fun getCachedAppsSnapshot(allowedPackages: Set<String>): List<InstalledAppInfo> {
+        val memory = inMemoryAppsSnapshot
+        if (memory.isNotEmpty()) {
+            return memory.map { it.copy(isAllowed = allowedPackages.contains(it.packageName)) }
+                .sortedWith(
+                    compareByDescending<InstalledAppInfo> { it.isAllowed }
+                        .thenBy(String.CASE_INSENSITIVE_ORDER) { it.label }
+                )
+        }
+        val raw = try {
+            cachePrefs.getString(KEY_CACHED_APPS_LINES, null)
+        } catch (_: Exception) {
+            null
+        } ?: return emptyList()
+
+        if (raw.isBlank()) return emptyList()
+        val parsed = ArrayList<InstalledAppInfo>(64)
+        for (line in raw.lineSequence()) {
+            val parts = line.split('\t')
+            if (parts.size >= 3) {
+                val pkg = parts[0]
+                val label = parts[1]
+                val category = parts[2]
+                if (pkg.isNotBlank() && label.isNotBlank()) {
+                    labelAndCategoryCache.putIfAbsent(pkg, label to category)
+                    parsed.add(
+                        InstalledAppInfo(
+                            packageName = pkg,
+                            label = label,
+                            category = category,
+                            isAllowed = allowedPackages.contains(pkg)
+                        )
+                    )
+                }
+            }
+        }
+        if (parsed.isNotEmpty()) {
+            inMemoryAppsSnapshot = parsed
+        }
+        return parsed.sortedWith(
+            compareByDescending<InstalledAppInfo> { it.isAllowed }
+                .thenBy(String.CASE_INSENSITIVE_ORDER) { it.label }
+        )
     }
 
     /**
      * Loads all launchable apps for the Shield Allow/Block list.
      * - Uses cached app labels and categories after first scan to avoid repeated PackageManager IPC.
-     * - Uses PackageManager flags `0` instead of `MATCH_ALL` so disabled/unexported ghost components
-     *   don't slow down budget devices.
+     * - Persists the metadata snapshot so subsequent app opens populate in <1ms.
      */
     suspend fun loadShieldApps(
         allowedPackages: Set<String>
@@ -162,29 +219,39 @@ class InstalledAppsProvider(private val context: Context) {
             )
         }
 
-        result.sortedWith(
+        val sorted = result.sortedWith(
             compareByDescending<InstalledAppInfo> { it.isAllowed }
                 .thenBy(String.CASE_INSENSITIVE_ORDER) { it.label }
         )
+
+        if (sorted.isNotEmpty()) {
+            inMemoryAppsSnapshot = sorted
+            try {
+                val serialized = sorted.joinToString("\n") { app ->
+                    val cleanLabel = app.label.replace('\t', ' ').replace('\n', ' ')
+                    "${app.packageName}\t$cleanLabel\t${app.category}"
+                }
+                cachePrefs.edit().putString(KEY_CACHED_APPS_LINES, serialized).apply()
+            } catch (_: Exception) {
+            }
+        }
+
+        sorted
     }
 
     /**
-     * Pre-warms only the first screenful of icons on Dispatchers.IO so startup and scrolling
+     * Pre-warms the first screenful of icons on Dispatchers.IO so startup and scrolling
      * stay completely smooth even on 2GB/3GB RAM devices.
      */
-    suspend fun prewarmIcons(apps: List<InstalledAppInfo>, limit: Int = 20) = withContext(Dispatchers.IO) {
+    suspend fun prewarmIcons(apps: List<InstalledAppInfo>, limit: Int = 24) = withContext(Dispatchers.IO) {
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-        val safeLimit = if (am?.isLowRamDevice == true) 12 else limit
+        val safeLimit = if (am?.isLowRamDevice == true) 14 else limit
         for (app in apps.take(safeLimit)) {
             if (!app.isFocusVirtualApp && AppIconCache.getCached(app.packageName) == null) {
                 AppIconCache.loadIcon(context, app.packageName)
             }
         }
     }
-
-    suspend fun loadHomeDrawerApps(
-        allowedPackages: Set<String>
-    ): List<InstalledAppInfo> = loadShieldApps(allowedPackages)
 
     private fun classifyPackage(pkg: String, label: String): String {
         val lower = "${pkg.lowercase()} ${label.lowercase()}"

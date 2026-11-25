@@ -260,13 +260,10 @@ fun FocusSanctuaryScreen(
                         )
                         Spacer(modifier = Modifier.width(5.dp))
                         Text(
-                            text = when {
-                                uiState.permissions.isDeviceOwnerActive && uiState.permissions.allRequiredGranted ->
-                                    "DPC + Shield Ready"
-                                uiState.permissions.allRequiredGranted ->
-                                    "Shield Ready"
-                                else ->
-                                    "${uiState.permissions.coreGrantedCount}/${uiState.permissions.coreTotalCount} Perms"
+                            text = if (uiState.permissions.allRequiredGranted) {
+                                "Shield Ready"
+                            } else {
+                                "${uiState.permissions.coreGrantedCount}/${uiState.permissions.coreTotalCount} Perms"
                             },
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
