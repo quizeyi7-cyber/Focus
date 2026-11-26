@@ -41,15 +41,20 @@ class FocusGuardAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        activeInstance = this
         lockStore = FocusLockStore(this)
         lockStore.registerSessionListener(sessionPrefListener)
         syncPowerMode()
         if (sessionActiveCached) {
+            FocusOverlayController.ensureBalExemptionAnchor(this)
             FocusMonitorService.start(applicationContext)
         }
     }
 
     override fun onDestroy() {
+        if (activeInstance === this) {
+            activeInstance = null
+        }
         if (::lockStore.isInitialized) {
             lockStore.unregisterSessionListener(sessionPrefListener)
         }
@@ -59,7 +64,17 @@ class FocusGuardAccessibilityService : AccessibilityService() {
     private fun syncPowerMode() {
         val active = if (::lockStore.isInitialized) lockStore.isSessionActive() else false
         sessionActiveCached = active
+        if (active) {
+            FocusOverlayController.ensureBalExemptionAnchor(this)
+        } else {
+            FocusOverlayController.dismiss(this)
+        }
         applyPowerAwareServiceInfo(active)
+    }
+
+    companion object {
+        @Volatile
+        var activeInstance: FocusGuardAccessibilityService? = null
     }
 
     private fun applyPowerAwareServiceInfo(active: Boolean) {

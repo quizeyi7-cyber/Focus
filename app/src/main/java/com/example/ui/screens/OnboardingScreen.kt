@@ -77,6 +77,7 @@ import com.example.ui.components.FocusAtmosphereBackground
 import com.example.ui.components.FocusBrandBadge
 import com.example.ui.components.FocusGradientButton
 import com.example.ui.components.GlassObsidianCard
+import com.example.ui.components.iosSpringClick
 import com.example.ui.theme.LocalFocusPalette
 import com.example.viewmodel.FocusUiState
 
@@ -537,7 +538,7 @@ fun RestrictedSettingsGuideCard(
             Surface(
                 modifier = Modifier
                     .clip(RoundedCornerShape(12.dp))
-                    .clickable(onClick = onOpenAppInfo)
+                    .iosSpringClick(onClick = onOpenAppInfo)
                     .testTag("open_app_info_restricted_guide"),
                 shape = RoundedCornerShape(12.dp),
                 color = palette.gold.copy(alpha = 0.20f),
@@ -642,7 +643,7 @@ fun PermissionSetupRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .clickable(onClick = onClick)
+            .iosSpringClick(pressedScale = 0.97f, onClick = onClick)
             .testTag(testTag),
         shape = RoundedCornerShape(20.dp),
         color = if (granted) {

@@ -409,8 +409,8 @@ fun DurationStepperUnit(
         ) {
             val isVeryCompact = maxWidth < 142.dp || fontScale >= 1.35f
             val isCompactSlot = maxWidth < 168.dp || fontScale >= 1.2f
-            val buttonSize = if (isVeryCompact) 34.dp else 38.dp
-            val iconSize = if (isVeryCompact) 17.dp else 19.dp
+            val buttonSize = if (isVeryCompact) 40.dp else 44.dp
+            val iconSize = if (isVeryCompact) 18.dp else 20.dp
             val digitSize = when {
                 fontScale >= 1.45f -> 20.sp
                 isVeryCompact -> 22.sp
@@ -440,9 +440,9 @@ fun DurationStepperUnit(
                         modifier = Modifier
                             .size(buttonSize)
                             .clip(CircleShape)
-                            .background(palette.surface.copy(alpha = 0.85f))
+                            .background(palette.surface.copy(alpha = 0.88f))
                             .border(1.dp, palette.border, CircleShape)
-                            .clickable {
+                            .iosSpringClick {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onDecrement()
                             }
@@ -479,9 +479,9 @@ fun DurationStepperUnit(
                         modifier = Modifier
                             .size(buttonSize)
                             .clip(CircleShape)
-                            .background(palette.accent.copy(alpha = 0.22f))
-                            .border(1.dp, palette.accent.copy(alpha = 0.60f), CircleShape)
-                            .clickable {
+                            .background(palette.emeraldContainer.copy(alpha = 0.85f))
+                            .border(1.dp, palette.emerald.copy(alpha = 0.65f), CircleShape)
+                            .iosSpringClick {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onIncrement()
                             }
@@ -491,7 +491,7 @@ fun DurationStepperUnit(
                         Icon(
                             imageVector = Icons.Rounded.Add,
                             contentDescription = "Increase $label",
-                            tint = palette.inkPrimary,
+                            tint = palette.emerald,
                             modifier = Modifier.size(iconSize)
                         )
                     }
@@ -621,7 +621,7 @@ private fun KeypadButton(
         modifier = modifier
             .heightIn(min = 54.dp)
             .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick),
+            .iosSpringClick(pressedScale = 0.94f, onClick = onClick),
         shape = RoundedCornerShape(18.dp),
         color = containerColor ?: palette.elevated,
         border = BorderStroke(1.dp, borderColor ?: palette.border.copy(alpha = 0.85f))

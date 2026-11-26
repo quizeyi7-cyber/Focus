@@ -79,6 +79,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.FocusSessionLog
 import com.example.data.StudyTask
 import com.example.ui.components.GlassObsidianCard
+import com.example.ui.components.iosSpringClick
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalFocusPalette
 import java.text.SimpleDateFormat
@@ -289,7 +290,7 @@ fun InsightsScreen(
                         Surface(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(11.dp))
-                                .clickable {
+                                .iosSpringClick {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     selectedDayRange = days
                                 }
@@ -405,7 +406,7 @@ fun InsightsScreen(
                             Surface(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(12.dp))
-                                    .clickable(onClick = onOpenFocusTab),
+                                    .iosSpringClick(onClick = onOpenFocusTab),
                                 shape = RoundedCornerShape(12.dp),
                                 color = palette.goldContainer.copy(alpha = 0.85f),
                                 border = BorderStroke(1.dp, palette.gold.copy(alpha = 0.55f))
@@ -677,7 +678,7 @@ fun InsightsScreen(
                         Surface(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(12.dp))
-                                .clickable(onClick = onOpenTasksTab)
+                                .iosSpringClick(onClick = onOpenTasksTab)
                                 .testTag("insights_open_tasks_button"),
                             shape = RoundedCornerShape(12.dp),
                             color = palette.emerald.copy(alpha = 0.16f),
@@ -771,7 +772,7 @@ fun InsightsScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(16.dp))
-                                .clickable(onClick = onOpenTasksTab),
+                                .iosSpringClick(onClick = onOpenTasksTab),
                             shape = RoundedCornerShape(16.dp),
                             color = palette.elevated.copy(alpha = 0.75f),
                             border = BorderStroke(1.dp, palette.border)
@@ -844,7 +845,7 @@ fun InsightsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(20.dp))
-                        .clickable(onClick = onOpenFocusTab),
+                        .iosSpringClick(onClick = onOpenFocusTab),
                     shape = RoundedCornerShape(20.dp),
                     color = palette.elevated.copy(alpha = 0.85f),
                     border = BorderStroke(1.dp, palette.border)
@@ -971,7 +972,7 @@ private fun ChartTypeChip(
     Surface(
         modifier = Modifier
             .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
+            .iosSpringClick(onClick = onClick)
             .testTag(tag),
         shape = RoundedCornerShape(10.dp),
         color = if (selected) palette.accent.copy(alpha = 0.22f) else Color.Transparent,

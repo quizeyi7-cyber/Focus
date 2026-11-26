@@ -144,6 +144,18 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         FocusOverlayController.isMainActivityResumed = false
         super.onPause()
+        val store = viewModel.repository.lockStore
+        if (store.isSessionActiveFast()) {
+            val isOpeningAllowedAppOrCall =
+                PermissionHelper.isPhoneCallActiveOrRinging(applicationContext) ||
+                    PermissionHelper.isReturningFromExternalNavigation(windowMs = 3_500L)
+            if (!isOpeningAllowedAppOrCall) {
+                FocusOverlayController.interceptDisallowedApp(
+                    context = applicationContext,
+                    blockedPackage = "external_home_leave"
+                )
+            }
+        }
     }
 
     override fun onStop() {
@@ -167,7 +179,7 @@ class MainActivity : ComponentActivity() {
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         val store = viewModel.repository.lockStore
-        if (store.isSessionActive()) {
+        if (store.isSessionActiveFast()) {
             FocusOverlayController.isMainActivityResumed = false
             FocusMonitorService.start(applicationContext)
             // Respect active phone calls AND intentional launches of manually allowed study apps
@@ -178,10 +190,7 @@ class MainActivity : ComponentActivity() {
             if (!isOpeningAllowedAppOrCall) {
                 FocusOverlayController.interceptDisallowedApp(
                     context = applicationContext,
-                    title = "Focus Cannot Be Closed",
-                    subtitle = "Strict Lock keeps Focus open until your study timer ends.",
-                    blockedPackage = "external_home_leave",
-                    autoHideMs = 1_400L
+                    blockedPackage = "external_home_leave"
                 )
             }
         }

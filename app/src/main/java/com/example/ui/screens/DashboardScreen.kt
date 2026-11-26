@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -78,6 +79,7 @@ import com.example.data.StudyTask
 import com.example.ui.components.DurationStepperUnit
 import com.example.ui.components.FocusGradientButton
 import com.example.ui.components.GlassObsidianCard
+import com.example.ui.components.iosSpringClick
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalFocusPalette
 import com.example.viewmodel.FocusUiState
@@ -206,15 +208,19 @@ fun FocusSanctuaryScreen(
         activeTasks.firstOrNull { it.id == uiState.selectedTaskId } ?: activeTasks.firstOrNull()
     }
 
-    Box(
+    var isRingDragging by remember { mutableStateOf(false) }
+
+    BoxWithConstraints(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
     ) {
+        val adaptiveDialSize = minOf(maxWidth * 0.54f, maxHeight * 0.34f).coerceIn(156.dp, 216.dp)
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 600.dp)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(rememberScrollState(), enabled = !isRingDragging)
                 .padding(horizontal = 18.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
@@ -256,8 +262,9 @@ fun FocusSanctuaryScreen(
                 Spacer(modifier = Modifier.width(8.dp))
                 Surface(
                     modifier = Modifier
+                        .heightIn(min = 38.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .clickable(onClick = onOpenSettingsTab)
+                        .iosSpringClick(onClick = onOpenSettingsTab)
                         .testTag("focus_header_shield_status"),
                     shape = RoundedCornerShape(16.dp),
                     color = if (uiState.permissions.allRequiredGranted) {
@@ -275,7 +282,7 @@ fun FocusSanctuaryScreen(
                     )
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
@@ -306,7 +313,7 @@ fun FocusSanctuaryScreen(
             GlassObsidianCard(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(onClick = onOpenInsightsTab)
+                    .iosSpringClick(onClick = onOpenInsightsTab)
                     .testTag("personal_forest_summary_banner"),
                 cornerRadius = 22.dp,
                 accentBorderColor = palette.emerald.copy(alpha = 0.45f)
@@ -328,9 +335,9 @@ fun FocusSanctuaryScreen(
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Text(
                                     text = "YOUR PERSONAL FOREST",
@@ -360,7 +367,7 @@ fun FocusSanctuaryScreen(
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = palette.inkPrimary,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
@@ -461,10 +468,10 @@ fun FocusSanctuaryScreen(
                     val previewRing = (totalMins / 180f).coerceIn(0.04f, 1f)
                     val previewStage = com.example.ui.components.treeStageForElapsedFraction(previewGrowth)
 
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Surface(
                             shape = RoundedCornerShape(14.dp),
@@ -472,22 +479,25 @@ fun FocusSanctuaryScreen(
                             border = BorderStroke(1.dp, palette.emerald.copy(alpha = 0.48f))
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
                                     text = "Stage ${previewStage.stageNumber}/5 • ${previewStage.title}",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = palette.emerald
+                                    color = palette.emerald,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
 
                         Surface(
                             modifier = Modifier
+                                .heightIn(min = 36.dp)
                                 .clip(RoundedCornerShape(14.dp))
-                                .clickable {
+                                .iosSpringClick {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     showCustomTimerControls = !showCustomTimerControls
                                 }
@@ -514,7 +524,8 @@ fun FocusSanctuaryScreen(
                                     text = if (showCustomTimerControls) "Hide Steppers" else "Fine-Tune H/M",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = palette.inkPrimary
+                                    color = palette.inkPrimary,
+                                    maxLines = 1
                                 )
                             }
                         }
@@ -526,7 +537,7 @@ fun FocusSanctuaryScreen(
                         ringProgress = previewRing,
                         isBreak = false,
                         cycleNumber = 1,
-                        dialSize = 204.dp,
+                        dialSize = adaptiveDialSize,
                         animateAmbience = false,
                         interactiveRing = true,
                         onRingDurationMinutesChanged = { scrubbedMinutes ->
@@ -534,13 +545,16 @@ fun FocusSanctuaryScreen(
                             val newMins = scrubbedMinutes % 60
                             onSetHours(newHours)
                             onSetMinutes(newMins)
+                        },
+                        onRingDragStateChanged = { dragging ->
+                            isRingDragging = dragging
                         }
                     )
 
                     // Interactive Duration Readout with Quick -5m / +5m Tactile Nudge Pills & End Time
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -548,56 +562,68 @@ fun FocusSanctuaryScreen(
                         ) {
                             Surface(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable {
+                                    .heightIn(min = 42.dp)
+                                    .clip(RoundedCornerShape(13.dp))
+                                    .iosSpringClick {
                                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         val nextTotal = (totalMins - 5).coerceAtLeast(5)
                                         onSetHours(nextTotal / 60)
                                         onSetMinutes(nextTotal % 60)
                                     }
                                     .testTag("quick_minus_5m_button"),
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(13.dp),
                                 color = palette.elevated,
                                 border = BorderStroke(1.dp, palette.border)
                             ) {
-                                Text(
-                                    text = "-5m",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = palette.inkSecondary,
-                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
-                                )
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "-5m",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = palette.inkSecondary
+                                    )
+                                }
                             }
 
                             Text(
                                 text = formatHoursMinutes(uiState.selectedHours, uiState.selectedMinutes),
                                 fontFamily = JetBrainsMonoFamily,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = if (fontScale >= 1.35f) 30.sp else 36.sp,
-                                color = palette.inkPrimary
+                                fontSize = if (fontScale >= 1.35f) 28.sp else 36.sp,
+                                color = palette.inkPrimary,
+                                maxLines = 1,
+                                softWrap = false
                             )
 
                             Surface(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable {
+                                    .heightIn(min = 42.dp)
+                                    .clip(RoundedCornerShape(13.dp))
+                                    .iosSpringClick {
                                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         val nextTotal = (totalMins + 5).coerceAtMost(12 * 60 + 55)
                                         onSetHours(nextTotal / 60)
                                         onSetMinutes(nextTotal % 60)
                                     }
                                     .testTag("quick_plus_5m_button"),
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(13.dp),
                                 color = palette.emeraldContainer.copy(alpha = 0.78f),
                                 border = BorderStroke(1.dp, palette.emerald.copy(alpha = 0.45f))
                             ) {
-                                Text(
-                                    text = "+5m",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = palette.emerald,
-                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
-                                )
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "+5m",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = palette.emerald
+                                    )
+                                }
                             }
                         }
 
@@ -615,15 +641,17 @@ fun FocusSanctuaryScreen(
                             Text(
                                 text = "Drag ring or tap preset • Ends $endTimeLabel",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = palette.inkSecondary
+                                color = palette.inkSecondary,
+                                textAlign = TextAlign.Center
                             )
                         }
 
                         // 1-Tap Inline Pomodoro Rhythm Chip (always accessible without expanding drawer)
                         Surface(
                             modifier = Modifier
+                                .heightIn(min = 34.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .clickable {
+                                .iosSpringClick {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onTogglePomodoro(!uiState.pomodoroEnabled)
                                 },
@@ -638,17 +666,22 @@ fun FocusSanctuaryScreen(
                                 if (uiState.pomodoroEnabled) palette.gold.copy(alpha = 0.50f) else palette.border
                             )
                         ) {
-                            Text(
-                                text = if (uiState.pomodoroEnabled) {
-                                    "Pomodoro Rhythm ON • ${uiState.pomodoroWorkMinutes}m Focus / ${uiState.pomodoroBreakMinutes}m Forest Break"
-                                } else {
-                                    "Continuous Deep Focus • Tap to enable Pomodoro Breaks"
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (uiState.pomodoroEnabled) palette.gold else palette.inkSecondary,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
-                            )
+                            Box(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (uiState.pomodoroEnabled) {
+                                        "Pomodoro Rhythm ON • ${uiState.pomodoroWorkMinutes}m Focus / ${uiState.pomodoroBreakMinutes}m Forest Break"
+                                    } else {
+                                        "Continuous Deep Focus • Tap to enable Pomodoro Breaks"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (uiState.pomodoroEnabled) palette.gold else palette.inkSecondary,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
                         }
                     }
 
@@ -845,7 +878,7 @@ fun FocusSanctuaryScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(18.dp))
-                            .clickable(onClick = onOpenTasksTab)
+                            .iosSpringClick(onClick = onOpenTasksTab)
                             .testTag("sanctuary_task_selector"),
                         shape = RoundedCornerShape(18.dp),
                         color = palette.elevated.copy(alpha = 0.85f),
@@ -859,7 +892,7 @@ fun FocusSanctuaryScreen(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(36.dp)
+                                    .size(38.dp)
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(palette.gold.copy(alpha = 0.16f)),
                                 contentAlignment = Alignment.Center
@@ -893,9 +926,10 @@ fun FocusSanctuaryScreen(
                             if (activeTasks.size > 1) {
                                 Surface(
                                     modifier = Modifier
-                                        .size(34.dp)
+                                        .size(38.dp)
                                         .clip(CircleShape)
-                                        .clickable {
+                                        .iosSpringClick {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             val currIdx = activeTasks.indexOfFirst { it.id == selectedTask?.id }
                                             val nextTask = activeTasks[(currIdx + 1) % activeTasks.size]
                                             onSelectTask(nextTask.id)
@@ -929,7 +963,7 @@ fun FocusSanctuaryScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(18.dp))
-                            .clickable(onClick = onOpenAppsTab)
+                            .iosSpringClick(onClick = onOpenAppsTab)
                             .testTag("sanctuary_stats_card"),
                         shape = RoundedCornerShape(18.dp),
                         color = palette.elevated.copy(alpha = 0.85f),
@@ -1258,8 +1292,9 @@ private fun PresetOptionPill(
     val palette = LocalFocusPalette.current
     Surface(
         modifier = modifier
+            .heightIn(min = 46.dp)
             .clip(RoundedCornerShape(15.dp))
-            .clickable(onClick = onClick)
+            .iosSpringClick(onClick = onClick)
             .testTag("preset_${preset.hours}_${preset.minutes}"),
         shape = RoundedCornerShape(15.dp),
         color = if (selected) {

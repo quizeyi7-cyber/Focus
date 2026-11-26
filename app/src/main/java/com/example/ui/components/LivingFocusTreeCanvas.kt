@@ -99,10 +99,12 @@ fun LivingFocusTreeDial(
     modifier: Modifier = Modifier,
     animateAmbience: Boolean = true,
     interactiveRing: Boolean = false,
-    onRingDurationMinutesChanged: ((Int) -> Unit)? = null
+    onRingDurationMinutesChanged: ((Int) -> Unit)? = null,
+    onRingDragStateChanged: ((Boolean) -> Unit)? = null
 ) {
     val haptics = LocalHapticFeedback.current
     val currentOnDurationChanged by rememberUpdatedState(onRingDurationMinutesChanged)
+    val currentOnDragStateChanged by rememberUpdatedState(onRingDragStateChanged)
     var isDraggingRing by remember { mutableStateOf(false) }
     var lastSnappedMinutes by remember { mutableIntStateOf(-1) }
 
@@ -165,37 +167,42 @@ fun LivingFocusTreeDial(
                 // Accept touches on or near the circular ring & sanctuary perimeter
                 if (distFromCenter >= minDim * 0.16f && distFromCenter <= minDim * 0.56f) {
                     isDraggingRing = true
-                    fun emitMinutesForOffset(pos: Offset) {
-                        val rawDeg = Math.toDegrees(
-                            atan2((pos.y - center.y).toDouble(), (pos.x - center.x).toDouble())
-                        ).toFloat()
-                        val clockwiseDeg = (rawDeg + 90f + 360f) % 360f
-                        // Map 0..360 degrees to 5..180 minutes in 5-minute steps
-                        val stepIndex = ((clockwiseDeg / 360f) * 35f).roundToInt().coerceIn(0, 35)
-                        val snappedMinutes = (stepIndex + 1) * 5
-                        if (snappedMinutes != lastSnappedMinutes) {
-                            lastSnappedMinutes = snappedMinutes
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            currentOnDurationChanged?.invoke(snappedMinutes)
+                    currentOnDragStateChanged?.invoke(true)
+                    try {
+                        fun emitMinutesForOffset(pos: Offset) {
+                            val rawDeg = Math.toDegrees(
+                                atan2((pos.y - center.y).toDouble(), (pos.x - center.x).toDouble())
+                            ).toFloat()
+                            val clockwiseDeg = (rawDeg + 90f + 360f) % 360f
+                            // Map 0..360 degrees to 5..180 minutes in 5-minute steps
+                            val stepIndex = ((clockwiseDeg / 360f) * 35f).roundToInt().coerceIn(0, 35)
+                            val snappedMinutes = (stepIndex + 1) * 5
+                            if (snappedMinutes != lastSnappedMinutes) {
+                                lastSnappedMinutes = snappedMinutes
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                currentOnDurationChanged?.invoke(snappedMinutes)
+                            }
                         }
-                    }
 
-                    down.consume()
-                    emitMinutesForOffset(down.position)
+                        down.consume()
+                        emitMinutesForOffset(down.position)
 
-                    var activePointerId = down.id
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val dragChange = event.changes.firstOrNull { it.id == activePointerId }
-                            ?: event.changes.firstOrNull()
-                        if (dragChange == null || !dragChange.pressed) {
-                            break
+                        var activePointerId = down.id
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val dragChange = event.changes.firstOrNull { it.id == activePointerId }
+                                ?: event.changes.firstOrNull()
+                            if (dragChange == null || !dragChange.pressed) {
+                                break
+                            }
+                            activePointerId = dragChange.id
+                            dragChange.consume()
+                            emitMinutesForOffset(dragChange.position)
                         }
-                        activePointerId = dragChange.id
-                        dragChange.consume()
-                        emitMinutesForOffset(dragChange.position)
+                    } finally {
+                        isDraggingRing = false
+                        currentOnDragStateChanged?.invoke(false)
                     }
-                    isDraggingRing = false
                 }
             }
         }

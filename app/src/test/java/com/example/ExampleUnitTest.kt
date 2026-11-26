@@ -264,6 +264,55 @@ class ExampleUnitTest {
     }
 
     @Test
+    fun ownerWithFingerFromBelowCoveringBothNoseAndMouth_isStillBlocked() {
+        val ownerCenter = buildPersonSignature(personSeed = 8001L)
+        val noiseRng = Random(8899L)
+        val ownerLeft = FloatArray(FaceBiometricEngine.TOTAL_DIM) { i ->
+            ownerCenter[i] * 0.92f + 0.08f * noiseRng.nextGaussian().toFloat()
+        }
+        val ownerRight = FloatArray(FaceBiometricEngine.TOTAL_DIM) { i ->
+            ownerCenter[i] * 0.91f + 0.09f * noiseRng.nextGaussian().toFloat()
+        }
+
+        val profile = FaceBiometricEngine.buildOwnerProfile(
+            centerSamples = listOf(ownerCenter),
+            leftSamples = listOf(ownerLeft),
+            rightSamples = listOf(ownerRight)
+        )
+
+        // Simulate Owner reaching a finger up from below to touch/hover near their nose:
+        // Corrupts BOTH nose geometry (3, 4, 5, 9, 14, 15) AND mouth/chin geometry (6, 7, 8, 10, 11, 18, 19),
+        // AND corrupts BOTH the central nose cells (5, 6, 9, 10) AND the entire lower mouth/chin row (12, 13, 14, 15)!
+        val rawProbe = FloatArray(FaceBiometricEngine.TOTAL_DIM) { i ->
+            ownerCenter[i] * 0.90f + 0.10f * noiseRng.nextGaussian().toFloat()
+        }
+        val noseAndMouthGeoIndices = intArrayOf(3, 4, 5, 6, 7, 8, 9, 10, 11, 14, 15, 18, 19)
+        for (idx in noseAndMouthGeoIndices) {
+            rawProbe[idx] = -3.8f + noiseRng.nextGaussian().toFloat()
+        }
+        val occludedCells = intArrayOf(5, 6, 9, 10, 12, 13, 14, 15)
+        val gradOffset = FaceBiometricEngine.GEOMETRY_DIM
+        val structOffset = FaceBiometricEngine.GEOMETRY_DIM + FaceBiometricEngine.GRADIENT_DIM
+        for (cell in occludedCells) {
+            for (ch in 0 until 4) {
+                rawProbe[gradOffset + cell * 4 + ch] = 4.5f + noiseRng.nextGaussian().toFloat()
+            }
+            for (ch in 0 until 2) {
+                rawProbe[structOffset + cell * 2 + ch] = -4.2f + noiseRng.nextGaussian().toFloat()
+            }
+        }
+        // Pass through averageSignatures to apply full 4x4 double-centering and L2 normalization
+        val normalizedProbe = FaceBiometricEngine.averageSignatures(listOf(rawProbe))
+
+        val result = FaceBiometricEngine.compareToOwnerProfile(profile, normalizedProbe)
+        assertTrue(
+            "Owner reaching finger from below covering both nose and mouth must STILL be blocked via Ocular-Craniofacial Guard (sim=${result.maxCombinedSimilarity})",
+            result.isOwnerFace
+        )
+        assertFalse(result.isVerifiedDifferentPerson)
+    }
+
+    @Test
     fun livingFocusTreeStages_progressSmoothlyFromSeedToFullyGrown() {
         val seed = com.example.ui.components.treeStageForElapsedFraction(0.05f)
         val sprout = com.example.ui.components.treeStageForElapsedFraction(0.22f)

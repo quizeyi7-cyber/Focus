@@ -132,6 +132,9 @@ private class FaceScanSessionState(val mode: FaceScanMode) {
     var maxOwnerSimilarityInSession: Float = -1f
     var cleanNonOwnerPreTurnFrames: Int = 0
     var midScanOcclusionCount: Int = 0
+    var consecutiveOcclusionFrames: Int = 0
+    var preTurnPeerSignature: FloatArray? = null
+    val peerSessionSignatures = ArrayList<FloatArray>(8)
 
     var enrollStage: EnrollPoseStage = EnrollPoseStage.CENTER
     val centerSamples = ArrayList<FloatArray>(2)
@@ -146,9 +149,12 @@ private class FaceScanSessionState(val mode: FaceScanMode) {
         maxOwnerSimilarityInSession = -1f
         cleanNonOwnerPreTurnFrames = 0
         midScanOcclusionCount = 0
+        consecutiveOcclusionFrames = 0
         differentPersonConsecutiveFrames = 0
         ownerBlockedStreak = 0
         lastPeerSignature = null
+        preTurnPeerSignature = null
+        peerSessionSignatures.clear()
     }
 }
 
@@ -414,9 +420,9 @@ fun FaceScannerView(
                                             }
                                             val allowEyesClosed = mode == FaceScanMode.VERIFY_DIFFERENT_PERSON &&
                                                 session.livenessTracker.step == LivenessStep.BLINK_EYES
-                                            val needSignature = mode == FaceScanMode.ENROLL_OWNER ||
-                                                session.livenessTracker.step == LivenessStep.ALIGN_FACE ||
-                                                session.livenessTracker.step == LivenessStep.VERIFYING_IDENTITY
+                                            // Always extract the 116-dim biometric signature (<0.4ms) on every frame so
+                                            // continuous Owner anti-bypass checks run at 100% of steps (ALIGN, BLINK, TURN, RETURN, VERIFY)
+                                            val needSignature = true
                                             val enforceSpoof = mode == FaceScanMode.VERIFY_DIFFERENT_PERSON
 
                                             faceDetector.process(inputImage)
@@ -987,8 +993,8 @@ private fun handlePeerUnlockFrame(
 
     // 3. CONTINUOUS EVERY-FRAME OWNER CHECK (Blocks "add finger after half scan" completely!):
     // On EVERY frame that yields a signature (ALIGN_FACE, BLINK_EYES, TURN_HEAD, RETURN_CENTER, VERIFYING_IDENTITY),
-    // compare against the Owner profile. If the user matched the Owner at ANY point in the scan,
-    // taint this entire tracking session as the Owner!
+    // compare against the Owner profile. If the user matched the Owner on EVEN ONE frame in the scan,
+    // immediately taint this entire tracking session as the Owner!
     if (metrics.signature != null) {
         val frameCheck = FaceBiometricEngine.compareToOwnerProfile(ownerProfile, metrics.signature)
         if (frameCheck.maxCombinedSimilarity > session.maxOwnerSimilarityInSession) {
@@ -996,42 +1002,53 @@ private fun handlePeerUnlockFrame(
         }
         if (frameCheck.isOwnerFace) {
             session.ownerBlockedStreak++
-            if (session.ownerBlockedStreak >= 2 || session.livenessTracker.step != LivenessStep.ALIGN_FACE) {
-                session.ownerTaintedInCurrentSession = true
-            }
-        } else if (metrics.quality == FaceScanQuality.GOOD &&
-            (session.livenessTracker.step == LivenessStep.ALIGN_FACE ||
-                session.livenessTracker.step == LivenessStep.BLINK_EYES)
-        ) {
-            session.cleanNonOwnerPreTurnFrames++
+            session.ownerTaintedInCurrentSession = true
+        } else if (metrics.quality == FaceScanQuality.GOOD) {
             session.ownerBlockedStreak = 0
+            if (session.peerSessionSignatures.size < 12) {
+                session.peerSessionSignatures.add(metrics.signature)
+            }
+            if (session.livenessTracker.step == LivenessStep.ALIGN_FACE ||
+                session.livenessTracker.step == LivenessStep.BLINK_EYES
+            ) {
+                session.cleanNonOwnerPreTurnFrames++
+                if (session.preTurnPeerSignature == null) {
+                    session.preTurnPeerSignature = metrics.signature
+                }
+            }
         }
     }
 
-    // 4. If a finger/hand occlusion appears AFTER the initial alignment step (e.g. "add finger after half scan"),
-    // immediately reset liveness back to Step 0 so a half-completed scan can NEVER carry over into an occluded frame!
-    if (metrics.quality == FaceScanQuality.FACE_OCCLUDED &&
-        session.livenessTracker.step != LivenessStep.ALIGN_FACE
-    ) {
-        session.midScanOcclusionCount++
+    // 4. Track consecutive occlusion frames:
+    // - A single frame of motion blur during a rapid head turn pauses progress without wiping the turn,
+    // - 2+ consecutive occluded frames (e.g. placing a finger or hand on the face mid-scan) immediately resets liveness!
+    if (metrics.quality == FaceScanQuality.FACE_OCCLUDED) {
+        session.consecutiveOcclusionFrames++
         session.differentPersonConsecutiveFrames = 0
         session.lastPeerSignature = null
-        session.livenessTracker.reset()
-        val now = System.currentTimeMillis()
-        if (now - session.lastRejectNotifyMs > 1200L) {
-            session.lastRejectNotifyMs = now
-            onHaptic(HapticFeedbackType.LongPress)
+        if (session.consecutiveOcclusionFrames >= 2 &&
+            session.livenessTracker.step != LivenessStep.ALIGN_FACE
+        ) {
+            session.midScanOcclusionCount++
+            session.livenessTracker.reset()
+            val now = System.currentTimeMillis()
+            if (now - session.lastRejectNotifyMs > 1200L) {
+                session.lastRejectNotifyMs = now
+                onHaptic(HapticFeedbackType.LongPress)
+            }
+            onUpdateUi(
+                FaceVisualCue.REMOVE_OBSTRUCTION,
+                "Keep full face clear",
+                0.10f,
+                0,
+                false,
+                true,
+                false
+            )
+            return
         }
-        onUpdateUi(
-            FaceVisualCue.REMOVE_OBSTRUCTION,
-            "Keep full face clear",
-            0.10f,
-            0,
-            false,
-            true,
-            false
-        )
-        return
+    } else if (metrics.quality == FaceScanQuality.GOOD) {
+        session.consecutiveOcclusionFrames = 0
     }
 
     // 5. If this tracking session has been identified as the Owner at any point, block immediately!
@@ -1137,8 +1154,17 @@ private fun handlePeerUnlockFrame(
     }
 
     val comparison = FaceBiometricEngine.compareToOwnerProfile(ownerProfile, metrics.signature)
-    // Also check session-wide peak Owner similarity so a sudden finger addition at the end cannot pass
+    // Also check the session-averaged signature across all collected frames in this peer scan
+    val averagedCheckIsOwner = if (session.peerSessionSignatures.isNotEmpty()) {
+        val avgSig = FaceBiometricEngine.averageSignatures(session.peerSessionSignatures)
+        FaceBiometricEngine.compareToOwnerProfile(ownerProfile, avgSig).isOwnerFace
+    } else {
+        false
+    }
+
+    // Check session-wide peak Owner similarity + averaged signature so a sudden finger addition at the end can never pass
     val isOwnerOrTainted = comparison.isOwnerFace ||
+        averagedCheckIsOwner ||
         session.ownerTaintedInCurrentSession ||
         session.maxOwnerSimilarityInSession >= 0.60f
 
@@ -1175,9 +1201,26 @@ private fun handlePeerUnlockFrame(
         } else {
             true
         }
+
+        // Also ensure post-turn face matches the pre-turn face that started in ALIGN_FACE
+        val preTurnSig = session.preTurnPeerSignature
+        val isConsistentWithPreTurn = if (preTurnSig != null && preTurnSig.size == metrics.signature.size) {
+            var dot = 0f
+            for (i in metrics.signature.indices) {
+                dot += preTurnSig[i] * metrics.signature[i]
+            }
+            dot >= 0.38f
+        } else {
+            false
+        }
+
         session.lastPeerSignature = metrics.signature
 
-        if (comparison.isVerifiedDifferentPerson && isStableWithPrev && session.cleanNonOwnerPreTurnFrames >= 1) {
+        if (comparison.isVerifiedDifferentPerson &&
+            isStableWithPrev &&
+            isConsistentWithPreTurn &&
+            session.cleanNonOwnerPreTurnFrames >= 2
+        ) {
             session.differentPersonConsecutiveFrames++
             val progress = 0.86f + (session.differentPersonConsecutiveFrames / 2f).coerceIn(0f, 1f) * 0.14f
             if (session.differentPersonConsecutiveFrames >= 2) {

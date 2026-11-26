@@ -657,7 +657,7 @@ private fun StatusSegmentChip(
                 if (selected) selectedColor.copy(alpha = if (palette.isLight) 0.18f else 0.28f)
                 else Color.Transparent
             )
-            .clickable(onClick = onClick)
+            .iosSpringClick(onClick = onClick)
             .padding(vertical = 10.dp, horizontal = 6.dp),
         contentAlignment = Alignment.Center
     ) {

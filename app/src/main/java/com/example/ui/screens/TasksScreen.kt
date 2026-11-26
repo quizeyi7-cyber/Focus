@@ -292,10 +292,10 @@ fun TasksScreen(
                                 }
                             }
 
-                            Row(
+                            FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     listOf(0 to "Low", 1 to "Med", 2 to "High").forEach { (level, label) ->
@@ -308,7 +308,7 @@ fun TasksScreen(
                                         Surface(
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(10.dp))
-                                                .clickable { quickPriority = level },
+                                                .iosSpringClick { quickPriority = level },
                                             shape = RoundedCornerShape(10.dp),
                                             color = if (selected) tint.copy(alpha = 0.22f) else palette.elevated,
                                             border = BorderStroke(1.dp, if (selected) tint else palette.border)
@@ -318,7 +318,7 @@ fun TasksScreen(
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                                 color = if (selected) palette.inkPrimary else palette.inkSecondary,
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
                                             )
                                         }
                                     }
@@ -330,9 +330,9 @@ fun TasksScreen(
                                 ) {
                                     Surface(
                                         modifier = Modifier
-                                            .size(34.dp)
+                                            .size(36.dp)
                                             .clip(CircleShape)
-                                            .clickable { quickPomodoros = (quickPomodoros - 1).coerceAtLeast(1) },
+                                            .iosSpringClick { quickPomodoros = (quickPomodoros - 1).coerceAtLeast(1) },
                                         color = palette.elevated,
                                         border = BorderStroke(1.dp, palette.border)
                                     ) {
@@ -348,9 +348,9 @@ fun TasksScreen(
                                     )
                                     Surface(
                                         modifier = Modifier
-                                            .size(34.dp)
+                                            .size(36.dp)
                                             .clip(CircleShape)
-                                            .clickable { quickPomodoros = (quickPomodoros + 1).coerceAtMost(8) },
+                                            .iosSpringClick { quickPomodoros = (quickPomodoros + 1).coerceAtMost(8) },
                                         color = palette.accent.copy(alpha = 0.22f),
                                         border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.45f))
                                     ) {
@@ -557,7 +557,7 @@ private fun FilterSegmentButton(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
             .background(if (selected) palette.accent else Color.Transparent)
-            .clickable(onClick = onClick)
+            .iosSpringClick(onClick = onClick)
             .padding(vertical = 10.dp, horizontal = 8.dp),
         contentAlignment = Alignment.Center
     ) {

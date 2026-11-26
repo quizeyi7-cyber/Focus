@@ -106,6 +106,7 @@ class FocusMonitorService : Service() {
         }
 
         enableCallSafePriorityDnd()
+        FocusOverlayController.ensureBalExemptionAnchor(applicationContext)
         FocusWatchdogReceiver.scheduleNext(applicationContext)
         lastWatchdogArmMs = System.currentTimeMillis()
         lastNotifUpdateMs = System.currentTimeMillis()
@@ -119,16 +120,13 @@ class FocusMonitorService : Service() {
     override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
         if (lockStore.isSessionActive()) {
-            FocusWatchdogReceiver.scheduleNext(applicationContext, intervalMs = 2_000L)
+            FocusWatchdogReceiver.scheduleNext(applicationContext, intervalMs = 1_500L)
             start(applicationContext)
             if (!PermissionHelper.isPhoneCallActiveOrRinging(applicationContext)) {
-                FocusOverlayController.showBlockedShield(
+                FocusOverlayController.interceptDisallowedApp(
                     context = applicationContext,
-                    title = "Focus Cannot Be Closed",
-                    subtitle = "Strict focus protection keeps Focus active until your study session ends.",
-                    autoHideMs = 2100L
+                    blockedPackage = "task_removed"
                 )
-                FocusOverlayController.bringFocusToFront(applicationContext)
             }
         } else {
             shutdownCleanly()

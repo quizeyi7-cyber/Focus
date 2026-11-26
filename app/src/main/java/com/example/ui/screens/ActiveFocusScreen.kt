@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -125,10 +126,16 @@ fun ActiveFocusScreen(
                     .fillMaxSize()
                     .widthIn(max = 600.dp)
             ) {
-                val dialDiameter = minOf(maxWidth * 0.68f, maxHeight * 0.34f).coerceIn(192.dp, 268.dp)
+                val dialDiameter = minOf(maxWidth * 0.65f, maxHeight * 0.33f).coerceIn(148.dp, 260.dp)
+                val gridColumns = when {
+                    maxWidth < 310.dp || fontScale >= 1.40f -> 3
+                    maxWidth >= 520.dp -> 5
+                    else -> 4
+                }
                 val isHoursFormat = session.remainingMs >= 3600_000L
                 val timerSp = when {
-                    fontScale >= 1.45f -> if (isHoursFormat) 30.sp else 38.sp
+                    fontScale >= 1.45f -> if (isHoursFormat) 28.sp else 36.sp
+                    dialDiameter < 185.dp -> if (isHoursFormat) 30.sp else 38.sp
                     dialDiameter < 220.dp -> if (isHoursFormat) 34.sp else 44.sp
                     else -> if (isHoursFormat) 40.sp else 52.sp
                 }
@@ -375,14 +382,14 @@ fun ActiveFocusScreen(
                                 }
 
                                 // Personal Forest Live Metrics Strip (Total Trees • Focus Hours • Daily Streak)
-                                Row(
+                                FlowRow(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(14.dp))
                                         .background(palette.elevated.copy(alpha = 0.72f))
                                         .padding(horizontal = 12.dp, vertical = 8.dp),
-                                    horizontalArrangement = Arrangement.SpaceEvenly,
-                                    verticalAlignment = Alignment.CenterVertically
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Icon(
@@ -472,7 +479,7 @@ fun ActiveFocusScreen(
                                 }
 
                                 val allAllowedSlots = listOf<InstalledAppInfo?>(null) + allowedApps
-                                val gridRows = allAllowedSlots.chunked(4)
+                                val gridRows = allAllowedSlots.chunked(gridColumns)
 
                                 Column(
                                     modifier = Modifier.fillMaxWidth(),
@@ -502,7 +509,7 @@ fun ActiveFocusScreen(
                                                     )
                                                 }
                                             }
-                                            repeat((4 - rowItems.size).coerceAtLeast(0)) {
+                                            repeat((gridColumns - rowItems.size).coerceAtLeast(0)) {
                                                 Spacer(modifier = Modifier.weight(1f))
                                             }
                                         }
@@ -566,11 +573,11 @@ fun ActiveFocusScreen(
                         Spacer(modifier = Modifier.height(14.dp))
                     }
 
-                    // Optimized Emergency Stop Button (clean single-line pill)
+                    // Optimized Emergency Stop Button (clean zoom-safe pill)
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(50.dp)
+                            .heightIn(min = 50.dp)
                             .clip(RoundedCornerShape(16.dp))
                             .iosSpringClick(onClick = onOpenEmergencyUnlock)
                             .testTag("emergency_stop_button"),
@@ -580,8 +587,8 @@ fun ActiveFocusScreen(
                     ) {
                         Row(
                             modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 16.dp),
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center
                         ) {
@@ -597,7 +604,8 @@ fun ActiveFocusScreen(
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = palette.inkPrimary,
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
