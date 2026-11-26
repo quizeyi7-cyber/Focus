@@ -85,6 +85,10 @@ class FocusLockStore(context: Context) {
             .apply()
     }
 
+    fun hasPreviousDndPolicy(): Boolean {
+        return prefs.getBoolean(KEY_HAS_PREV_DND_POLICY, false)
+    }
+
     fun getPreviousDndPolicy(): IntArray? {
         if (!prefs.getBoolean(KEY_HAS_PREV_DND_POLICY, false)) return null
         return intArrayOf(
@@ -115,7 +119,7 @@ class FocusLockStore(context: Context) {
             .putInt(KEY_OWNER_FACE_VERSION, profile.version)
             .putString(KEY_OWNER_FACE_PROFILE_V2, serializedTemplates)
             .putLong(KEY_OWNER_FACE_ENROLLED_AT, System.currentTimeMillis())
-            .commit()
+            .apply()
     }
 
     fun getOwnerFaceProfile(): OwnerFaceProfile? {
@@ -152,7 +156,18 @@ class FocusLockStore(context: Context) {
         return parsed
     }
 
-    fun hasOwnerFaceEnrolled(): Boolean = getOwnerFaceProfile() != null
+    /**
+     * Fast O(1) check that avoids parsing 116-dim float arrays on the UI thread during cold start.
+     */
+    fun hasOwnerFaceEnrolled(): Boolean {
+        if (cachedOwnerProfile != null) return true
+        val savedVersion = prefs.getInt(KEY_OWNER_FACE_VERSION, 2)
+        if (savedVersion < OwnerFaceProfile.PROFILE_VERSION && !isSessionActiveFast()) {
+            return false
+        }
+        val rawV2 = prefs.getString(KEY_OWNER_FACE_PROFILE_V2, null)
+        return !rawV2.isNullOrBlank()
+    }
 
     @Volatile
     private var cachedAllowedPackages: Set<String>? = null

@@ -87,6 +87,7 @@ import java.util.Locale
 
 private data class StudyPreset(
     val label: String,
+    val cycleBadge: String,
     val hours: Int,
     val minutes: Int,
     val workMin: Int,
@@ -94,18 +95,18 @@ private data class StudyPreset(
 )
 
 private val STUDY_PRESETS = listOf(
-    StudyPreset("25m", 0, 25, 25, 5),
-    StudyPreset("50m", 0, 50, 50, 10),
-    StudyPreset("1h 30m", 1, 30, 45, 5),
-    StudyPreset("2h", 2, 0, 50, 10)
+    StudyPreset("25m", "25/5", 0, 25, 25, 5),
+    StudyPreset("45m", "45/5", 0, 45, 45, 5),
+    StudyPreset("50m", "50/10", 0, 50, 50, 10),
+    StudyPreset("1h 30m", "45/5", 1, 30, 45, 5),
+    StudyPreset("2h", "50/10", 2, 0, 50, 10)
 )
 
 /**
  * Vertically Scrollable Focus Mode Sanctuary (Main Focus Tab):
- * - Clean, responsive, user-friendly Focus App home screen with zero launcher clutter.
- * - Includes responsive duration presets (25m, 50m, 1h 30m, 2h), Hours & Minutes steppers,
- *   Pomodoro intervals toggle, active study task selector, App Shield & today's usage stats card,
- *   completion celebration banner, and full-width "Enable Strict Focus Mode" action button.
+ * - Luxury Obsidian Forest command deck featuring an interactive circular drag-and-tap
+ *   Living Focus Tree Hero Dial, 1-tap duration presets, Personal Forest Daily Goal Ring,
+ *   inline Pomodoro rhythm switcher, study task selector, and App Shield status card.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -131,7 +132,7 @@ fun FocusSanctuaryScreen(
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     val fontScale = LocalDensity.current.fontScale
-    var showCustomTimerControls by remember { mutableStateOf(true) }
+    var showCustomTimerControls by remember { mutableStateOf(false) }
     var showConfirmStartDialog by remember { mutableStateOf(false) }
     var showMissingPermDialog by remember { mutableStateOf(false) }
 
@@ -244,7 +245,7 @@ fun FocusSanctuaryScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Living Focus Tree & Strict Study Lock",
+                            text = "Obsidian Forest • Interactive Study Lock",
                             style = MaterialTheme.typography.bodySmall,
                             color = palette.inkSecondary,
                             maxLines = 1,
@@ -299,7 +300,9 @@ fun FocusSanctuaryScreen(
                 }
             }
 
-            // Personal Forest Summary Banner (Total Trees • Focus Hours • Daily Streak)
+            // Personal Forest Summary Banner with Daily Focus Goal Ring (120m daily goal)
+            val dailyGoalMinutes = 120
+            val dailyGoalFraction = (todayMinutes.toFloat() / dailyGoalMinutes.toFloat()).coerceIn(0f, 1f)
             GlassObsidianCard(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -325,14 +328,33 @@ fun FocusSanctuaryScreen(
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "YOUR PERSONAL FOREST",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = palette.emerald,
-                                letterSpacing = 0.9.sp
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "YOUR PERSONAL FOREST",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = palette.emerald,
+                                    letterSpacing = 0.9.sp
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = palette.goldContainer.copy(alpha = 0.75f),
+                                    border = BorderStroke(0.8.dp, palette.gold.copy(alpha = 0.45f))
+                                ) {
+                                    Text(
+                                        text = "${todayMinutes}/${dailyGoalMinutes}m Today",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = palette.gold,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(3.dp))
                             Text(
                                 text = "$totalHealthyTrees Trees • $totalFocusHoursText Focused • ${currentStreakDays}d Streak",
                                 style = MaterialTheme.typography.titleSmall,
@@ -342,7 +364,7 @@ fun FocusSanctuaryScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "Seed → Sprout → Sapling → Young → Fully Grown",
+                                text = "Tap to explore your 3D Forest & Analytics →",
                                 style = MaterialTheme.typography.bodySmall,
                                 fontSize = 11.sp,
                                 color = palette.inkSecondary,
@@ -351,20 +373,11 @@ fun FocusSanctuaryScreen(
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Surface(
-                        shape = RoundedCornerShape(11.dp),
-                        color = palette.goldContainer.copy(alpha = 0.85f),
-                        border = BorderStroke(1.dp, palette.gold.copy(alpha = 0.50f))
-                    ) {
-                        Text(
-                            text = "Forest →",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = palette.gold,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                        )
-                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    DailyFocusGoalRingBadge(
+                        progress = dailyGoalFraction,
+                        todayMinutes = todayMinutes
+                    )
                 }
             }
 
@@ -423,63 +436,53 @@ fun FocusSanctuaryScreen(
                 }
             }
 
-            // Main Focus Configuration Card
+            // Main Focus Configuration Card with Interactive Circular Drag-and-Tap Hero Dial
             GlassObsidianCard(
                 modifier = Modifier.fillMaxWidth(),
-                cornerRadius = 24.dp
+                cornerRadius = 26.dp,
+                accentBorderColor = palette.accent.copy(alpha = 0.45f)
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    // Top Duration Summary + Hide/Show Steppers Toggle
+                    // Dynamic 5-Stage Tree Growth Preview based on selected session minutes
+                    val totalMins = uiState.totalSelectedMinutes
+                    val previewGrowth = when {
+                        totalMins <= 20 -> 0.12f // Stage 1: Seed
+                        totalMins <= 40 -> 0.30f // Stage 2: Sprout
+                        totalMins <= 55 -> 0.52f // Stage 3: Sapling
+                        totalMins < 90 -> 0.76f  // Stage 4: Young Tree
+                        else -> 0.96f            // Stage 5: Fully Grown Tree
+                    }
+                    val previewRing = (totalMins / 180f).coerceIn(0.04f, 1f)
+                    val previewStage = com.example.ui.components.treeStageForElapsedFraction(previewGrowth)
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "SESSION DURATION",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = palette.inkSecondary,
-                                letterSpacing = 1.1.sp
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            FlowRow(
-                                verticalArrangement = Arrangement.Center,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = palette.emeraldContainer.copy(alpha = 0.88f),
+                            border = BorderStroke(1.dp, palette.emerald.copy(alpha = 0.48f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = formatHoursMinutes(uiState.selectedHours, uiState.selectedMinutes),
-                                    fontFamily = JetBrainsMonoFamily,
+                                    text = "Stage ${previewStage.stageNumber}/5 • ${previewStage.title}",
+                                    style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = if (fontScale >= 1.35f) 22.sp else 26.sp,
-                                    color = palette.inkPrimary
+                                    color = palette.emerald
                                 )
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(top = 4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Schedule,
-                                        contentDescription = null,
-                                        tint = palette.gold,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = "Ends $endTimeLabel",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = palette.inkSecondary
-                                    )
-                                }
                             }
                         }
-
-                        Spacer(modifier = Modifier.width(8.dp))
 
                         Surface(
                             modifier = Modifier
@@ -497,7 +500,7 @@ fun FocusSanctuaryScreen(
                             )
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
@@ -508,7 +511,7 @@ fun FocusSanctuaryScreen(
                                 )
                                 Spacer(modifier = Modifier.width(5.dp))
                                 Text(
-                                    text = "Timer",
+                                    text = if (showCustomTimerControls) "Hide Steppers" else "Fine-Tune H/M",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = palette.inkPrimary
@@ -517,17 +520,149 @@ fun FocusSanctuaryScreen(
                         }
                     }
 
-                    // 1. Duration Presets (25m, 50m, 1h 30m, 2h) — Responsive, Zero Horizontal Overflow
+                    // Interactive Centerpiece 3D Living Focus Tree Dial (Drag or tap the circular emerald ring!)
+                    com.example.ui.components.LivingFocusTreeDial(
+                        elapsedFraction = previewGrowth,
+                        ringProgress = previewRing,
+                        isBreak = false,
+                        cycleNumber = 1,
+                        dialSize = 204.dp,
+                        animateAmbience = false,
+                        interactiveRing = true,
+                        onRingDurationMinutesChanged = { scrubbedMinutes ->
+                            val newHours = scrubbedMinutes / 60
+                            val newMins = scrubbedMinutes % 60
+                            onSetHours(newHours)
+                            onSetMinutes(newMins)
+                        }
+                    )
+
+                    // Interactive Duration Readout with Quick -5m / +5m Tactile Nudge Pills & End Time
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            Surface(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        val nextTotal = (totalMins - 5).coerceAtLeast(5)
+                                        onSetHours(nextTotal / 60)
+                                        onSetMinutes(nextTotal % 60)
+                                    }
+                                    .testTag("quick_minus_5m_button"),
+                                shape = RoundedCornerShape(12.dp),
+                                color = palette.elevated,
+                                border = BorderStroke(1.dp, palette.border)
+                            ) {
+                                Text(
+                                    text = "-5m",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = palette.inkSecondary,
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
+                                )
+                            }
+
+                            Text(
+                                text = formatHoursMinutes(uiState.selectedHours, uiState.selectedMinutes),
+                                fontFamily = JetBrainsMonoFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = if (fontScale >= 1.35f) 30.sp else 36.sp,
+                                color = palette.inkPrimary
+                            )
+
+                            Surface(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        val nextTotal = (totalMins + 5).coerceAtMost(12 * 60 + 55)
+                                        onSetHours(nextTotal / 60)
+                                        onSetMinutes(nextTotal % 60)
+                                    }
+                                    .testTag("quick_plus_5m_button"),
+                                shape = RoundedCornerShape(12.dp),
+                                color = palette.emeraldContainer.copy(alpha = 0.78f),
+                                border = BorderStroke(1.dp, palette.emerald.copy(alpha = 0.45f))
+                            ) {
+                                Text(
+                                    text = "+5m",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = palette.emerald,
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
+                                )
+                            }
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Schedule,
+                                contentDescription = null,
+                                tint = palette.gold,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = "Drag ring or tap preset • Ends $endTimeLabel",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = palette.inkSecondary
+                            )
+                        }
+
+                        // 1-Tap Inline Pomodoro Rhythm Chip (always accessible without expanding drawer)
+                        Surface(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onTogglePomodoro(!uiState.pomodoroEnabled)
+                                },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (uiState.pomodoroEnabled) {
+                                palette.goldContainer.copy(alpha = 0.70f)
+                            } else {
+                                palette.elevated.copy(alpha = 0.75f)
+                            },
+                            border = BorderStroke(
+                                1.dp,
+                                if (uiState.pomodoroEnabled) palette.gold.copy(alpha = 0.50f) else palette.border
+                            )
+                        ) {
+                            Text(
+                                text = if (uiState.pomodoroEnabled) {
+                                    "Pomodoro Rhythm ON • ${uiState.pomodoroWorkMinutes}m Focus / ${uiState.pomodoroBreakMinutes}m Forest Break"
+                                } else {
+                                    "Continuous Deep Focus • Tap to enable Pomodoro Breaks"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (uiState.pomodoroEnabled) palette.gold else palette.inkSecondary,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+
+                    // 1. Duration Presets (25m, 45m, 50m, 1h 30m, 2h) — Responsive, Zero Horizontal Overflow
                     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                        val wrapPresets = maxWidth < 290.dp || fontScale >= 1.3f
+                        val wrapPresets = maxWidth < 330.dp || fontScale >= 1.25f
                         if (wrapPresets) {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                STUDY_PRESETS.chunked(2).forEach { pair ->
+                                STUDY_PRESETS.chunked(3).forEach { rowPresets ->
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        pair.forEach { preset ->
+                                        rowPresets.forEach { preset ->
                                             PresetOptionPill(
                                                 preset = preset,
                                                 selected = uiState.selectedHours == preset.hours &&
@@ -550,7 +685,7 @@ fun FocusSanctuaryScreen(
                         } else {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(7.dp)
                             ) {
                                 STUDY_PRESETS.forEach { preset ->
                                     PresetOptionPill(
@@ -916,9 +1051,9 @@ fun FocusSanctuaryScreen(
                         }
                     }
 
-                    // 3. Bottom Action Button ("Start Focus") — Always 100% Accessible
+                    // 3. Bottom Action Button ("Plant & Start Focus") — Always 100% Accessible
                     FocusGradientButton(
-                        text = "Start Focus",
+                        text = "Plant & Start Focus",
                         onClick = {
                             if (uiState.permissions.allRequiredGranted) {
                                 showConfirmStartDialog = true
@@ -929,7 +1064,7 @@ fun FocusSanctuaryScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("start_focus_button"),
-                        accentGradient = listOf(palette.accent, palette.accentDeep, palette.coral),
+                        accentGradient = listOf(palette.emerald, palette.accentDeep, palette.gold.copy(alpha = 0.88f)),
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Rounded.Lock,
@@ -1054,6 +1189,66 @@ fun FocusSanctuaryScreen(
 }
 
 @Composable
+private fun DailyFocusGoalRingBadge(
+    progress: Float,
+    todayMinutes: Int
+) {
+    val palette = LocalFocusPalette.current
+    val clamped = progress.coerceIn(0f, 1f)
+    val percent = (clamped * 100f).toInt()
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .testTag("daily_focus_goal_ring"),
+        contentAlignment = Alignment.Center
+    ) {
+        androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
+            val stroke = 4.2.dp.toPx()
+            drawArc(
+                color = palette.emerald.copy(alpha = 0.16f),
+                startAngle = -90f,
+                sweepAngle = 360f,
+                useCenter = false,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(
+                    width = stroke,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round
+                )
+            )
+            drawArc(
+                brush = Brush.sweepGradient(
+                    0.0f to palette.emerald,
+                    0.7f to palette.accent,
+                    1.0f to palette.gold
+                ),
+                startAngle = -90f,
+                sweepAngle = (360f * clamped).coerceAtLeast(8f),
+                useCenter = false,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(
+                    width = stroke,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round
+                )
+            )
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = if (todayMinutes > 0) "${percent}%" else "0%",
+                fontFamily = JetBrainsMonoFamily,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (clamped >= 1f) palette.gold else palette.inkPrimary
+            )
+            Text(
+                text = "GOAL",
+                fontSize = 7.sp,
+                fontWeight = FontWeight.Bold,
+                color = palette.emerald,
+                letterSpacing = 0.5.sp
+            )
+        }
+    }
+}
+
+@Composable
 private fun PresetOptionPill(
     preset: StudyPreset,
     selected: Boolean,
@@ -1063,25 +1258,42 @@ private fun PresetOptionPill(
     val palette = LocalFocusPalette.current
     Surface(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(15.dp))
             .clickable(onClick = onClick)
             .testTag("preset_${preset.hours}_${preset.minutes}"),
-        shape = RoundedCornerShape(14.dp),
-        color = if (selected) palette.accent else palette.elevated,
-        border = BorderStroke(1.dp, if (selected) palette.accent else palette.border)
+        shape = RoundedCornerShape(15.dp),
+        color = if (selected) {
+            palette.emeraldContainer.copy(alpha = 0.92f)
+        } else {
+            palette.elevated.copy(alpha = 0.85f)
+        },
+        border = BorderStroke(
+            width = if (selected) 1.3.dp else 1.dp,
+            color = if (selected) palette.gold.copy(alpha = 0.80f) else palette.border
+        )
     ) {
-        Box(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
-            contentAlignment = Alignment.Center
+        Column(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
         ) {
             Text(
                 text = preset.label,
                 style = MaterialTheme.typography.labelMedium,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-                color = if (selected) Color.White else palette.inkPrimary,
+                fontWeight = FontWeight.Bold,
+                color = if (selected) palette.inkPrimary else palette.inkPrimary.copy(alpha = 0.90f),
                 textAlign = TextAlign.Center,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = preset.cycleBadge,
+                style = MaterialTheme.typography.labelSmall,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (selected) palette.gold else palette.inkSecondary,
+                textAlign = TextAlign.Center,
+                maxLines = 1
             )
         }
     }

@@ -72,6 +72,7 @@ class FocusMonitorService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        isServiceRunning = true
         lockStore = FocusLockStore(this)
         createNotificationChannel()
         val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
@@ -92,6 +93,7 @@ class FocusMonitorService : Service() {
         }
 
         isStoppingIntentionally = false
+        isServiceRunning = true
         val notification = buildNotification(snapshot.remainingMs, snapshot.activeTaskTitle)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(
@@ -134,6 +136,7 @@ class FocusMonitorService : Service() {
     }
 
     override fun onDestroy() {
+        isServiceRunning = false
         monitorJob?.cancel()
         unregisterScreenReceiver()
         serviceScope.cancel()
@@ -147,6 +150,7 @@ class FocusMonitorService : Service() {
 
     private fun shutdownCleanly() {
         isStoppingIntentionally = true
+        isServiceRunning = false
         monitorJob?.cancel()
         FocusWatchdogReceiver.cancel(this)
         restoreDoNotDisturb()
@@ -546,6 +550,9 @@ class FocusMonitorService : Service() {
         const val ACTION_START_SERVICE = "com.quizeyi.focus.ACTION_START_MONITOR"
         const val ACTION_STOP_SERVICE = "com.quizeyi.focus.ACTION_STOP_MONITOR"
 
+        @Volatile
+        private var isServiceRunning = false
+
         fun start(context: Context) {
             val intent = Intent(context, FocusMonitorService::class.java).apply {
                 action = ACTION_START_SERVICE
@@ -559,21 +566,34 @@ class FocusMonitorService : Service() {
 
         fun stop(context: Context) {
             turnOffDoNotDisturb(context)
+            if (!isServiceRunning) return
             try {
+                isServiceRunning = false
                 context.stopService(Intent(context, FocusMonitorService::class.java))
             } catch (_: Exception) {
             }
         }
 
         fun stopIfInactive(context: Context) {
-            if (!FocusLockStore(context).isSessionActiveFast()) {
-                turnOffDoNotDisturb(context)
-                stop(context)
+            val store = FocusLockStore(context)
+            if (!store.isSessionActiveFast()) {
+                turnOffDoNotDisturb(context, store)
+                if (isServiceRunning) {
+                    try {
+                        isServiceRunning = false
+                        context.stopService(Intent(context, FocusMonitorService::class.java))
+                    } catch (_: Exception) {
+                    }
+                }
             }
         }
 
-        fun turnOffDoNotDisturb(context: Context) {
-            val store = FocusLockStore(context)
+        fun turnOffDoNotDisturb(context: Context, existingStore: FocusLockStore? = null) {
+            val store = existingStore ?: FocusLockStore(context)
+            // Fast exit if Focus did not modify Do Not Disturb
+            if (store.previousDndFilter == -1 && !store.hasPreviousDndPolicy()) {
+                return
+            }
             if (PermissionHelper.hasDndPolicyAccess(context)) {
                 try {
                     val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
@@ -592,27 +612,8 @@ class FocusMonitorService : Service() {
                                 savedPolicy[2],
                                 savedPolicy[3]
                             )
-                        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                            val currentPolicy = nm.notificationPolicy
-                            if (currentPolicy != null) {
-                                val required = NotificationManager.Policy.PRIORITY_CATEGORY_MEDIA or
-                                    NotificationManager.Policy.PRIORITY_CATEGORY_SYSTEM
-                                if ((currentPolicy.priorityCategories and required) != required) {
-                                    nm.notificationPolicy = NotificationManager.Policy(
-                                        currentPolicy.priorityCategories or required,
-                                        currentPolicy.priorityCallSenders,
-                                        currentPolicy.priorityMessageSenders,
-                                        currentPolicy.suppressedVisualEffects
-                                    )
-                                }
-                            }
                         }
-                        // Unconditionally turn Do Not Disturb OFF when Focus session ends
-                        if (nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL) {
-                            nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
-                        } else {
-                            nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
-                        }
+                        nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
                     }
                 } catch (_: Exception) {
                 }

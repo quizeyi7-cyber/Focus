@@ -347,8 +347,16 @@ private fun FocusAppRoot(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(0.8.dp)
-                                    .background(palette.border.copy(alpha = 0.50f))
+                                    .height(1.dp)
+                                    .background(
+                                        androidx.compose.ui.graphics.Brush.horizontalGradient(
+                                            colors = listOf(
+                                                palette.emerald.copy(alpha = 0.22f),
+                                                palette.gold.copy(alpha = 0.52f),
+                                                palette.emerald.copy(alpha = 0.22f)
+                                            )
+                                        )
+                                    )
                             )
                             NavigationBar(
                                 containerColor = palette.navBarSurface,

@@ -9,11 +9,18 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -26,13 +33,19 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI
+import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 enum class TreeGrowthStage(
@@ -73,7 +86,8 @@ private val BarkRimGold = Color(0xFF8C7355)
 
 /**
  * Premium 3D-shaded Living Focus Tree & Peaceful Forest Break dial surrounded by a glowing
- * emerald-mint-gold circular progress ring.
+ * emerald-mint-gold circular progress ring. Supports interactive circular touch/drag duration
+ * scrubbing when [interactiveRing] is true.
  */
 @Composable
 fun LivingFocusTreeDial(
@@ -82,50 +96,125 @@ fun LivingFocusTreeDial(
     isBreak: Boolean,
     cycleNumber: Int,
     dialSize: Dp,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    animateAmbience: Boolean = true,
+    interactiveRing: Boolean = false,
+    onRingDurationMinutesChanged: ((Int) -> Unit)? = null
 ) {
+    val haptics = LocalHapticFeedback.current
+    val currentOnDurationChanged by rememberUpdatedState(onRingDurationMinutesChanged)
+    var isDraggingRing by remember { mutableStateOf(false) }
+    var lastSnappedMinutes by remember { mutableIntStateOf(-1) }
+
     val smoothGrowth by animateFloatAsState(
         targetValue = elapsedFraction.coerceIn(0f, 1f),
-        animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing),
+        animationSpec = tween(
+            durationMillis = if (isDraggingRing) 90 else 480,
+            easing = FastOutSlowInEasing
+        ),
         label = "tree_growth"
     )
     val smoothRing by animateFloatAsState(
         targetValue = ringProgress.coerceIn(0f, 1f),
-        animationSpec = tween(durationMillis = 500, easing = FastOutSlowInEasing),
+        animationSpec = tween(
+            durationMillis = if (isDraggingRing) 65 else 380,
+            easing = FastOutSlowInEasing
+        ),
         label = "ring_progress"
     )
 
-    val infiniteTransition = rememberInfiniteTransition(label = "living_tree_ambience")
-    val windPhase by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 5200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "wind_phase"
-    )
-    val auraPulse by infiniteTransition.animateFloat(
-        initialValue = 0.78f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2800, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "aura_pulse"
-    )
+    val windPhase: Float
+    val auraPulse: Float
+    if (animateAmbience) {
+        val infiniteTransition = rememberInfiniteTransition(label = "living_tree_ambience")
+        val animWind by infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2f * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 5200, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "wind_phase"
+        )
+        val animAura by infiniteTransition.animateFloat(
+            initialValue = 0.78f,
+            targetValue = 1.0f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2800, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "aura_pulse"
+        )
+        windPhase = animWind
+        auraPulse = animAura
+    } else {
+        windPhase = 0.45f
+        auraPulse = if (isDraggingRing) 1.0f else 0.90f
+    }
+
+    val ringGestureModifier = if (interactiveRing) {
+        Modifier.pointerInput(Unit) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val w = size.width.toFloat()
+                val h = size.height.toFloat()
+                val minDim = min(w, h)
+                val center = Offset(w / 2f, h / 2f)
+                val distFromCenter = hypot(down.position.x - center.x, down.position.y - center.y)
+
+                // Accept touches on or near the circular ring & sanctuary perimeter
+                if (distFromCenter >= minDim * 0.16f && distFromCenter <= minDim * 0.56f) {
+                    isDraggingRing = true
+                    fun emitMinutesForOffset(pos: Offset) {
+                        val rawDeg = Math.toDegrees(
+                            atan2((pos.y - center.y).toDouble(), (pos.x - center.x).toDouble())
+                        ).toFloat()
+                        val clockwiseDeg = (rawDeg + 90f + 360f) % 360f
+                        // Map 0..360 degrees to 5..180 minutes in 5-minute steps
+                        val stepIndex = ((clockwiseDeg / 360f) * 35f).roundToInt().coerceIn(0, 35)
+                        val snappedMinutes = (stepIndex + 1) * 5
+                        if (snappedMinutes != lastSnappedMinutes) {
+                            lastSnappedMinutes = snappedMinutes
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            currentOnDurationChanged?.invoke(snappedMinutes)
+                        }
+                    }
+
+                    down.consume()
+                    emitMinutesForOffset(down.position)
+
+                    var activePointerId = down.id
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val dragChange = event.changes.firstOrNull { it.id == activePointerId }
+                            ?: event.changes.firstOrNull()
+                        if (dragChange == null || !dragChange.pressed) {
+                            break
+                        }
+                        activePointerId = dragChange.id
+                        dragChange.consume()
+                        emitMinutesForOffset(dragChange.position)
+                    }
+                    isDraggingRing = false
+                }
+            }
+        }
+    } else {
+        Modifier
+    }
 
     Box(
         modifier = modifier
             .size(dialSize)
+            .then(ringGestureModifier)
             .testTag("living_focus_tree_dial"),
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val minDim = min(size.width, size.height)
             val center = Offset(size.width / 2f, size.height / 2f)
-            val outerStroke = (minDim * 0.044f).coerceIn(7.dp.toPx(), 13.dp.toPx())
-            val ringRadius = (minDim - outerStroke * 2.5f) / 2f
+            val outerStroke = (minDim * 0.046f).coerceIn(7.5.dp.toPx(), 13.5.dp.toPx())
+            val ringRadius = (minDim - outerStroke * 2.6f) / 2f
             val innerSanctuaryRadius = ringRadius - outerStroke * 1.15f
 
             // 1. Deep AMOLED Obsidian & Emerald Bioluminescent Sanctuary Dome
@@ -147,16 +236,16 @@ fun LivingFocusTreeDial(
             drawCircle(
                 brush = Brush.linearGradient(
                     colors = listOf(
-                        MintHighlight.copy(alpha = 0.22f * auraPulse),
-                        EmeraldPrimary.copy(alpha = 0.08f),
-                        SubtleGold.copy(alpha = 0.14f)
+                        MintHighlight.copy(alpha = 0.24f * auraPulse),
+                        EmeraldPrimary.copy(alpha = 0.09f),
+                        SubtleGold.copy(alpha = 0.18f)
                     ),
                     start = Offset(center.x - innerSanctuaryRadius, center.y - innerSanctuaryRadius),
                     end = Offset(center.x + innerSanctuaryRadius, center.y + innerSanctuaryRadius)
                 ),
                 radius = innerSanctuaryRadius,
                 center = center,
-                style = Stroke(width = 1.3.dp.toPx())
+                style = Stroke(width = 1.4.dp.toPx())
             )
 
             // 2. Centerpiece Artwork: Peaceful Forest Break OR 3D Living Focus Tree
@@ -180,11 +269,16 @@ fun LivingFocusTreeDial(
             // 3. Precision 60-tick chronological scale inside the ring
             val tickOuter = ringRadius - outerStroke * 0.72f
             for (i in 0 until 60) {
+                val isCardinal = i % 15 == 0
                 val isMajor = i % 5 == 0
                 val angleRad = Math.toRadians((i * 6.0) - 90.0)
                 val tickFraction = i / 60f
                 val isLit = tickFraction <= smoothRing
-                val innerR = if (isMajor) tickOuter - 6.dp.toPx() else tickOuter - 3.dp.toPx()
+                val innerR = when {
+                    isCardinal -> tickOuter - 7.5.dp.toPx()
+                    isMajor -> tickOuter - 5.5.dp.toPx()
+                    else -> tickOuter - 2.8.dp.toPx()
+                }
                 val startPos = Offset(
                     x = center.x + (innerR * cos(angleRad)).toFloat(),
                     y = center.y + (innerR * sin(angleRad)).toFloat()
@@ -195,14 +289,20 @@ fun LivingFocusTreeDial(
                 )
                 drawLine(
                     color = when {
-                        isLit && isMajor -> MintHighlight.copy(alpha = 0.65f)
-                        isLit -> EmeraldPrimary.copy(alpha = 0.35f)
+                        isLit && isCardinal -> SubtleGold.copy(alpha = 0.85f)
+                        isLit && isMajor -> MintHighlight.copy(alpha = 0.68f)
+                        isLit -> EmeraldPrimary.copy(alpha = 0.36f)
+                        isCardinal -> SubtleGold.copy(alpha = 0.28f)
                         isMajor -> Color.White.copy(alpha = 0.16f)
                         else -> Color.White.copy(alpha = 0.06f)
                     },
                     start = startPos,
                     end = endPos,
-                    strokeWidth = if (isMajor) 1.6.dp.toPx() else 1.dp.toPx(),
+                    strokeWidth = when {
+                        isCardinal -> 2.0.dp.toPx()
+                        isMajor -> 1.5.dp.toPx()
+                        else -> 1.dp.toPx()
+                    },
                     cap = StrokeCap.Round
                 )
             }
@@ -212,7 +312,7 @@ fun LivingFocusTreeDial(
             val arcSize = Size(ringRadius * 2f, ringRadius * 2f)
 
             drawArc(
-                color = EmeraldPrimary.copy(alpha = 0.13f),
+                color = EmeraldPrimary.copy(alpha = 0.14f),
                 startAngle = -90f,
                 sweepAngle = 360f,
                 useCenter = false,
@@ -225,13 +325,13 @@ fun LivingFocusTreeDial(
 
             // Soft emerald bloom halo around active arc
             drawArc(
-                color = EmeraldPrimary.copy(alpha = 0.24f * auraPulse),
+                color = EmeraldPrimary.copy(alpha = (if (isDraggingRing) 0.34f else 0.24f) * auraPulse),
                 startAngle = -90f,
                 sweepAngle = sweepAngle,
                 useCenter = false,
                 topLeft = arcTopLeft,
                 size = arcSize,
-                style = Stroke(width = outerStroke * 1.85f, cap = StrokeCap.Round)
+                style = Stroke(width = outerStroke * 1.9f, cap = StrokeCap.Round)
             )
 
             // Main Emerald → Mint → Gold gradient progress arc
@@ -251,22 +351,46 @@ fun LivingFocusTreeDial(
                 style = Stroke(width = outerStroke, cap = StrokeCap.Round)
             )
 
-            // Luminous Gold & Mint orbital tip jewel
+            // Luminous Gold & Mint orbital tip jewel / Interactive Chronometer Handle
             val tipAngleRad = Math.toRadians((sweepAngle - 90f).toDouble())
             val tipOffset = Offset(
                 x = center.x + (ringRadius * cos(tipAngleRad)).toFloat(),
                 y = center.y + (ringRadius * sin(tipAngleRad)).toFloat()
             )
-            drawCircle(
-                color = SubtleGold.copy(alpha = 0.35f * auraPulse),
-                radius = outerStroke * 1.35f,
-                center = tipOffset
-            )
-            drawCircle(
-                color = WarmGoldCore,
-                radius = outerStroke * 0.48f,
-                center = tipOffset
-            )
+            if (interactiveRing) {
+                val handleScale = if (isDraggingRing) 1.18f else 1.0f
+                drawCircle(
+                    color = SubtleGold.copy(alpha = 0.32f * handleScale),
+                    radius = outerStroke * 1.65f * handleScale,
+                    center = tipOffset
+                )
+                drawCircle(
+                    color = SubtleGold,
+                    radius = outerStroke * 0.92f * handleScale,
+                    center = tipOffset
+                )
+                drawCircle(
+                    color = AmoledSanctuaryCore,
+                    radius = outerStroke * 0.56f * handleScale,
+                    center = tipOffset
+                )
+                drawCircle(
+                    color = MintHighlight,
+                    radius = outerStroke * 0.30f * handleScale,
+                    center = tipOffset
+                )
+            } else {
+                drawCircle(
+                    color = SubtleGold.copy(alpha = 0.35f * auraPulse),
+                    radius = outerStroke * 1.35f,
+                    center = tipOffset
+                )
+                drawCircle(
+                    color = WarmGoldCore,
+                    radius = outerStroke * 0.48f,
+                    center = tipOffset
+                )
+            }
         }
     }
 }

@@ -176,17 +176,6 @@ fun BlockedAppsScreen(
         }
     }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "shield_shimmer_transition")
-    val shimmerPulse by infiniteTransition.animateFloat(
-        initialValue = 0.25f,
-        targetValue = 0.72f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 720, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "shimmer_pulse"
-    )
-
     val sharedSwitchColors = SwitchDefaults.colors(
         checkedThumbColor = Color.White,
         checkedTrackColor = palette.emerald,
@@ -461,7 +450,7 @@ fun BlockedAppsScreen(
                     key = { "shimmer_skeleton_$it" },
                     contentType = { "shimmer_row" }
                 ) {
-                    ShimmerAppRowPlaceholder(shimmerPulse = shimmerPulse)
+                    ShimmerAppRowPlaceholder()
                 }
             } else if (filteredApps.isEmpty()) {
                 item(key = "apps_empty") {
@@ -521,8 +510,6 @@ fun BlockedAppsScreen(
                     }
                     InstalledAppAllowRow(
                         app = app,
-                        isScrolling = listState.isScrollInProgress,
-                        shimmerPulse = shimmerPulse,
                         switchColors = sharedSwitchColors,
                         onToggleAllowed = onToggle
                     )
@@ -541,7 +528,7 @@ fun BlockedAppsScreen(
                                 .testTag("shield_scroll_down_loader"),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            ShimmerAppRowPlaceholder(shimmerPulse = shimmerPulse)
+                            ShimmerAppRowPlaceholder()
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(16.dp),
@@ -582,8 +569,18 @@ private val IconSquircleShape = RoundedCornerShape(12.dp)
 private val PillSkeletonShape = RoundedCornerShape(8.dp)
 
 @Composable
-private fun ShimmerAppRowPlaceholder(shimmerPulse: Float) {
+private fun ShimmerAppRowPlaceholder() {
     val palette = LocalFocusPalette.current
+    val infiniteTransition = rememberInfiniteTransition(label = "shield_shimmer_transition")
+    val shimmerPulse by infiniteTransition.animateFloat(
+        initialValue = 0.25f,
+        targetValue = 0.68f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 760, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "shimmer_pulse"
+    )
     val shimmerBrush = Brush.linearGradient(
         colors = listOf(
             palette.elevated.copy(alpha = shimmerPulse),
@@ -682,8 +679,6 @@ private fun StatusSegmentChip(
 @Composable
 private fun InstalledAppAllowRow(
     app: InstalledAppInfo,
-    isScrolling: Boolean,
-    shimmerPulse: Float,
     switchColors: SwitchColors,
     onToggleAllowed: () -> Unit
 ) {
@@ -743,20 +738,13 @@ private fun InstalledAppAllowRow(
                     modifier = Modifier
                         .size(42.dp)
                         .clip(IconSquircleShape)
-                        .background(
-                            Brush.linearGradient(
-                                listOf(
-                                    palette.accent.copy(alpha = 0.14f + shimmerPulse * 0.22f),
-                                    palette.elevated.copy(alpha = 0.45f + shimmerPulse * 0.35f)
-                                )
-                            )
-                        ),
+                        .background(palette.elevated),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Apps,
                         contentDescription = null,
-                        tint = palette.accent.copy(alpha = 0.45f + shimmerPulse * 0.40f),
+                        tint = palette.accent.copy(alpha = 0.75f),
                         modifier = Modifier.size(20.dp)
                     )
                 }

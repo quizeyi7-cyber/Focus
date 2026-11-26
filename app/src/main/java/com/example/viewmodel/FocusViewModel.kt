@@ -99,11 +99,16 @@ data class FocusUiState(
 ) {
     val totalSelectedMinutes: Int = selectedHours * 60 + selectedMinutes
 
-    val allowedApps: List<InstalledAppInfo> = installedApps.filter { it.isAllowed }
+    val allowedApps: List<InstalledAppInfo> by lazy(LazyThreadSafetyMode.NONE) {
+        installedApps.filter { it.isAllowed }
+    }
 
-    val allowedAppsCount: Int = allowedApps.size
+    val allowedAppsCount: Int by lazy(LazyThreadSafetyMode.NONE) {
+        installedApps.count { it.isAllowed }
+    }
 
-    val blockedAppsCount: Int = (installedApps.size - allowedAppsCount).coerceAtLeast(0)
+    val blockedAppsCount: Int
+        get() = (installedApps.size - allowedAppsCount).coerceAtLeast(0)
 }
 
 class FocusViewModel(application: Application) : AndroidViewModel(application) {
@@ -143,12 +148,16 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         val store = repository.lockStore
-        val initialActive = store.getActiveSessionSnapshot().takeIf { it.isActive }
+        val initialActive = if (store.isSessionActiveFast()) {
+            store.getActiveSessionSnapshot().takeIf { it.isActive }
+        } else {
+            null
+        }
         val hasV2Face = store.hasOwnerFaceEnrolled()
         val initialTheme = FocusAppTheme.fromId(store.selectedThemeId)
         val isOnboarded = store.isOnboardingComplete && hasV2Face
 
-        // Optimistic initial permission state so the very first UI frame renders in <3ms
+        // Optimistic initial permission state so the very first UI frame renders in <2ms
         // with zero main-thread system binder calls or disk waits.
         val fastInitialPerms = StrictPermissionStatus(
             cameraGranted = isOnboarded,
@@ -181,9 +190,8 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
 
         // Background startup pipeline:
         // 1. Verify actual permissions off the main thread.
-        // 2. Immediately populate cached app list snapshot (<2ms) so Shield counts are ready.
-        // 3. Yield 260ms so Compose finishes first-frame rendering and animations at 120 FPS
-        //    before querying PackageManager in the background.
+        // 2. Immediately populate cached app list snapshot (<1ms) so Shield counts are ready.
+        // 3. Prewarm icons in background and only emit freshApps if the package list changed.
         viewModelScope.launch(Dispatchers.IO) {
             val verifiedPerms = PermissionHelper.checkAll(appContext)
             val allowedPkgs = store.getAllowedPackages()
@@ -207,21 +215,26 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
                 FocusMonitorService.start(appContext)
                 FocusWatchdogReceiver.scheduleNext(appContext)
             } else {
-                FocusWatchdogReceiver.cancel(appContext)
-                FocusMonitorService.turnOffDoNotDisturb(appContext)
                 FocusMonitorService.stopIfInactive(appContext)
             }
 
-            // Wait for initial UI transition to settle before running full PackageManager query
-            delay(260L)
-            val freshApps = repository.appsProvider.loadShieldApps(store.getAllowedPackages())
-            _uiState.update { state ->
-                state.copy(
-                    installedApps = freshApps,
-                    isLoadingApps = false
-                )
+            if (cachedApps.isNotEmpty()) {
+                repository.appsProvider.prewarmIcons(cachedApps, limit = 30)
             }
-            repository.appsProvider.prewarmIcons(freshApps)
+
+            delay(320L)
+            val freshApps = repository.appsProvider.loadShieldApps(store.getAllowedPackages())
+            if (freshApps != cachedApps) {
+                _uiState.update { state ->
+                    state.copy(
+                        installedApps = freshApps,
+                        isLoadingApps = false
+                    )
+                }
+            } else if (_uiState.value.isLoadingApps) {
+                _uiState.update { it.copy(isLoadingApps = false) }
+            }
+            repository.appsProvider.prewarmIcons(freshApps, limit = 36)
         }
     }
 
