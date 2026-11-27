@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -32,12 +31,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.FaceRetouchingNatural
-import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Park
 import androidx.compose.material.icons.rounded.PhoneInTalk
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
-import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -46,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -112,6 +110,7 @@ fun ActiveFocusScreen(
 
     val currentStage = treeStageForElapsedFraction(elapsedFraction)
     val activeTaskList = tasks.filter { !it.isCompleted }.take(3)
+    val hasDialer = remember(context) { PermissionHelper.hasDialerApp(context) }
 
     FocusAtmosphereBackground(isLockedMode = true) {
         Box(
@@ -146,18 +145,18 @@ fun ActiveFocusScreen(
                         .padding(horizontal = 18.dp, vertical = 12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    // Top Status Bar: Strict Lock Pill + Growth Stage Pill + Shielded Counter
+                    // Top Status Bar: Concise Strict Lock Pill + Shielded Counter
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = if (isBreak) palette.emeraldContainer else Color(0xFF0A281E),
+                            shape = RoundedCornerShape(16.dp),
+                            color = palette.emeraldContainer.copy(alpha = 0.80f),
                             border = BorderStroke(
                                 1.dp,
-                                if (isBreak) palette.emerald.copy(alpha = 0.6f) else palette.accent.copy(alpha = 0.55f)
+                                (if (isBreak) palette.gold else palette.emerald).copy(alpha = 0.36f)
                             )
                         ) {
                             Row(
@@ -172,34 +171,34 @@ fun ActiveFocusScreen(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = if (isBreak) "PEACEFUL FOREST BREAK" else "STRICT LOCK • GROWING",
+                                    text = if (isBreak) "Forest Break" else "Locked",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = palette.inkPrimary,
-                                    letterSpacing = 0.8.sp,
+                                    letterSpacing = 0.5.sp,
                                     maxLines = 1
                                 )
                             }
                         }
 
                         Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = palette.surface.copy(alpha = 0.92f),
-                            border = BorderStroke(1.dp, palette.gold.copy(alpha = 0.42f))
+                            shape = RoundedCornerShape(16.dp),
+                            color = palette.surface.copy(alpha = 0.90f),
+                            border = BorderStroke(1.dp, palette.gold.copy(alpha = 0.34f))
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Park,
+                                    imageVector = Icons.Rounded.VerifiedUser,
                                     contentDescription = null,
                                     tint = palette.gold,
-                                    modifier = Modifier.size(15.dp)
+                                    modifier = Modifier.size(14.dp)
                                 )
                                 Spacer(modifier = Modifier.width(5.dp))
                                 Text(
-                                    text = "${currentStage.title} • ${session.blockedAppAttempts} shielded",
+                                    text = "${session.blockedAppAttempts} shielded",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = palette.inkPrimary,
@@ -232,11 +231,12 @@ fun ActiveFocusScreen(
 
                         Text(
                             text = if (isBreak) {
-                                "Peaceful Forest Sanctuary • Cycle ${pomodoroPhase?.cycleNumber ?: 1} Rest"
+                                "Cycle ${pomodoroPhase?.cycleNumber ?: 1} Rest"
                             } else {
-                                "Stage ${currentStage.stageNumber}/5: ${currentStage.title} — ${currentStage.subtitle}"
+                                "Stage ${currentStage.stageNumber}/5 • ${currentStage.title}"
                             },
                             style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
                             color = if (isBreak) palette.gold else palette.emerald,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.testTag("active_tree_stage_label")
@@ -281,51 +281,33 @@ fun ActiveFocusScreen(
                                     modifier = Modifier.testTag("active_timer_text")
                                 )
 
-                                // Pomodoro Cycle & Calls Allowed Sub-bar
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    if (session.pomodoroEnabled && pomodoroPhase != null) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(7.dp)
-                                                    .clip(CircleShape)
-                                                    .background(if (isBreak) palette.gold else palette.accent)
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text(
-                                                text = if (isBreak) {
-                                                    "Cycle ${pomodoroPhase.cycleNumber} Rest (${FocusMonitorService.formatDuration(pomodoroPhase.phaseRemainingMs)})"
-                                                } else {
-                                                    "Cycle ${pomodoroPhase.cycleNumber} Focus (${FocusMonitorService.formatDuration(pomodoroPhase.phaseRemainingMs)})"
-                                                },
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = palette.inkSecondary
-                                            )
-                                        }
-                                    }
-
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.PhoneInTalk,
-                                            contentDescription = null,
-                                            tint = palette.emerald,
-                                            modifier = Modifier.size(13.dp)
+                                // Pomodoro Cycle Sub-bar (only when Pomodoro is active)
+                                if (session.pomodoroEnabled && pomodoroPhase != null) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(7.dp)
+                                                .clip(CircleShape)
+                                                .background(if (isBreak) palette.gold else palette.accent)
                                         )
-                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
                                         Text(
-                                            text = "Calls allowed",
+                                            text = if (isBreak) {
+                                                "Cycle ${pomodoroPhase.cycleNumber} Rest • ${FocusMonitorService.formatDuration(pomodoroPhase.phaseRemainingMs)}"
+                                            } else {
+                                                "Cycle ${pomodoroPhase.cycleNumber} Focus • ${FocusMonitorService.formatDuration(pomodoroPhase.phaseRemainingMs)}"
+                                            },
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = palette.emerald
+                                            color = palette.inkSecondary
                                         )
                                     }
                                 }
 
-                                // 5-Stage Tree Evolution Timeline (Seed → Sprout → Sapling → Young Tree → Fully Grown)
+                                // 5-Stage Tree Evolution Timeline (Seed → Sprout → Sapling → Young → Grown)
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -366,8 +348,7 @@ fun ActiveFocusScreen(
                                                     TreeGrowthStage.YOUNG_TREE -> "Young"
                                                     TreeGrowthStage.FULLY_GROWN -> "Grown"
                                                 },
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontSize = 10.sp,
+                                                fontSize = (10f / fontScale.coerceAtLeast(1f)).coerceIn(8.2f, 10.5f).sp,
                                                 fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
                                                 color = when {
                                                     isCurrent -> palette.gold
@@ -380,137 +361,85 @@ fun ActiveFocusScreen(
                                         }
                                     }
                                 }
-
-                                // Personal Forest Live Metrics Strip (Total Trees • Focus Hours • Daily Streak)
-                                FlowRow(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(palette.elevated.copy(alpha = 0.72f))
-                                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Park,
-                                            contentDescription = null,
-                                            tint = palette.emerald,
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(5.dp))
-                                        Text(
-                                            text = "$totalHealthyTrees Trees",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = palette.inkPrimary
-                                        )
-                                    }
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Schedule,
-                                            contentDescription = null,
-                                            tint = palette.accentSoft,
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(5.dp))
-                                        Text(
-                                            text = "$totalFocusHoursText Focused",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = palette.inkPrimary
-                                        )
-                                    }
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.LocalFireDepartment,
-                                            contentDescription = null,
-                                            tint = palette.gold,
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text(
-                                            text = "${dailyStreakDays}d Streak",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = palette.gold
-                                        )
-                                    }
-                                }
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(14.dp))
+                        // Allowed Apps Home Launcher Grid (Hardware-aware Phone slot + Allowed Study Apps)
+                        val allAllowedSlots = if (hasDialer) {
+                            listOf<InstalledAppInfo?>(null) + allowedApps
+                        } else {
+                            allowedApps.map { it as InstalledAppInfo? }
+                        }
 
-                        // Allowed Apps Home Launcher Grid (4-Column Rounded-Squircle App Grid)
-                        GlassObsidianCard(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("active_allowed_apps_launcher_card"),
-                            cornerRadius = 24.dp,
-                            accentBorderColor = palette.emerald.copy(alpha = 0.42f)
-                        ) {
-                            Column(
+                        if (allAllowedSlots.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(14.dp))
+                            GlassObsidianCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                                    .testTag("active_allowed_apps_launcher_card"),
+                                cornerRadius = 24.dp
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.VerifiedUser,
-                                        contentDescription = null,
-                                        tint = palette.emerald,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = "ALLOWED APPS (${allowedApps.size + 1})",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = palette.inkPrimary,
-                                        letterSpacing = 0.9.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-
-                                val allAllowedSlots = listOf<InstalledAppInfo?>(null) + allowedApps
-                                val gridRows = allAllowedSlots.chunked(gridColumns)
-
                                 Column(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(14.dp),
                                     verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    gridRows.forEach { rowItems ->
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                        ) {
-                                            rowItems.forEach { appOrPhone ->
-                                                if (appOrPhone == null) {
-                                                    AllowedPhoneHomeGridTile(
-                                                        onClick = { PermissionHelper.launchDialer(context) },
-                                                        modifier = Modifier.weight(1f)
-                                                    )
-                                                } else {
-                                                    AllowedAppHomeGridTile(
-                                                        app = appOrPhone,
-                                                        onClick = {
-                                                            PermissionHelper.launchAppPackage(
-                                                                context,
-                                                                appOrPhone.packageName
-                                                            )
-                                                        },
-                                                        modifier = Modifier.weight(1f)
-                                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.VerifiedUser,
+                                            contentDescription = null,
+                                            tint = palette.emerald,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "ALLOWED APPS (${allAllowedSlots.size})",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = palette.inkPrimary,
+                                            letterSpacing = 0.9.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+
+                                    val gridRows = allAllowedSlots.chunked(gridColumns)
+
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        gridRows.forEach { rowItems ->
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                            ) {
+                                                rowItems.forEach { appOrPhone ->
+                                                    if (appOrPhone == null) {
+                                                        AllowedPhoneHomeGridTile(
+                                                            onClick = { PermissionHelper.launchDialer(context) },
+                                                            modifier = Modifier.weight(1f)
+                                                        )
+                                                    } else {
+                                                        AllowedAppHomeGridTile(
+                                                            app = appOrPhone,
+                                                            onClick = {
+                                                                PermissionHelper.launchAppPackage(
+                                                                    context,
+                                                                    appOrPhone.packageName
+                                                                )
+                                                            },
+                                                            modifier = Modifier.weight(1f)
+                                                        )
+                                                    }
                                                 }
-                                            }
-                                            repeat((gridColumns - rowItems.size).coerceAtLeast(0)) {
-                                                Spacer(modifier = Modifier.weight(1f))
+                                                repeat((gridColumns - rowItems.size).coerceAtLeast(0)) {
+                                                    Spacer(modifier = Modifier.weight(1f))
+                                                }
                                             }
                                         }
                                     }

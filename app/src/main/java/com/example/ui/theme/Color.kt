@@ -46,7 +46,7 @@ enum class FocusAppTheme(
     GLASS_OBSIDIAN(
         id = "glass_obsidian",
         displayName = "Glass Obsidian",
-        subtitle = "Deep obsidian glass & luminous violet",
+        subtitle = "Obsidian forest glass, emerald & gold",
         isLight = false
     ),
     IOS_MIDNIGHT(

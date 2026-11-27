@@ -48,8 +48,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -119,6 +117,7 @@ fun FocusSanctuaryScreen(
     todaySessions: Int,
     onSetHours: (Int) -> Unit,
     onSetMinutes: (Int) -> Unit,
+    onSetTotalDurationMinutes: ((Int) -> Unit)? = null,
     onApplyPreset: (Int, Int, Int, Int) -> Unit,
     onTogglePomodoro: (Boolean) -> Unit,
     onSelectTask: (Long?) -> Unit,
@@ -137,6 +136,25 @@ fun FocusSanctuaryScreen(
     var showCustomTimerControls by remember { mutableStateOf(false) }
     var showConfirmStartDialog by remember { mutableStateOf(false) }
     var showMissingPermDialog by remember { mutableStateOf(false) }
+
+    val applyTotalMinutes: (Int) -> Unit = remember(onSetTotalDurationMinutes, onSetHours, onSetMinutes) {
+        { targetMinutes: Int ->
+            val clamped = targetMinutes.coerceIn(1, 12 * 60 + 55)
+            if (onSetTotalDurationMinutes != null) {
+                onSetTotalDurationMinutes(clamped)
+            } else {
+                val h = clamped / 60
+                val m = clamped % 60
+                if (m > 0) {
+                    onSetMinutes(m)
+                    onSetHours(h)
+                } else {
+                    onSetHours(h)
+                    onSetMinutes(0)
+                }
+            }
+        }
+    }
 
     // Personal Forest metrics (Healthy Trees, Focus Hours, Daily Streak)
     val totalHealthyTrees = remember(recentSessions, todaySessions) {
@@ -214,7 +232,7 @@ fun FocusSanctuaryScreen(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
     ) {
-        val adaptiveDialSize = minOf(maxWidth * 0.54f, maxHeight * 0.34f).coerceIn(156.dp, 216.dp)
+        val adaptiveDialSize = minOf(maxWidth * 0.46f, maxHeight * 0.25f).coerceIn(138.dp, 184.dp)
 
         Column(
             modifier = Modifier
@@ -222,9 +240,9 @@ fun FocusSanctuaryScreen(
                 .widthIn(max = 600.dp)
                 .verticalScroll(rememberScrollState(), enabled = !isRingDragging)
                 .padding(horizontal = 18.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Header Row with Shield Status Pill
+            // 1. Clean, Zero-Truncation Top Header Row with Shield Status Pill
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -237,13 +255,13 @@ fun FocusSanctuaryScreen(
                     com.example.ui.components.MiniSanctuaryTreeIcon(
                         growth = 1f,
                         modifier = Modifier
-                            .size(46.dp)
-                            .clip(RoundedCornerShape(14.dp))
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
                     )
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Focus Sanctuary",
+                            text = "Focus",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             color = palette.inkPrimary,
@@ -251,8 +269,8 @@ fun FocusSanctuaryScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Obsidian Forest • Interactive Study Lock",
-                            style = MaterialTheme.typography.bodySmall,
+                            text = "Study Sanctuary",
+                            style = MaterialTheme.typography.labelSmall,
                             color = palette.inkSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -263,33 +281,33 @@ fun FocusSanctuaryScreen(
                 Surface(
                     modifier = Modifier
                         .heightIn(min = 38.dp)
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(14.dp))
                         .iosSpringClick(onClick = onOpenSettingsTab)
                         .testTag("focus_header_shield_status"),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(14.dp),
                     color = if (uiState.permissions.allRequiredGranted) {
-                        palette.emeraldContainer
+                        palette.emeraldContainer.copy(alpha = 0.78f)
                     } else {
-                        palette.coralContainer
+                        palette.coralContainer.copy(alpha = 0.82f)
                     },
                     border = BorderStroke(
                         1.dp,
                         if (uiState.permissions.allRequiredGranted) {
-                            palette.emerald.copy(alpha = 0.55f)
+                            palette.emerald.copy(alpha = 0.34f)
                         } else {
-                            palette.coral.copy(alpha = 0.55f)
+                            palette.coral.copy(alpha = 0.45f)
                         }
                     )
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.VerifiedUser,
                             contentDescription = "Shield Permissions Status",
                             tint = if (uiState.permissions.allRequiredGranted) palette.emerald else palette.coral,
-                            modifier = Modifier.size(15.dp)
+                            modifier = Modifier.size(14.dp)
                         )
                         Spacer(modifier = Modifier.width(5.dp))
                         Text(
@@ -307,84 +325,111 @@ fun FocusSanctuaryScreen(
                 }
             }
 
-            // Personal Forest Summary Banner with Daily Focus Goal Ring (120m daily goal)
+            // 2. Compact Zero-Clip Personal Forest Summary Strip (Trees • Today Goal • Streak)
             val dailyGoalMinutes = 120
             val dailyGoalFraction = (todayMinutes.toFloat() / dailyGoalMinutes.toFloat()).coerceIn(0f, 1f)
+            val dailyGoalPercent = (dailyGoalFraction * 100f).toInt()
             GlassObsidianCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .iosSpringClick(onClick = onOpenInsightsTab)
                     .testTag("personal_forest_summary_banner"),
-                cornerRadius = 22.dp,
-                accentBorderColor = palette.emerald.copy(alpha = 0.45f)
+                cornerRadius = 20.dp
             ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Row(
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        com.example.ui.components.MiniSanctuaryTreeIcon(
-                            growth = 1f,
-                            modifier = Modifier.size(48.dp)
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Text(
-                                    text = "YOUR PERSONAL FOREST",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = palette.emerald,
-                                    letterSpacing = 0.9.sp
-                                )
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = palette.goldContainer.copy(alpha = 0.75f),
-                                    border = BorderStroke(0.8.dp, palette.gold.copy(alpha = 0.45f))
-                                ) {
-                                    Text(
-                                        text = "${todayMinutes}/${dailyGoalMinutes}m Today",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = palette.gold,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(3.dp))
-                            Text(
-                                text = "$totalHealthyTrees Trees • $totalFocusHoursText Focused • ${currentStreakDays}d Streak",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = palette.inkPrimary,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            com.example.ui.components.MiniSanctuaryTreeIcon(
+                                growth = 1f,
+                                modifier = Modifier.size(22.dp)
                             )
                             Text(
-                                text = "Tap to explore your 3D Forest & Analytics →",
-                                style = MaterialTheme.typography.bodySmall,
-                                fontSize = 11.sp,
-                                color = palette.inkSecondary,
+                                text = "FOREST",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.emerald,
+                                letterSpacing = 0.8.sp,
+                                maxLines = 1
+                            )
+                        }
+                        Surface(
+                            modifier = Modifier.testTag("daily_focus_goal_ring"),
+                            shape = RoundedCornerShape(8.dp),
+                            color = palette.goldContainer.copy(alpha = 0.72f),
+                            border = BorderStroke(0.8.dp, palette.gold.copy(alpha = 0.45f))
+                        ) {
+                            Text(
+                                text = "${todayMinutes}/${dailyGoalMinutes}m • ${dailyGoalPercent}%",
+                                fontFamily = JetBrainsMonoFamily,
+                                fontSize = (10.5f / fontScale.coerceAtLeast(1f)).coerceIn(8.8f, 10.5f).sp,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.gold,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    DailyFocusGoalRingBadge(
-                        progress = dailyGoalFraction,
-                        todayMinutes = todayMinutes
-                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CompactForestStatTile(
+                            value = "$totalHealthyTrees",
+                            label = "Trees",
+                            accentColor = palette.emerald,
+                            fontScale = fontScale,
+                            modifier = Modifier.weight(1f)
+                        )
+                        CompactForestStatTile(
+                            value = totalFocusHoursText,
+                            label = "Focused",
+                            accentColor = palette.inkPrimary,
+                            fontScale = fontScale,
+                            modifier = Modifier.weight(1f)
+                        )
+                        CompactForestStatTile(
+                            value = "${currentStreakDays}d",
+                            label = "Streak",
+                            accentColor = palette.gold,
+                            fontScale = fontScale,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    // Slim glowing daily goal progress bar (replaces clipped 52dp circle)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .clip(CircleShape)
+                            .background(palette.emerald.copy(alpha = 0.16f))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(dailyGoalFraction.coerceAtLeast(0.04f))
+                                .height(4.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.horizontalGradient(
+                                        colors = listOf(palette.emerald, palette.accent, palette.gold)
+                                    )
+                                )
+                        )
+                    }
                 }
             }
 
@@ -398,39 +443,39 @@ fun FocusSanctuaryScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("completion_celebration_banner"),
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(18.dp),
                     color = palette.emeraldContainer.copy(alpha = 0.92f),
                     border = BorderStroke(1.dp, palette.gold.copy(alpha = 0.65f))
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.CheckCircle,
                             contentDescription = null,
                             tint = palette.gold,
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier.size(22.dp)
                         )
-                        Spacer(modifier = Modifier.width(12.dp))
+                        Spacer(modifier = Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Healthy Tree Planted in Your Forest!",
+                                text = "Healthy Tree Planted!",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = palette.inkPrimary
                             )
                             Text(
-                                text = "${uiState.lastCompletedMinutes}m logged • Tree fully grown & Do Not Disturb turned OFF.",
+                                text = "${uiState.lastCompletedMinutes}m logged • DND turned OFF.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = palette.inkSecondary
                             )
                         }
                         IconButton(
                             onClick = onDismissCompletion,
-                            modifier = Modifier.size(36.dp)
+                            modifier = Modifier.size(34.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
@@ -443,7 +488,7 @@ fun FocusSanctuaryScreen(
                 }
             }
 
-            // Main Focus Configuration Card with Interactive Circular Drag-and-Tap Hero Dial
+            // 3. Main Focus Configuration Card with Interactive Dial, Effortless Time Adjusters & Start CTA
             GlassObsidianCard(
                 modifier = Modifier.fillMaxWidth(),
                 cornerRadius = 26.dp,
@@ -452,9 +497,9 @@ fun FocusSanctuaryScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp),
+                        .padding(horizontal = 16.dp, vertical = 16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     // Dynamic 5-Stage Tree Growth Preview based on selected session minutes
                     val totalMins = uiState.totalSelectedMinutes
@@ -468,62 +513,59 @@ fun FocusSanctuaryScreen(
                     val previewRing = (totalMins / 180f).coerceIn(0.04f, 1f)
                     val previewStage = com.example.ui.components.treeStageForElapsedFraction(previewGrowth)
 
-                    FlowRow(
+                    // Single clean top bar inside card: Stage Badge on left, Custom H:M toggle on right
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = palette.emeraldContainer.copy(alpha = 0.88f),
-                            border = BorderStroke(1.dp, palette.emerald.copy(alpha = 0.48f))
+                            shape = RoundedCornerShape(12.dp),
+                            color = palette.emeraldContainer.copy(alpha = 0.76f),
+                            border = BorderStroke(1.dp, palette.emerald.copy(alpha = 0.30f))
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "Stage ${previewStage.stageNumber}/5 • ${previewStage.title}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = palette.emerald,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                            Text(
+                                text = "Stage ${previewStage.stageNumber}/5 • ${previewStage.title}",
+                                fontSize = (11f / fontScale.coerceAtLeast(1f)).coerceIn(9.2f, 11f).sp,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.emerald,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
                         }
 
                         Surface(
                             modifier = Modifier
                                 .heightIn(min = 36.dp)
-                                .clip(RoundedCornerShape(14.dp))
+                                .clip(RoundedCornerShape(12.dp))
                                 .iosSpringClick {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     showCustomTimerControls = !showCustomTimerControls
                                 }
                                 .testTag("toggle_steppers_button"),
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (showCustomTimerControls) palette.accent.copy(alpha = 0.22f) else palette.elevated,
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (showCustomTimerControls) palette.accent.copy(alpha = 0.22f) else palette.elevated.copy(alpha = 0.82f),
                             border = BorderStroke(
                                 1.dp,
-                                if (showCustomTimerControls) palette.accent else palette.border
+                                if (showCustomTimerControls) palette.accent.copy(alpha = 0.75f) else palette.border.copy(alpha = 0.65f)
                             )
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Tune,
                                     contentDescription = null,
                                     tint = palette.accent,
-                                    modifier = Modifier.size(15.dp)
+                                    modifier = Modifier.size(14.dp)
                                 )
                                 Spacer(modifier = Modifier.width(5.dp))
                                 Text(
-                                    text = if (showCustomTimerControls) "Hide Steppers" else "Fine-Tune H/M",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
+                                    text = if (showCustomTimerControls) "Done" else "H:M",
+                                    fontSize = (11f / fontScale.coerceAtLeast(1f)).coerceIn(9.2f, 11f).sp,
+                                    fontWeight = FontWeight.Bold,
                                     color = palette.inkPrimary,
                                     maxLines = 1
                                 )
@@ -541,207 +583,216 @@ fun FocusSanctuaryScreen(
                         animateAmbience = false,
                         interactiveRing = true,
                         onRingDurationMinutesChanged = { scrubbedMinutes ->
-                            val newHours = scrubbedMinutes / 60
-                            val newMins = scrubbedMinutes % 60
-                            onSetHours(newHours)
-                            onSetMinutes(newMins)
+                            applyTotalMinutes(scrubbedMinutes)
                         },
                         onRingDragStateChanged = { dragging ->
                             isRingDragging = dragging
                         }
                     )
 
-                    // Interactive Duration Readout with Quick -5m / +5m Tactile Nudge Pills & End Time
+                    // Effortless, Spacious Time Readout + Dedicated 4-Column Quick Nudge Deck
                     Column(
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            Surface(
-                                modifier = Modifier
-                                    .heightIn(min = 42.dp)
-                                    .clip(RoundedCornerShape(13.dp))
-                                    .iosSpringClick {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        val nextTotal = (totalMins - 5).coerceAtLeast(5)
-                                        onSetHours(nextTotal / 60)
-                                        onSetMinutes(nextTotal % 60)
-                                    }
-                                    .testTag("quick_minus_5m_button"),
-                                shape = RoundedCornerShape(13.dp),
-                                color = palette.elevated,
-                                border = BorderStroke(1.dp, palette.border)
-                            ) {
-                                Box(
-                                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "-5m",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = palette.inkSecondary
-                                    )
+                        // Hero centered digital readout (tap to toggle fine-tune H:M steppers)
+                        Column(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    showCustomTimerControls = !showCustomTimerControls
                                 }
-                            }
-
+                                .padding(horizontal = 16.dp, vertical = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
                             Text(
                                 text = formatHoursMinutes(uiState.selectedHours, uiState.selectedMinutes),
                                 fontFamily = JetBrainsMonoFamily,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = if (fontScale >= 1.35f) 28.sp else 36.sp,
+                                fontSize = (34f / fontScale.coerceAtLeast(1f)).coerceIn(24f, 36f).sp,
+                                letterSpacing = (-0.8).sp,
                                 color = palette.inkPrimary,
                                 maxLines = 1,
                                 softWrap = false
                             )
-
-                            Surface(
-                                modifier = Modifier
-                                    .heightIn(min = 42.dp)
-                                    .clip(RoundedCornerShape(13.dp))
-                                    .iosSpringClick {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        val nextTotal = (totalMins + 5).coerceAtMost(12 * 60 + 55)
-                                        onSetHours(nextTotal / 60)
-                                        onSetMinutes(nextTotal % 60)
-                                    }
-                                    .testTag("quick_plus_5m_button"),
-                                shape = RoundedCornerShape(13.dp),
-                                color = palette.emeraldContainer.copy(alpha = 0.78f),
-                                border = BorderStroke(1.dp, palette.emerald.copy(alpha = 0.45f))
-                            ) {
-                                Box(
-                                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "+5m",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = palette.emerald
-                                    )
-                                }
-                            }
-                        }
-
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Schedule,
-                                contentDescription = null,
-                                tint = palette.gold,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(5.dp))
                             Text(
-                                text = "Drag ring or tap preset • Ends $endTimeLabel",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = palette.inkSecondary,
-                                textAlign = TextAlign.Center
+                                text = "Ends $endTimeLabel",
+                                fontSize = (11.5f / fontScale.coerceAtLeast(1f)).coerceIn(9.5f, 12f).sp,
+                                color = palette.gold,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
                             )
                         }
 
-                        // 1-Tap Inline Pomodoro Rhythm Chip (always accessible without expanding drawer)
-                        Surface(
-                            modifier = Modifier
-                                .heightIn(min = 34.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .iosSpringClick {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onTogglePomodoro(!uiState.pomodoroEnabled)
-                                },
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (uiState.pomodoroEnabled) {
-                                palette.goldContainer.copy(alpha = 0.70f)
-                            } else {
-                                palette.elevated.copy(alpha = 0.75f)
-                            },
-                            border = BorderStroke(
-                                1.dp,
-                                if (uiState.pomodoroEnabled) palette.gold.copy(alpha = 0.50f) else palette.border
-                            )
+                        // Full-width symmetric 4-button nudge bar: [-5m] [-1m] [+1m] [+5m]
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = if (uiState.pomodoroEnabled) {
-                                        "Pomodoro Rhythm ON • ${uiState.pomodoroWorkMinutes}m Focus / ${uiState.pomodoroBreakMinutes}m Forest Break"
+                            TimeNudgeChip(
+                                label = "-5m",
+                                enabled = totalMins > 1,
+                                isAccent = false,
+                                fontScale = fontScale,
+                                testTag = "quick_minus_5m_button",
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    val nextTotal = if (totalMins > 5) totalMins - 5 else 1
+                                    applyTotalMinutes(nextTotal)
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                            TimeNudgeChip(
+                                label = "-1m",
+                                enabled = totalMins > 1,
+                                isAccent = false,
+                                fontScale = fontScale,
+                                testTag = "quick_minus_1m_button",
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    applyTotalMinutes((totalMins - 1).coerceAtLeast(1))
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                            TimeNudgeChip(
+                                label = "+1m",
+                                enabled = totalMins < 12 * 60 + 55,
+                                isAccent = true,
+                                fontScale = fontScale,
+                                testTag = "quick_plus_1m_button",
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    applyTotalMinutes((totalMins + 1).coerceAtMost(12 * 60 + 55))
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                            TimeNudgeChip(
+                                label = "+5m",
+                                enabled = totalMins < 12 * 60 + 55,
+                                isAccent = true,
+                                fontScale = fontScale,
+                                testTag = "quick_plus_5m_button",
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    val nextTotal = if (totalMins == 1) {
+                                        5
                                     } else {
-                                        "Continuous Deep Focus • Tap to enable Pomodoro Breaks"
+                                        (totalMins + 5).coerceAtMost(12 * 60 + 55)
+                                    }
+                                    applyTotalMinutes(nextTotal)
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+
+                        // 1. Duration Presets (25m, 45m, 50m, 1h 30m, 2h) — Single clean row with adaptive font
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            STUDY_PRESETS.forEach { preset ->
+                                PresetOptionPill(
+                                    preset = preset,
+                                    selected = uiState.selectedHours == preset.hours &&
+                                        uiState.selectedMinutes == preset.minutes,
+                                    fontScale = fontScale,
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onApplyPreset(
+                                            preset.hours,
+                                            preset.minutes,
+                                            preset.workMin,
+                                            preset.breakMin
+                                        )
                                     },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (uiState.pomodoroEnabled) palette.gold else palette.inkSecondary,
-                                    textAlign = TextAlign.Center
+                                    modifier = Modifier.weight(1f)
                                 )
                             }
                         }
-                    }
 
-                    // 1. Duration Presets (25m, 45m, 50m, 1h 30m, 2h) — Responsive, Zero Horizontal Overflow
-                    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                        val wrapPresets = maxWidth < 330.dp || fontScale >= 1.25f
-                        if (wrapPresets) {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                STUDY_PRESETS.chunked(3).forEach { rowPresets ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        rowPresets.forEach { preset ->
-                                            PresetOptionPill(
-                                                preset = preset,
-                                                selected = uiState.selectedHours == preset.hours &&
-                                                    uiState.selectedMinutes == preset.minutes,
-                                                onClick = {
-                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    onApplyPreset(
-                                                        preset.hours,
-                                                        preset.minutes,
-                                                        preset.workMin,
-                                                        preset.breakMin
-                                                    )
-                                                },
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                        }
-                                    }
+                        // 1-Tap Inline Pomodoro Rhythm Chip (single source of truth for Pomodoro toggle)
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 42.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .iosSpringClick {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onTogglePomodoro(!uiState.pomodoroEnabled)
                                 }
-                            }
-                        } else {
+                                .testTag("pomodoro_toggle"),
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (uiState.pomodoroEnabled) {
+                                palette.goldContainer.copy(alpha = 0.56f)
+                            } else {
+                                palette.elevated.copy(alpha = 0.72f)
+                            },
+                            border = BorderStroke(
+                                1.dp,
+                                if (uiState.pomodoroEnabled) {
+                                    palette.gold.copy(alpha = 0.36f)
+                                } else {
+                                    palette.border.copy(alpha = 0.60f)
+                                }
+                            )
+                        ) {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                STUDY_PRESETS.forEach { preset ->
-                                    PresetOptionPill(
-                                        preset = preset,
-                                        selected = uiState.selectedHours == preset.hours &&
-                                            uiState.selectedMinutes == preset.minutes,
-                                        onClick = {
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            onApplyPreset(
-                                                preset.hours,
-                                                preset.minutes,
-                                                preset.workMin,
-                                                preset.breakMin
-                                            )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Schedule,
+                                        contentDescription = null,
+                                        tint = if (uiState.pomodoroEnabled) palette.gold else palette.inkSecondary,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(7.dp))
+                                    Text(
+                                        text = if (uiState.pomodoroEnabled) {
+                                            "Pomodoro • ${uiState.pomodoroWorkMinutes}m / ${uiState.pomodoroBreakMinutes}m"
+                                        } else {
+                                            "Continuous Focus"
                                         },
-                                        modifier = Modifier.weight(1f)
+                                        fontSize = (11.5f / fontScale.coerceAtLeast(1f)).coerceIn(9.5f, 12f).sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (uiState.pomodoroEnabled) palette.inkPrimary else palette.inkSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (uiState.pomodoroEnabled) {
+                                        palette.gold.copy(alpha = 0.22f)
+                                    } else {
+                                        palette.surface.copy(alpha = 0.85f)
+                                    }
+                                ) {
+                                    Text(
+                                        text = if (uiState.pomodoroEnabled) "ON" else "OFF",
+                                        fontSize = (10f / fontScale.coerceAtLeast(1f)).coerceIn(8.8f, 10.5f).sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (uiState.pomodoroEnabled) palette.gold else palette.inkSecondary,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                     )
                                 }
                             }
                         }
                     }
 
-                    // 2. Hours and Minutes Steppers + Pomodoro Interval Toggle
+                    // 2. Hours and Minutes Steppers + Pomodoro Interval Toggle (Expandable via H:M or tapping time)
                     AnimatedVisibility(
                         visible = showCustomTimerControls,
                         enter = expandVertically() + fadeIn(),
@@ -768,20 +819,12 @@ fun FocusSanctuaryScreen(
                                             value = uiState.selectedMinutes,
                                             label = "Minutes",
                                             onDecrement = {
-                                                val next = if (uiState.selectedMinutes % 5 == 0) {
-                                                    uiState.selectedMinutes - 5
-                                                } else {
-                                                    uiState.selectedMinutes - 1
-                                                }
-                                                onSetMinutes(next.coerceAtLeast(0))
+                                                val next = (uiState.selectedMinutes - 1).coerceAtLeast(0)
+                                                onSetMinutes(next)
                                             },
                                             onIncrement = {
-                                                val next = if (uiState.selectedMinutes % 5 == 0) {
-                                                    uiState.selectedMinutes + 5
-                                                } else {
-                                                    uiState.selectedMinutes + 1
-                                                }
-                                                onSetMinutes(next.coerceAtMost(55))
+                                                val next = (uiState.selectedMinutes + 1).coerceAtMost(59)
+                                                onSetMinutes(next)
                                             },
                                             decrementTag = "minutes_minus_button",
                                             incrementTag = "minutes_plus_button",
@@ -806,20 +849,12 @@ fun FocusSanctuaryScreen(
                                             value = uiState.selectedMinutes,
                                             label = "Minutes",
                                             onDecrement = {
-                                                val next = if (uiState.selectedMinutes % 5 == 0) {
-                                                    uiState.selectedMinutes - 5
-                                                } else {
-                                                    uiState.selectedMinutes - 1
-                                                }
-                                                onSetMinutes(next.coerceAtLeast(0))
+                                                val next = (uiState.selectedMinutes - 1).coerceAtLeast(0)
+                                                onSetMinutes(next)
                                             },
                                             onIncrement = {
-                                                val next = if (uiState.selectedMinutes % 5 == 0) {
-                                                    uiState.selectedMinutes + 5
-                                                } else {
-                                                    uiState.selectedMinutes + 1
-                                                }
-                                                onSetMinutes(next.coerceAtMost(55))
+                                                val next = (uiState.selectedMinutes + 1).coerceAtMost(59)
+                                                onSetMinutes(next)
                                             },
                                             decrementTag = "minutes_minus_button",
                                             incrementTag = "minutes_plus_button",
@@ -829,265 +864,12 @@ fun FocusSanctuaryScreen(
                                 }
                             }
 
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .clickable { onTogglePomodoro(!uiState.pomodoroEnabled) },
-                                shape = RoundedCornerShape(18.dp),
-                                color = palette.elevated.copy(alpha = 0.85f),
-                                border = BorderStroke(1.dp, palette.border)
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "Pomodoro Intervals",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = palette.inkPrimary
-                                        )
-                                        Text(
-                                            text = "${uiState.pomodoroWorkMinutes}m focus • ${uiState.pomodoroBreakMinutes}m rest",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = palette.inkSecondary
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Switch(
-                                        checked = uiState.pomodoroEnabled,
-                                        onCheckedChange = onTogglePomodoro,
-                                        modifier = Modifier.testTag("pomodoro_toggle"),
-                                        colors = SwitchDefaults.colors(
-                                            checkedThumbColor = Color.White,
-                                            checkedTrackColor = palette.accent
-                                        )
-                                    )
-                                }
-                            }
                         }
                     }
 
-                    // 5. Task Selection Card (Unclipped text, full area clickable, proper alignment)
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
-                            .iosSpringClick(onClick = onOpenTasksTab)
-                            .testTag("sanctuary_task_selector"),
-                        shape = RoundedCornerShape(18.dp),
-                        color = palette.elevated.copy(alpha = 0.85f),
-                        border = BorderStroke(1.dp, palette.border)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(palette.gold.copy(alpha = 0.16f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.FactCheck,
-                                    contentDescription = null,
-                                    tint = palette.gold,
-                                    modifier = Modifier.size(19.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "ACTIVE STUDY TASK",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = palette.inkSecondary,
-                                    letterSpacing = 0.9.sp
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = selectedTask?.title ?: "Tap to select or add a study task",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = if (selectedTask != null) FontWeight.SemiBold else FontWeight.Medium,
-                                    color = if (selectedTask != null) palette.inkPrimary else palette.inkSecondary,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            if (activeTasks.size > 1) {
-                                Surface(
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(CircleShape)
-                                        .iosSpringClick {
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            val currIdx = activeTasks.indexOfFirst { it.id == selectedTask?.id }
-                                            val nextTask = activeTasks[(currIdx + 1) % activeTasks.size]
-                                            onSelectTask(nextTask.id)
-                                        },
-                                    shape = CircleShape,
-                                    color = palette.surface,
-                                    border = BorderStroke(1.dp, palette.border)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.SwapHoriz,
-                                            contentDescription = "Switch task",
-                                            tint = palette.accent,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                }
-                            } else {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                                    contentDescription = "Open tasks",
-                                    tint = palette.inkSecondary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    // 4. Optimized Statistics & App Shield Card
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
-                            .iosSpringClick(onClick = onOpenAppsTab)
-                            .testTag("sanctuary_stats_card"),
-                        shape = RoundedCornerShape(18.dp),
-                        color = palette.elevated.copy(alpha = 0.85f),
-                        border = BorderStroke(1.dp, palette.border)
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(36.dp)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(palette.emerald.copy(alpha = 0.16f)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Shield,
-                                            contentDescription = null,
-                                            tint = palette.emerald,
-                                            modifier = Modifier.size(19.dp)
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "APP SHIELD & TODAY'S USAGE",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = palette.inkSecondary,
-                                            letterSpacing = 0.9.sp
-                                        )
-                                        Spacer(modifier = Modifier.height(2.dp))
-                                        Text(
-                                            text = "${todayMinutes}m focused today • $todaySessions sessions",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = palette.inkPrimary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.width(8.dp))
-
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = palette.accent.copy(alpha = 0.18f),
-                                    border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.45f))
-                                ) {
-                                    Text(
-                                        text = "Manage",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = palette.accent,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                    )
-                                }
-                            }
-
-                            FlowRow(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = palette.emeraldContainer.copy(alpha = 0.75f)
-                                ) {
-                                    Text(
-                                        text = "${uiState.allowedAppsCount} Allowed",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = palette.emerald,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                    )
-                                }
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = palette.coralContainer.copy(alpha = 0.75f)
-                                ) {
-                                    Text(
-                                        text = "${uiState.blockedAppsCount} Blocked",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = palette.coral,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                    )
-                                }
-                                Surface(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .clickable(onClick = onOpenInsightsTab)
-                                        .testTag("sanctuary_open_insights_chip"),
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = palette.accent.copy(alpha = 0.16f),
-                                    border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.40f))
-                                ) {
-                                    Text(
-                                        text = "View Trends →",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = palette.accent,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // 3. Bottom Action Button ("Plant & Start Focus") — Always 100% Accessible
+                    // 3. Primary Action Button ("Start Focus") — Prominent, clean & zoom-safe
                     FocusGradientButton(
-                        text = "Plant & Start Focus",
+                        text = "Start Focus • ${formatHoursMinutes(uiState.selectedHours, uiState.selectedMinutes)}",
                         onClick = {
                             if (uiState.permissions.allRequiredGranted) {
                                 showConfirmStartDialog = true
@@ -1098,20 +880,145 @@ fun FocusSanctuaryScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("start_focus_button"),
-                        accentGradient = listOf(palette.emerald, palette.accentDeep, palette.gold.copy(alpha = 0.88f)),
+                        accentGradient = listOf(palette.emerald, palette.accent, palette.accentDeep),
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Rounded.Lock,
                                 contentDescription = null,
                                 tint = Color.White,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(19.dp)
                             )
                         }
                     )
+
+                    // 4. Compact Task & App Shield Quick Strip
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        // Task Selector Pill
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 52.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .iosSpringClick(onClick = onOpenTasksTab)
+                                .testTag("sanctuary_task_selector"),
+                            shape = RoundedCornerShape(14.dp),
+                            color = palette.elevated.copy(alpha = 0.78f),
+                            border = BorderStroke(1.dp, palette.border.copy(alpha = 0.60f))
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 11.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.FactCheck,
+                                    contentDescription = null,
+                                    tint = palette.gold,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "STUDY TASK",
+                                        fontSize = (9f / fontScale.coerceAtLeast(1f)).coerceIn(7.8f, 9f).sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = palette.inkSecondary,
+                                        letterSpacing = 0.6.sp,
+                                        maxLines = 1
+                                    )
+                                    Text(
+                                        text = selectedTask?.title ?: "Select task",
+                                        fontSize = (11.5f / fontScale.coerceAtLeast(1f)).coerceIn(9.5f, 11.8f).sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = palette.inkPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (activeTasks.size > 1) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(30.dp)
+                                            .clip(CircleShape)
+                                            .clickable {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                val currIdx = activeTasks.indexOfFirst { it.id == selectedTask?.id }
+                                                val nextTask = activeTasks[(currIdx + 1) % activeTasks.size]
+                                                onSelectTask(nextTask.id)
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.SwapHoriz,
+                                            contentDescription = "Switch task",
+                                            tint = palette.accent,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // App Shield Pill
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 52.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .iosSpringClick(onClick = onOpenAppsTab)
+                                .testTag("sanctuary_stats_card"),
+                            shape = RoundedCornerShape(14.dp),
+                            color = palette.elevated.copy(alpha = 0.78f),
+                            border = BorderStroke(1.dp, palette.border.copy(alpha = 0.60f))
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 11.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Shield,
+                                    contentDescription = null,
+                                    tint = palette.emerald,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "APP SHIELD",
+                                        fontSize = (9f / fontScale.coerceAtLeast(1f)).coerceIn(7.8f, 9f).sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = palette.inkSecondary,
+                                        letterSpacing = 0.6.sp,
+                                        maxLines = 1
+                                    )
+                                    Text(
+                                        text = "${uiState.allowedAppsCount} Allowed • ${uiState.blockedAppsCount} Blocked",
+                                        fontSize = (11f / fontScale.coerceAtLeast(1f)).coerceIn(9.2f, 11.4f).sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = palette.inkPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                    contentDescription = "Manage Shield",
+                                    tint = palette.inkSecondary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(8.dp))
         }
     }
 
@@ -1223,60 +1130,96 @@ fun FocusSanctuaryScreen(
 }
 
 @Composable
-private fun DailyFocusGoalRingBadge(
-    progress: Float,
-    todayMinutes: Int
+private fun CompactForestStatTile(
+    value: String,
+    label: String,
+    accentColor: Color,
+    fontScale: Float,
+    modifier: Modifier = Modifier
 ) {
     val palette = LocalFocusPalette.current
-    val clamped = progress.coerceIn(0f, 1f)
-    val percent = (clamped * 100f).toInt()
-    Box(
-        modifier = Modifier
-            .size(48.dp)
-            .testTag("daily_focus_goal_ring"),
-        contentAlignment = Alignment.Center
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(12.dp),
+        color = palette.elevated.copy(alpha = 0.68f),
+        border = BorderStroke(1.dp, palette.border.copy(alpha = 0.50f))
     ) {
-        androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
-            val stroke = 4.2.dp.toPx()
-            drawArc(
-                color = palette.emerald.copy(alpha = 0.16f),
-                startAngle = -90f,
-                sweepAngle = 360f,
-                useCenter = false,
-                style = androidx.compose.ui.graphics.drawscope.Stroke(
-                    width = stroke,
-                    cap = androidx.compose.ui.graphics.StrokeCap.Round
-                )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Text(
+                text = value,
+                fontFamily = JetBrainsMonoFamily,
+                fontSize = (13.5f / fontScale.coerceAtLeast(1f)).coerceIn(10.5f, 14f).sp,
+                fontWeight = FontWeight.Bold,
+                color = accentColor,
+                maxLines = 1
             )
-            drawArc(
-                brush = Brush.sweepGradient(
-                    0.0f to palette.emerald,
-                    0.7f to palette.accent,
-                    1.0f to palette.gold
-                ),
-                startAngle = -90f,
-                sweepAngle = (360f * clamped).coerceAtLeast(8f),
-                useCenter = false,
-                style = androidx.compose.ui.graphics.drawscope.Stroke(
-                    width = stroke,
-                    cap = androidx.compose.ui.graphics.StrokeCap.Round
-                )
+            Spacer(modifier = Modifier.width(5.dp))
+            Text(
+                text = label,
+                fontSize = (10.5f / fontScale.coerceAtLeast(1f)).coerceIn(8.8f, 11f).sp,
+                fontWeight = FontWeight.Medium,
+                color = palette.inkSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    }
+}
+
+@Composable
+private fun TimeNudgeChip(
+    label: String,
+    enabled: Boolean,
+    isAccent: Boolean,
+    fontScale: Float,
+    testTag: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalFocusPalette.current
+    Surface(
+        modifier = modifier
+            .heightIn(min = 44.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .then(if (enabled) Modifier.iosSpringClick(onClick = onClick) else Modifier)
+            .testTag(testTag),
+        shape = RoundedCornerShape(14.dp),
+        color = when {
+            !enabled -> palette.elevated.copy(alpha = 0.30f)
+            isAccent -> palette.emeraldContainer.copy(alpha = 0.72f)
+            else -> palette.elevated.copy(alpha = 0.85f)
+        },
+        border = BorderStroke(
+            1.dp,
+            when {
+                !enabled -> palette.border.copy(alpha = 0.25f)
+                isAccent -> palette.emerald.copy(alpha = 0.36f)
+                else -> palette.border.copy(alpha = 0.65f)
+            }
+        )
+    ) {
+        Box(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+            contentAlignment = Alignment.Center
+        ) {
             Text(
-                text = if (todayMinutes > 0) "${percent}%" else "0%",
+                text = label,
                 fontFamily = JetBrainsMonoFamily,
-                fontSize = 10.sp,
+                fontSize = (13f / fontScale.coerceAtLeast(1f)).coerceIn(10.5f, 13.5f).sp,
                 fontWeight = FontWeight.Bold,
-                color = if (clamped >= 1f) palette.gold else palette.inkPrimary
-            )
-            Text(
-                text = "GOAL",
-                fontSize = 7.sp,
-                fontWeight = FontWeight.Bold,
-                color = palette.emerald,
-                letterSpacing = 0.5.sp
+                color = when {
+                    !enabled -> palette.inkSecondary.copy(alpha = 0.38f)
+                    isAccent -> palette.emerald
+                    else -> palette.inkPrimary
+                },
+                maxLines = 1,
+                softWrap = false
             )
         }
     }
@@ -1286,49 +1229,51 @@ private fun DailyFocusGoalRingBadge(
 private fun PresetOptionPill(
     preset: StudyPreset,
     selected: Boolean,
+    fontScale: Float = 1f,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalFocusPalette.current
     Surface(
         modifier = modifier
-            .heightIn(min = 46.dp)
-            .clip(RoundedCornerShape(15.dp))
+            .heightIn(min = 44.dp)
+            .clip(RoundedCornerShape(14.dp))
             .iosSpringClick(onClick = onClick)
             .testTag("preset_${preset.hours}_${preset.minutes}"),
-        shape = RoundedCornerShape(15.dp),
+        shape = RoundedCornerShape(14.dp),
         color = if (selected) {
-            palette.emeraldContainer.copy(alpha = 0.92f)
+            palette.emeraldContainer.copy(alpha = 0.88f)
         } else {
-            palette.elevated.copy(alpha = 0.85f)
+            palette.elevated.copy(alpha = 0.72f)
         },
         border = BorderStroke(
-            width = if (selected) 1.3.dp else 1.dp,
-            color = if (selected) palette.gold.copy(alpha = 0.80f) else palette.border
+            width = if (selected) 1.25.dp else 1.dp,
+            color = if (selected) palette.gold.copy(alpha = 0.68f) else palette.border.copy(alpha = 0.55f)
         )
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 7.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
             Text(
                 text = preset.label,
-                style = MaterialTheme.typography.labelMedium,
+                fontSize = (11.5f / fontScale.coerceAtLeast(1f)).coerceIn(9.2f, 12f).sp,
                 fontWeight = FontWeight.Bold,
-                color = if (selected) palette.inkPrimary else palette.inkPrimary.copy(alpha = 0.90f),
+                color = if (selected) palette.inkPrimary else palette.inkPrimary.copy(alpha = 0.88f),
                 textAlign = TextAlign.Center,
                 maxLines = 1,
+                softWrap = false,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = preset.cycleBadge,
-                style = MaterialTheme.typography.labelSmall,
-                fontSize = 9.sp,
+                fontSize = (8.8f / fontScale.coerceAtLeast(1f)).coerceIn(7.4f, 9f).sp,
                 fontWeight = FontWeight.SemiBold,
                 color = if (selected) palette.gold else palette.inkSecondary,
                 textAlign = TextAlign.Center,
-                maxLines = 1
+                maxLines = 1,
+                softWrap = false
             )
         }
     }

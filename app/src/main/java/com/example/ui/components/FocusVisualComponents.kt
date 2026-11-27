@@ -118,10 +118,10 @@ fun FocusAtmosphereBackground(
     content: @Composable () -> Unit
 ) {
     val palette = LocalFocusPalette.current
-    val topGlowAlpha = if (palette.isLight) 0.16f else 0.22f
-    val bottomGlowAlpha = if (palette.isLight) 0.10f else 0.13f
-    val topColor = (if (isLockedMode) palette.coral else palette.accent).copy(alpha = topGlowAlpha)
-    val bottomColor = (if (isLockedMode) palette.accent else palette.coral).copy(alpha = bottomGlowAlpha)
+    val topGlowAlpha = if (palette.isLight) 0.14f else 0.18f
+    val bottomGlowAlpha = if (palette.isLight) 0.08f else 0.09f
+    val topColor = (if (isLockedMode) palette.emerald else palette.accent).copy(alpha = topGlowAlpha)
+    val bottomColor = (if (isLockedMode) palette.accent else palette.gold).copy(alpha = bottomGlowAlpha)
 
     Box(
         modifier = modifier
@@ -181,16 +181,16 @@ fun GlassObsidianCard(
         if (accentBorderColor != null) {
             Brush.verticalGradient(
                 listOf(
-                    accentBorderColor.copy(alpha = 0.68f),
-                    accentBorderColor.copy(alpha = 0.22f)
+                    accentBorderColor.copy(alpha = 0.50f),
+                    accentBorderColor.copy(alpha = 0.14f)
                 )
             )
         } else {
             Brush.verticalGradient(
                 listOf(
-                    palette.specularBorder,
-                    palette.border.copy(alpha = if (palette.isLight) 0.85f else 0.55f),
-                    palette.border.copy(alpha = if (palette.isLight) 0.45f else 0.24f)
+                    palette.specularBorder.copy(alpha = if (palette.isLight) 0.85f else 0.26f),
+                    palette.border.copy(alpha = if (palette.isLight) 0.72f else 0.42f),
+                    palette.border.copy(alpha = if (palette.isLight) 0.36f else 0.16f)
                 )
             )
         }
@@ -200,15 +200,15 @@ fun GlassObsidianCard(
         if (palette.isLight) {
             Brush.verticalGradient(
                 listOf(
-                    baseColor.copy(alpha = 0.96f),
-                    baseColor.copy(alpha = 0.86f)
+                    baseColor.copy(alpha = 0.98f),
+                    baseColor.copy(alpha = 0.90f)
                 )
             )
         } else {
             Brush.verticalGradient(
                 listOf(
-                    palette.glassHighlight.copy(alpha = 0.52f),
-                    baseColor.copy(alpha = 0.92f)
+                    palette.glassHighlight.copy(alpha = 0.38f),
+                    baseColor.copy(alpha = 0.94f)
                 )
             )
         }
@@ -659,17 +659,26 @@ fun FocusGradientButton(
 
     Box(
         modifier = modifier
-            .heightIn(min = 56.dp)
-            .iosSpringClick(enabled = enabled, pressedScale = 0.96f) {
+            .heightIn(min = 54.dp)
+            .iosSpringClick(enabled = enabled, pressedScale = 0.97f) {
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 onClick()
             }
             .clip(shape)
             .background(brush)
             .border(
-                1.dp,
-                if (enabled) Color.White.copy(alpha = 0.28f) else Color.Transparent,
-                shape
+                width = 1.dp,
+                brush = if (enabled) {
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.34f),
+                            Color.White.copy(alpha = 0.06f)
+                        )
+                    )
+                } else {
+                    Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
+                },
+                shape = shape
             )
             .padding(horizontal = 20.dp, vertical = 14.dp),
         contentAlignment = Alignment.Center

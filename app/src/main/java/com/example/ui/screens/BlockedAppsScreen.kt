@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -64,12 +65,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.AppIconCache
 import com.example.data.InstalledAppInfo
 import com.example.ui.components.GlassObsidianCard
@@ -193,9 +196,9 @@ fun BlockedAppsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 600.dp)
-                .padding(horizontal = 20.dp),
+                .padding(horizontal = 18.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(top = 14.dp, bottom = 26.dp)
+            contentPadding = PaddingValues(top = 12.dp, bottom = 26.dp)
         ) {
             // Header + Quick Link to Settings
             item(key = "shield_header") {
@@ -206,21 +209,22 @@ fun BlockedAppsScreen(
                 ) {
                     Column(
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
                             text = "App Shield",
-                            style = MaterialTheme.typography.headlineLarge,
-                            color = palette.inkPrimary
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.inkPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = if (uiState.allowedAppsCount == 0) {
-                                "${uiState.installedApps.size} apps blocked • Turn ON any app to allow"
-                            } else {
-                                "${uiState.blockedAppsCount} blocked • ${uiState.allowedAppsCount} allowed • Calls allowed"
-                            },
+                            text = "${uiState.blockedAppsCount} blocked • ${uiState.allowedAppsCount} allowed",
                             style = MaterialTheme.typography.bodySmall,
-                            color = palette.inkSecondary
+                            color = palette.inkSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
 
@@ -650,11 +654,13 @@ private fun StatusSegmentChip(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalFocusPalette.current
+    val fontScale = LocalDensity.current.fontScale
     Box(
         modifier = modifier
+            .heightIn(min = 42.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(
-                if (selected) selectedColor.copy(alpha = if (palette.isLight) 0.18f else 0.28f)
+                if (selected) selectedColor.copy(alpha = if (palette.isLight) 0.18f else 0.26f)
                 else Color.Transparent
             )
             .iosSpringClick(onClick = onClick)
@@ -663,7 +669,7 @@ private fun StatusSegmentChip(
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelMedium,
+            fontSize = (12f / fontScale.coerceAtLeast(1f)).coerceIn(9.8f, 12.5f).sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             color = if (selected) {
                 if (palette.isLight) selectedColor else palette.inkPrimary
@@ -696,15 +702,15 @@ private fun InstalledAppAllowRow(
 
     val containerColor = remember(app.isAllowed, palette) {
         if (app.isAllowed) {
-            palette.emeraldContainer.copy(alpha = if (palette.isLight) 0.72f else 0.45f)
+            palette.emeraldContainer.copy(alpha = if (palette.isLight) 0.70f else 0.42f)
         } else {
-            palette.surface.copy(alpha = if (palette.isLight) 0.92f else 0.88f)
+            palette.surface.copy(alpha = if (palette.isLight) 0.94f else 0.90f)
         }
     }
     val borderStroke = remember(app.isAllowed, palette) {
         BorderStroke(
             1.dp,
-            if (app.isAllowed) palette.emerald.copy(alpha = 0.55f) else palette.border
+            if (app.isAllowed) palette.emerald.copy(alpha = 0.36f) else palette.border.copy(alpha = 0.55f)
         )
     }
 

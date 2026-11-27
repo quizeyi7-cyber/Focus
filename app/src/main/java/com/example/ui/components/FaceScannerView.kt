@@ -190,9 +190,12 @@ fun FaceScannerView(
     var isSuccessState by remember(mode) { mutableStateOf(false) }
     var cameraError by remember(mode) { mutableStateOf<String?>(null) }
     var activeStepIndex by remember(mode) { mutableIntStateOf(0) }
+    var cameraRetryNonce by remember(mode) { mutableIntStateOf(0) }
 
     val session = remember(mode) { FaceScanSessionState(mode) }
     val cameraProviderRef = remember(mode) { AtomicReference<ProcessCameraProvider?>(null) }
+    val previewViewRef = remember(mode) { AtomicReference<PreviewView?>(null) }
+    val rebindCameraRef = remember(mode) { AtomicReference<(() -> Unit)?>(null) }
     val analysisExecutor = remember(mode) { Executors.newSingleThreadExecutor() }
 
     val faceDetector = remember(mode) {
@@ -209,11 +212,19 @@ fun FaceScannerView(
 
     DisposableEffect(lifecycleOwner, mode) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP || event == Lifecycle.Event.ON_DESTROY) {
-                try {
-                    cameraProviderRef.get()?.unbindAll()
-                } catch (_: Exception) {
+            when (event) {
+                Lifecycle.Event.ON_START -> {
+                    if (!session.isDisposed.get() && !session.isCompleted.get()) {
+                        rebindCameraRef.get()?.invoke()
+                    }
                 }
+                Lifecycle.Event.ON_STOP, Lifecycle.Event.ON_DESTROY -> {
+                    try {
+                        cameraProviderRef.get()?.unbindAll()
+                    } catch (_: Exception) {
+                    }
+                }
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -323,7 +334,8 @@ fun FaceScannerView(
                 if (cameraError != null) {
                     Column(
                         modifier = Modifier.padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.FaceRetouchingNatural,
@@ -331,15 +343,25 @@ fun FaceScannerView(
                             tint = palette.coral,
                             modifier = Modifier.size(44.dp)
                         )
-                        Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = "Camera unavailable",
+                            text = cameraError ?: "Camera unavailable",
                             style = MaterialTheme.typography.titleSmall,
                             color = palette.inkPrimary,
                             textAlign = TextAlign.Center
                         )
+                        FocusGradientButton(
+                            text = "Retry Camera",
+                            onClick = {
+                                cameraError = null
+                                cameraRetryNonce++
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth(0.75f)
+                                .testTag("retry_camera_button")
+                        )
                     }
                 } else {
+                    androidx.compose.runtime.key(cameraRetryNonce) {
                     AndroidView(
                         modifier = Modifier.fillMaxSize(),
                         factory = { ctx ->
@@ -347,18 +369,20 @@ fun FaceScannerView(
                                 scaleType = PreviewView.ScaleType.FILL_CENTER
                                 implementationMode = PreviewView.ImplementationMode.COMPATIBLE
                             }
-                            val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
-                            cameraProviderFuture.addListener(
-                                {
-                                    if (session.isDisposed.get()) return@addListener
-                                    try {
-                                        val cameraProvider = cameraProviderFuture.get()
+                            previewViewRef.set(previewView)
+                            val bindCamera: () -> Unit = {
+                                val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
+                                cameraProviderFuture.addListener(
+                                    {
                                         if (session.isDisposed.get()) return@addListener
-                                        cameraProviderRef.set(cameraProvider)
+                                        try {
+                                            val cameraProvider = cameraProviderFuture.get()
+                                            if (session.isDisposed.get()) return@addListener
+                                            cameraProviderRef.set(cameraProvider)
 
-                                        val preview = Preview.Builder().build().also {
-                                            it.surfaceProvider = previewView.surfaceProvider
-                                        }
+                                            val preview = Preview.Builder().build().also {
+                                                it.surfaceProvider = previewView.surfaceProvider
+                                            }
 
                                         val resolutionSelector = ResolutionSelector.Builder()
                                             .setResolutionStrategy(
@@ -496,27 +520,34 @@ fun FaceScannerView(
                                                 }
                                         }
 
-                                        val selector = if (cameraProvider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA)) {
-                                            CameraSelector.DEFAULT_FRONT_CAMERA
-                                        } else {
-                                            CameraSelector.DEFAULT_BACK_CAMERA
-                                        }
+                                            val selector = when {
+                                                runCatching { cameraProvider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA) }.getOrDefault(false) ->
+                                                    CameraSelector.DEFAULT_FRONT_CAMERA
+                                                runCatching { cameraProvider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA) }.getOrDefault(false) ->
+                                                    CameraSelector.DEFAULT_BACK_CAMERA
+                                                else -> CameraSelector.Builder().build()
+                                            }
 
-                                        cameraProvider.unbindAll()
-                                        if (!session.isDisposed.get() &&
-                                            lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
-                                        ) {
-                                            cameraProvider.bindToLifecycle(lifecycleOwner, selector, preview, analysis)
+                                            cameraProvider.unbindAll()
+                                            if (!session.isDisposed.get() &&
+                                                lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+                                            ) {
+                                                cameraProvider.bindToLifecycle(lifecycleOwner, selector, preview, analysis)
+                                                cameraError = null
+                                            }
+                                        } catch (_: Exception) {
+                                            cameraError = "Camera unavailable"
                                         }
-                                    } catch (_: Exception) {
-                                        cameraError = "Camera unavailable"
-                                    }
-                                },
-                                ContextCompat.getMainExecutor(ctx)
-                            )
+                                    },
+                                    ContextCompat.getMainExecutor(ctx)
+                                )
+                            }
+                            rebindCameraRef.set(bindCamera)
+                            bindCamera()
                             previewView
                         }
                     )
+                    }
 
                     // Precision Biometric Reticle + Subtle Holographic Animated Face Mesh Overlay
                     Canvas(modifier = Modifier.fillMaxSize()) {

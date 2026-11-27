@@ -34,7 +34,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoGraph
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.FactCheck
@@ -69,6 +68,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -258,7 +258,7 @@ fun InsightsScreen(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Focus Analytics",
+                            text = "Insights",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             color = palette.inkPrimary,
@@ -266,7 +266,7 @@ fun InsightsScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Daily Focus Trends & Task Completion Rates",
+                            text = "Forest & Trends",
                             style = MaterialTheme.typography.bodySmall,
                             color = palette.inkSecondary,
                             maxLines = 1,
@@ -373,8 +373,7 @@ fun InsightsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("personal_forest_sanctuary_card"),
-                    cornerRadius = 24.dp,
-                    accentBorderColor = palette.emerald.copy(alpha = 0.45f)
+                    cornerRadius = 24.dp
                 ) {
                     Column(
                         modifier = Modifier
@@ -389,7 +388,7 @@ fun InsightsScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "PERSONAL FOREST SANCTUARY",
+                                    text = "PERSONAL FOREST",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = palette.emerald,
@@ -397,26 +396,29 @@ fun InsightsScreen(
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = "$totalHealthyTrees Healthy Trees • $allTimeHoursText Total Focus • ${activeStreakDays}d Streak",
+                                    text = "$totalHealthyTrees Trees • $allTimeHoursText • ${activeStreakDays}d Streak",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = palette.inkPrimary
+                                    color = palette.inkPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
+                            Spacer(modifier = Modifier.width(8.dp))
                             Surface(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(12.dp))
                                     .iosSpringClick(onClick = onOpenFocusTab),
                                 shape = RoundedCornerShape(12.dp),
-                                color = palette.goldContainer.copy(alpha = 0.85f),
-                                border = BorderStroke(1.dp, palette.gold.copy(alpha = 0.55f))
+                                color = palette.goldContainer.copy(alpha = 0.78f),
+                                border = BorderStroke(1.dp, palette.gold.copy(alpha = 0.42f))
                             ) {
                                 Text(
-                                    text = "+ Plant Tree",
+                                    text = "+ Plant",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = palette.gold,
-                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
                                 )
                             }
                         }
@@ -816,7 +818,7 @@ fun InsightsScreen(
                 }
             }
 
-            // 3. Recent Focus Sessions Log Summary
+            // 3. Recent Focus Sessions Log Summary (shown once sessions exist; Personal Forest card handles empty state)
             if (sessions.isNotEmpty()) {
                 GlassObsidianCard(
                     modifier = Modifier.fillMaxWidth(),
@@ -840,63 +842,6 @@ fun InsightsScreen(
                         }
                     }
                 }
-            } else {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
-                        .iosSpringClick(onClick = onOpenFocusTab),
-                    shape = RoundedCornerShape(20.dp),
-                    color = palette.elevated.copy(alpha = 0.85f),
-                    border = BorderStroke(1.dp, palette.border)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.AutoGraph,
-                                contentDescription = null,
-                                tint = palette.accent,
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Start a Focus Session to build your trend",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = palette.inkPrimary
-                                )
-                                Text(
-                                    text = "Every completed study session logs focus minutes & shielded app attempts.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = palette.inkSecondary
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Surface(
-                            shape = RoundedCornerShape(11.dp),
-                            color = palette.accent
-                        ) {
-                            Text(
-                                text = "Focus",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
-                            )
-                        }
-                    }
-                }
             }
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -914,16 +859,17 @@ private fun InsightKpiCard(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalFocusPalette.current
+    val fontScale = LocalDensity.current.fontScale
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(18.dp),
         color = palette.surface.copy(alpha = 0.90f),
-        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.35f))
+        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.24f))
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 11.dp, vertical = 10.dp),
+                .padding(horizontal = 11.dp, vertical = 11.dp),
             verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             Row(
@@ -933,7 +879,7 @@ private fun InsightKpiCard(
                 icon()
                 Text(
                     text = label,
-                    style = MaterialTheme.typography.labelSmall,
+                    fontSize = (11f / fontScale.coerceAtLeast(1f)).coerceIn(9.2f, 11.5f).sp,
                     color = palette.inkSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -943,15 +889,14 @@ private fun InsightKpiCard(
                 text = value,
                 fontFamily = JetBrainsMonoFamily,
                 fontWeight = FontWeight.Bold,
-                fontSize = 18.sp,
+                fontSize = (18f / fontScale.coerceAtLeast(1f)).coerceIn(13.5f, 18.5f).sp,
                 color = palette.inkPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = subtext,
-                style = MaterialTheme.typography.labelSmall,
-                fontSize = 10.sp,
+                fontSize = (10f / fontScale.coerceAtLeast(1f)).coerceIn(8.5f, 10.5f).sp,
                 color = palette.inkSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis

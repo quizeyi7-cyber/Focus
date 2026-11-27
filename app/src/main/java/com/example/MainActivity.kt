@@ -48,10 +48,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.AppIconCache
 import com.example.data.FocusSessionLog
@@ -80,6 +82,19 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            try {
+                window.attributes = window.attributes.apply {
+                    layoutInDisplayCutoutMode =
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                        } else {
+                            android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                        }
+                }
+            } catch (_: Exception) {
+            }
+        }
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT)
@@ -367,6 +382,8 @@ private fun FocusAppRoot(
                                         )
                                     )
                             )
+                            val fontScale = LocalDensity.current.fontScale
+                            val navLabelFontSize = (11.5f / fontScale.coerceAtLeast(1f)).coerceIn(9.2f, 11.5f).sp
                             NavigationBar(
                                 containerColor = palette.navBarSurface,
                                 tonalElevation = 0.dp
@@ -385,10 +402,11 @@ private fun FocusAppRoot(
                                         label = {
                                             Text(
                                                 text = label,
+                                                fontSize = navLabelFontSize,
                                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                                 maxLines = 1,
                                                 softWrap = false,
-                                                overflow = TextOverflow.Visible
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         },
                                         colors = NavigationBarItemDefaults.colors(
@@ -447,6 +465,7 @@ private fun FocusAppTabContent(
                 todaySessions = todaySessions,
                 onSetHours = viewModel::setSelectedHours,
                 onSetMinutes = viewModel::setSelectedMinutes,
+                onSetTotalDurationMinutes = viewModel::setTotalDurationMinutes,
                 onApplyPreset = viewModel::applyDurationPreset,
                 onTogglePomodoro = viewModel::togglePomodoro,
                 onSelectTask = viewModel::selectTaskForSession,

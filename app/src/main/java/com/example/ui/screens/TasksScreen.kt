@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -58,6 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -66,6 +68,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.StudyTask
 import com.example.ui.components.FocusGradientButton
 import com.example.ui.components.GlassObsidianCard
@@ -127,7 +130,7 @@ fun TasksScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 600.dp)
-                .padding(horizontal = 20.dp, vertical = 14.dp)
+                .padding(horizontal = 18.dp, vertical = 12.dp)
         ) {
             // Clean Header + Progress Pill
             Row(
@@ -138,16 +141,17 @@ fun TasksScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Study Tasks",
-                        style = MaterialTheme.typography.headlineLarge,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
                         color = palette.inkPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = if (tasks.isEmpty()) {
-                            "Add a goal in 1 tap and start Focus"
+                            "Add a goal and start focusing"
                         } else {
-                            "${activeTasks.size} to do • ${completedTasks.size} completed"
+                            "${activeTasks.size} to do • ${completedTasks.size} done"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = palette.inkSecondary
@@ -157,16 +161,16 @@ fun TasksScreen(
                 if (tasks.isNotEmpty()) {
                     Spacer(modifier = Modifier.width(8.dp))
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = palette.emeraldContainer.copy(alpha = 0.80f),
-                        border = BorderStroke(1.dp, palette.emerald.copy(alpha = 0.45f))
+                        shape = RoundedCornerShape(14.dp),
+                        color = palette.emeraldContainer.copy(alpha = 0.78f),
+                        border = BorderStroke(1.dp, palette.emerald.copy(alpha = 0.34f))
                     ) {
                         Text(
                             text = "${completedTasks.size}/${tasks.size} done",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = palette.emerald,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
                         )
                     }
                 }
@@ -553,8 +557,10 @@ private fun FilterSegmentButton(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalFocusPalette.current
+    val fontScale = LocalDensity.current.fontScale
     Box(
         modifier = modifier
+            .heightIn(min = 44.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(if (selected) palette.accent else Color.Transparent)
             .iosSpringClick(onClick = onClick)
@@ -563,7 +569,7 @@ private fun FilterSegmentButton(
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelLarge,
+            fontSize = (13f / fontScale.coerceAtLeast(1f)).coerceIn(10.5f, 13.5f).sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             color = if (selected) Color.White else palette.inkSecondary,
             maxLines = 1,
@@ -653,7 +659,7 @@ private fun SimpleStudyTaskCard(
                             )
                         }
                         Text(
-                            text = "• ${task.completedPomodoros}/${task.estimatedPomodoros} trees/cycles",
+                            text = "• ${task.completedPomodoros}/${task.estimatedPomodoros} sessions",
                             style = MaterialTheme.typography.labelSmall,
                             color = palette.inkSecondary
                         )
@@ -685,12 +691,13 @@ private fun SimpleStudyTaskCard(
                 if (!task.isCompleted) {
                     Surface(
                         modifier = Modifier
+                            .heightIn(min = 38.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .iosSpringClick(onClick = onFocus)
                             .testTag("focus_task_${task.id}"),
                         shape = RoundedCornerShape(12.dp),
-                        color = palette.accent.copy(alpha = if (palette.isLight) 0.14f else 0.24f),
-                        border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.50f))
+                        color = palette.accent.copy(alpha = if (palette.isLight) 0.14f else 0.22f),
+                        border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.38f))
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
@@ -704,7 +711,7 @@ private fun SimpleStudyTaskCard(
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = if (isSelectedForFocus) "Selected • Plant & Focus" else "Plant & Focus",
+                                text = if (isSelectedForFocus) "Active Task" else "Focus",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = if (palette.isLight) palette.accent else palette.inkPrimary
@@ -810,13 +817,13 @@ private fun EditStudyTaskDialog(
                     Text("Sessions", style = MaterialTheme.typography.labelMedium, color = palette.inkSecondary)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Surface(
                             modifier = Modifier
-                                .size(38.dp)
+                                .size(44.dp)
                                 .clip(CircleShape)
-                                .clickable { estimatedPomodoros = (estimatedPomodoros - 1).coerceAtLeast(1) },
+                                .iosSpringClick { estimatedPomodoros = (estimatedPomodoros - 1).coerceAtLeast(1) },
                             color = palette.elevated,
                             border = BorderStroke(1.dp, palette.border)
                         ) {
@@ -827,11 +834,11 @@ private fun EditStudyTaskDialog(
                         Text("$estimatedPomodoros", style = MaterialTheme.typography.titleMedium, color = palette.inkPrimary)
                         Surface(
                             modifier = Modifier
-                                .size(38.dp)
+                                .size(44.dp)
                                 .clip(CircleShape)
-                                .clickable { estimatedPomodoros = (estimatedPomodoros + 1).coerceAtMost(10) },
-                            color = palette.accent.copy(alpha = 0.24f),
-                            border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.45f))
+                                .iosSpringClick { estimatedPomodoros = (estimatedPomodoros + 1).coerceAtMost(10) },
+                            color = palette.accent.copy(alpha = 0.22f),
+                            border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.40f))
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Text("+", color = palette.inkPrimary, fontWeight = FontWeight.Bold)

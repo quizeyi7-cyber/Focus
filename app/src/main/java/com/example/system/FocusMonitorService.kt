@@ -95,14 +95,23 @@ class FocusMonitorService : Service() {
         isStoppingIntentionally = false
         isServiceRunning = true
         val notification = buildNotification(snapshot.remainingMs, snapshot.activeTaskTitle)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        } catch (_: Exception) {
+            // Some OEMs (Android 12-15) restrict FGS start from background wakeups;
+            // keep monitoring loop alive safely without crashing the process.
+            try {
+                startForeground(NOTIFICATION_ID, notification)
+            } catch (_: Exception) {
+            }
         }
 
         enableCallSafePriorityDnd()
@@ -555,10 +564,18 @@ class FocusMonitorService : Service() {
             val intent = Intent(context, FocusMonitorService::class.java).apply {
                 action = ACTION_START_SERVICE
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                ContextCompat.startForegroundService(context, intent)
-            } else {
-                context.startService(intent)
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    ContextCompat.startForegroundService(context, intent)
+                } else {
+                    context.startService(intent)
+                }
+            } catch (_: Exception) {
+                // Fallback to regular startService if OEM blocks background FGS promotion
+                try {
+                    context.startService(intent)
+                } catch (_: Exception) {
+                }
             }
         }
 

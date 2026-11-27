@@ -346,6 +346,16 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setTotalDurationMinutes(totalMinutes: Int) {
+        _uiState.update { state ->
+            val clampedTotal = totalMinutes.coerceIn(1, 12 * 60 + 55)
+            state.copy(
+                selectedHours = clampedTotal / 60,
+                selectedMinutes = clampedTotal % 60
+            )
+        }
+    }
+
     fun applyDurationPreset(hours: Int, minutes: Int, workMin: Int, breakMin: Int) {
         _uiState.update {
             it.copy(

@@ -234,11 +234,22 @@ object PermissionHelper {
         }
     }
 
+    fun hasDialerApp(context: Context): Boolean {
+        return try {
+            val dialIntent = Intent(Intent.ACTION_DIAL)
+            dialIntent.resolveActivity(context.packageManager) != null
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     fun launchDialer(context: Context) {
         try {
-            markExternalNavigation()
             val intent = Intent(Intent.ACTION_DIAL).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            context.startActivity(intent)
+            if (intent.resolveActivity(context.packageManager) != null) {
+                markExternalNavigation()
+                context.startActivity(intent)
+            }
         } catch (_: Exception) {
         }
     }
@@ -262,84 +273,116 @@ object PermissionHelper {
     }
 
     fun hasCameraPermission(context: Context): Boolean {
-        return ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.CAMERA
-        ) == PackageManager.PERMISSION_GRANTED
+        return try {
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.CAMERA
+            ) == PackageManager.PERMISSION_GRANTED
+        } catch (_: Exception) {
+            false
+        }
     }
 
     fun hasPostNotificationsPermission(context: Context): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
-        } else {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
+            } else {
+                true
+            }
+        } catch (_: Exception) {
             true
         }
     }
 
     fun hasUsageStatsPermission(context: Context): Boolean {
-        val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager ?: return false
-        val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            appOps.unsafeCheckOpNoThrow(
-                AppOpsManager.OPSTR_GET_USAGE_STATS,
-                Process.myUid(),
-                context.packageName
-            )
-        } else {
-            @Suppress("DEPRECATION")
-            appOps.checkOpNoThrow(
-                AppOpsManager.OPSTR_GET_USAGE_STATS,
-                Process.myUid(),
-                context.packageName
-            )
+        return try {
+            val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager ?: return false
+            val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                appOps.unsafeCheckOpNoThrow(
+                    AppOpsManager.OPSTR_GET_USAGE_STATS,
+                    Process.myUid(),
+                    context.packageName
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                appOps.checkOpNoThrow(
+                    AppOpsManager.OPSTR_GET_USAGE_STATS,
+                    Process.myUid(),
+                    context.packageName
+                )
+            }
+            mode == AppOpsManager.MODE_ALLOWED
+        } catch (_: Exception) {
+            false
         }
-        return mode == AppOpsManager.MODE_ALLOWED
     }
 
     fun hasOverlayPermission(context: Context): Boolean {
-        return Settings.canDrawOverlays(context)
+        return try {
+            Settings.canDrawOverlays(context)
+        } catch (_: Exception) {
+            false
+        }
     }
 
     fun isAccessibilityServiceEnabled(context: Context): Boolean {
-        val expectedComponent = ComponentName(context, FocusGuardAccessibilityService::class.java)
-            .flattenToString()
-        val expectedShort = ComponentName(context, FocusGuardAccessibilityService::class.java)
-            .flattenToShortString()
-        val enabledServices = Settings.Secure.getString(
-            context.contentResolver,
-            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
-        ) ?: return false
+        return try {
+            val expectedComponent = ComponentName(context, FocusGuardAccessibilityService::class.java)
+                .flattenToString()
+            val expectedShort = ComponentName(context, FocusGuardAccessibilityService::class.java)
+                .flattenToShortString()
+            val enabledServices = Settings.Secure.getString(
+                context.contentResolver,
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+            ) ?: return false
 
-        val splitter = TextUtils.SimpleStringSplitter(':')
-        splitter.setString(enabledServices)
-        while (splitter.hasNext()) {
-            val service = splitter.next()
-            if (service.equals(expectedComponent, ignoreCase = true) ||
-                service.equals(expectedShort, ignoreCase = true)
-            ) {
-                return true
+            val splitter = TextUtils.SimpleStringSplitter(':')
+            splitter.setString(enabledServices)
+            while (splitter.hasNext()) {
+                val service = splitter.next()
+                if (service.equals(expectedComponent, ignoreCase = true) ||
+                    service.equals(expectedShort, ignoreCase = true)
+                ) {
+                    return true
+                }
             }
+            false
+        } catch (_: Exception) {
+            false
         }
-        return false
     }
 
     fun hasDndPolicyAccess(context: Context): Boolean {
-        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-            ?: return false
-        return nm.isNotificationPolicyAccessGranted
+        return try {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                ?: return false
+            nm.isNotificationPolicyAccessGranted
+        } catch (_: Exception) {
+            false
+        }
     }
 
     fun isDeviceAdminActive(context: Context): Boolean {
-        val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager
-            ?: return false
-        return dpm.isAdminActive(ComponentName(context, FocusDeviceAdminReceiver::class.java))
+        return try {
+            val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager
+                ?: return false
+            dpm.isAdminActive(ComponentName(context, FocusDeviceAdminReceiver::class.java))
+        } catch (_: Exception) {
+            false
+        }
     }
 
     fun isIgnoringBatteryOptimizations(context: Context): Boolean {
-        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return false
-        return pm.isIgnoringBatteryOptimizations(context.packageName)
+        return try {
+            val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return false
+            pm.isIgnoringBatteryOptimizations(context.packageName)
+        } catch (_: Exception) {
+            true
+        }
     }
 
     fun appInfoSettingsIntent(context: Context): Intent {
@@ -351,7 +394,9 @@ object PermissionHelper {
 
     fun usageAccessIntent(context: Context): Intent {
         return Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).apply {
-            data = Uri.parse("package:${context.packageName}")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                data = Uri.parse("package:${context.packageName}")
+            }
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
     }
@@ -430,15 +475,22 @@ object PermissionHelper {
         markExternalNavigation()
         try {
             context.startActivity(intent)
+            return
         } catch (_: Exception) {
-            if (fallbackAction != null) {
-                try {
-                    context.startActivity(
-                        Intent(fallbackAction).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    )
-                } catch (_: Exception) {
-                }
+        }
+        if (fallbackAction != null) {
+            try {
+                context.startActivity(
+                    Intent(fallbackAction).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+                return
+            } catch (_: Exception) {
             }
+        }
+        // Final universal OEM fallback: open App Info settings screen
+        try {
+            context.startActivity(appInfoSettingsIntent(context))
+        } catch (_: Exception) {
         }
     }
 }

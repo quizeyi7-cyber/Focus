@@ -120,20 +120,21 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 600.dp)
-                .padding(horizontal = 20.dp),
+                .padding(horizontal = 18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
-            contentPadding = PaddingValues(top = 14.dp, bottom = 28.dp)
+            contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp)
         ) {
             // Header
             item(key = "settings_header") {
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = "Settings",
-                        style = MaterialTheme.typography.headlineLarge,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
                         color = palette.inkPrimary
                     )
                     Text(
-                        text = "Themes, Face Biometrics & Shield Protection",
+                        text = "Themes, Biometrics & Shield",
                         style = MaterialTheme.typography.bodySmall,
                         color = palette.inkSecondary
                     )
@@ -244,7 +245,7 @@ fun SettingsScreen(
                                         color = palette.inkPrimary
                                     )
                                     Text(
-                                        text = "Blocks disallowed apps, Settings, Force Stop & shade during Focus",
+                                        text = "Blocks disallowed apps, Settings & shade",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = palette.inkSecondary
                                     )
@@ -285,7 +286,7 @@ fun SettingsScreen(
                                         color = palette.inkPrimary
                                     )
                                     Text(
-                                        text = "Silences alerts while keeping calls allowed & turns OFF when Focus ends",
+                                        text = "Silences alerts while keeping calls allowed",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = palette.inkSecondary
                                     )
@@ -447,7 +448,7 @@ fun SettingsScreen(
                 PermissionSetupRow(
                     icon = Icons.Rounded.AccessibilityNew,
                     title = "Accessibility Guard",
-                    subtitle = "0% idle when off • Blocks Settings & shade during Focus",
+                    subtitle = "Blocks Settings & shade while active",
                     granted = uiState.permissions.accessibilityGranted,
                     testTag = "settings_perm_accessibility",
                     onClick = {
@@ -470,7 +471,7 @@ fun SettingsScreen(
                 PermissionSetupRow(
                     icon = Icons.Rounded.NotificationsPaused,
                     title = "Call-Safe Do Not Disturb",
-                    subtitle = "Silences app notifications while keeping calls",
+                    subtitle = "Silences app alerts while keeping calls",
                     granted = uiState.permissions.dndPolicyGranted,
                     testTag = "settings_perm_dnd",
                     onClick = {
@@ -484,9 +485,9 @@ fun SettingsScreen(
                     icon = Icons.Rounded.AdminPanelSettings,
                     title = "Device Admin",
                     subtitle = if (uiState.permissions.deviceAdminActive) {
-                        "Uninstall protection active • Tap to manage"
+                        "Uninstall protection active"
                     } else {
-                        "Prevents uninstalling Focus during sessions"
+                        "Prevents uninstall during Focus"
                     },
                     granted = uiState.permissions.deviceAdminActive,
                     testTag = "settings_perm_admin",
@@ -508,7 +509,7 @@ fun SettingsScreen(
                 PermissionSetupRow(
                     icon = Icons.Rounded.BatteryChargingFull,
                     title = "Battery Protection",
-                    subtitle = "Keeps timer reliable while locked • 0% drain when off",
+                    subtitle = "Keeps timer reliable while locked",
                     granted = uiState.permissions.batteryUnrestricted,
                     testTag = "settings_perm_battery",
                     onClick = {

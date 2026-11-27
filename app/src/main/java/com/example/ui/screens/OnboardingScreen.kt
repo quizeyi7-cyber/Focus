@@ -333,11 +333,12 @@ private fun PermissionsSetupStep(
         ) {
             Text(
                 text = "Enable Required Shields",
-                style = MaterialTheme.typography.headlineLarge,
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
                 color = palette.inkPrimary
             )
             Text(
-                text = "All required permissions below must be enabled before continuing so Focus can auto-close disallowed apps, prevent force-stop/uninstall, and keep phone calls safe.",
+                text = "Enable these shields so Focus can block distractions and keep phone calls safe.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = palette.inkSecondary
             )
@@ -348,7 +349,7 @@ private fun PermissionsSetupStep(
                 progress = { progressAnim },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(7.dp)
+                    .height(6.dp)
                     .clip(RoundedCornerShape(4.dp)),
                 color = barColor,
                 trackColor = palette.elevated
@@ -358,40 +359,36 @@ private fun PermissionsSetupStep(
 
             PermissionSetupRow(
                 icon = Icons.Rounded.CameraFront,
-                title = "Camera (Owner Face Lock)",
-                subtitle = "Enrolls your 3-angle face & blocks photos during unlock",
+                title = "Camera",
+                subtitle = "Owner Face Lock & anti-spoof unlock",
                 granted = permissions.cameraGranted,
-                requiredBadge = "Required",
                 testTag = "perm_camera_card",
                 onClick = onRequestCamera
             )
 
             PermissionSetupRow(
                 icon = Icons.Rounded.QueryStats,
-                title = "Usage Access & Auto-Close",
-                subtitle = "Detects & auto-closes disallowed apps, Settings & Clear Data",
+                title = "Usage Access",
+                subtitle = "Detects and closes disallowed apps",
                 granted = permissions.usageAccessGranted,
-                requiredBadge = "Required",
                 testTag = "perm_usage_card",
                 onClick = onOpenUsageAccess
             )
 
             PermissionSetupRow(
                 icon = Icons.Rounded.Layers,
-                title = "Display Over Other Apps",
-                subtitle = "Displays the smooth Focus Shield over blocked apps instantly",
+                title = "Display Over Apps",
+                subtitle = "Shows Focus Shield over blocked apps",
                 granted = permissions.overlayGranted,
-                requiredBadge = "Required",
                 testTag = "perm_overlay_card",
                 onClick = onOpenOverlay
             )
 
             PermissionSetupRow(
                 icon = Icons.Rounded.AccessibilityNew,
-                title = "Accessibility Guard (Strict)",
-                subtitle = "Auto-closes disallowed apps & blocks Force Stop, Recents & Shade",
+                title = "Accessibility Guard",
+                subtitle = "Blocks Settings, Recents & shade during Focus",
                 granted = permissions.accessibilityGranted,
-                requiredBadge = "Required",
                 testTag = "perm_accessibility_card",
                 onClick = onOpenAccessibility
             )
@@ -403,29 +400,26 @@ private fun PermissionsSetupStep(
             PermissionSetupRow(
                 icon = Icons.Rounded.NotificationsPaused,
                 title = "Call-Safe Do Not Disturb",
-                subtitle = "Silences app notifications offline while always allowing phone calls",
+                subtitle = "Silences app alerts while keeping calls",
                 granted = permissions.dndPolicyGranted,
-                requiredBadge = "Required",
                 testTag = "perm_notification_card",
                 onClick = onOpenDndShield
             )
 
             PermissionSetupRow(
                 icon = Icons.Rounded.AdminPanelSettings,
-                title = "Uninstall Protection (Admin)",
-                subtitle = "Prevents uninstalling Focus during an active study session",
+                title = "Uninstall Protection",
+                subtitle = "Prevents uninstall during active sessions",
                 granted = permissions.deviceAdminActive,
-                requiredBadge = "Required",
                 testTag = "perm_admin_card",
                 onClick = onOpenDeviceAdmin
             )
 
             PermissionSetupRow(
                 icon = Icons.Rounded.BatteryChargingFull,
-                title = "Battery Protection (Active Only)",
-                subtitle = "Active only during Focus sessions — 0% background drain when idle",
+                title = "Battery Protection",
+                subtitle = "Keeps timer reliable while locked",
                 granted = permissions.batteryUnrestricted,
-                requiredBadge = "Required",
                 testTag = "perm_battery_card",
                 onClick = onOpenBatteryUnrestricted
             )
@@ -433,10 +427,9 @@ private fun PermissionsSetupStep(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 PermissionSetupRow(
                     icon = Icons.Rounded.Security,
-                    title = "Timer Status Notification",
-                    subtitle = "Displays your live countdown & shield status in the status bar",
+                    title = "Timer Notification",
+                    subtitle = "Shows live countdown in the status bar",
                     granted = permissions.postNotificationsGranted,
-                    requiredBadge = "Required",
                     testTag = "perm_post_notif_card",
                     onClick = onRequestPostNotifications
                 )
@@ -647,13 +640,13 @@ fun PermissionSetupRow(
             .testTag(testTag),
         shape = RoundedCornerShape(20.dp),
         color = if (granted) {
-            palette.emeraldContainer.copy(alpha = if (palette.isLight) 0.85f else 0.45f)
+            palette.emeraldContainer.copy(alpha = if (palette.isLight) 0.80f else 0.42f)
         } else {
             palette.surface.copy(alpha = 0.92f)
         },
         border = BorderStroke(
             1.dp,
-            if (granted) palette.emerald.copy(alpha = 0.50f) else palette.border
+            if (granted) palette.emerald.copy(alpha = 0.36f) else palette.border.copy(alpha = 0.55f)
         )
     ) {
         Row(
