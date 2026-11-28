@@ -158,20 +158,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
-        FocusOverlayController.isMainActivityResumed = false
+        FocusOverlayController.onMainActivityPaused(applicationContext)
         super.onPause()
-        val store = viewModel.repository.lockStore
-        if (store.isSessionActiveFast()) {
-            val isOpeningAllowedAppOrCall =
-                PermissionHelper.isPhoneCallActiveOrRinging(applicationContext) ||
-                    PermissionHelper.isReturningFromExternalNavigation(windowMs = 3_500L)
-            if (!isOpeningAllowedAppOrCall) {
-                FocusOverlayController.interceptDisallowedApp(
-                    context = applicationContext,
-                    blockedPackage = "external_home_leave"
-                )
-            }
-        }
     }
 
     override fun onStop() {
@@ -196,18 +184,25 @@ class MainActivity : ComponentActivity() {
         super.onUserLeaveHint()
         val store = viewModel.repository.lockStore
         if (store.isSessionActiveFast()) {
-            FocusOverlayController.isMainActivityResumed = false
+            FocusOverlayController.onMainActivityPaused(applicationContext)
             FocusMonitorService.start(applicationContext)
-            // Respect active phone calls AND intentional launches of manually allowed study apps
             val isOpeningAllowedAppOrCall =
                 PermissionHelper.isPhoneCallActiveOrRinging(applicationContext) ||
                     PermissionHelper.isReturningFromExternalNavigation(windowMs = 3_500L)
 
             if (!isOpeningAllowedAppOrCall) {
-                FocusOverlayController.interceptDisallowedApp(
-                    context = applicationContext,
-                    blockedPackage = "external_home_leave"
-                )
+                window.decorView.postDelayed({
+                    if (!FocusOverlayController.isMainActivityResumed &&
+                        store.isSessionActiveFast() &&
+                        !PermissionHelper.isPhoneCallActiveOrRinging(applicationContext) &&
+                        !PermissionHelper.isReturningFromExternalNavigation(windowMs = 3_500L)
+                    ) {
+                        FocusOverlayController.interceptDisallowedApp(
+                            context = applicationContext,
+                            blockedPackage = "external_home_leave"
+                        )
+                    }
+                }, 110L)
             }
         }
     }

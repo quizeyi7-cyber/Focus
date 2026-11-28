@@ -10,9 +10,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -164,13 +165,7 @@ fun FocusSanctuaryScreen(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .imePadding()
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) {
-                focusManager.clearFocus()
-            },
+            .imePadding(),
         contentAlignment = Alignment.TopCenter
     ) {
         val adaptiveDialSize = minOf(maxWidth * 0.52f, maxHeight * 0.28f).coerceIn(148.dp, 206.dp)
@@ -505,20 +500,24 @@ fun FocusSanctuaryScreen(
             }
 
             // 4. Clean 2-Card Context Strip (Study Task & App Shield)
+            val contextCardShape = RoundedCornerShape(18.dp)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Surface(
+                Box(
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 56.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .iosSpringClick(onClick = onOpenTasksTab)
+                        .clip(contextCardShape)
+                        .background(palette.surface.copy(alpha = 0.92f))
+                        .border(1.dp, palette.border.copy(alpha = 0.65f), contextCardShape)
+                        .iosSpringClick {
+                            focusManager.clearFocus()
+                            onOpenTasksTab()
+                        }
                         .testTag("sanctuary_task_selector"),
-                    shape = RoundedCornerShape(18.dp),
-                    color = palette.surface.copy(alpha = 0.92f),
-                    border = BorderStroke(1.dp, palette.border.copy(alpha = 0.65f))
+                    contentAlignment = Alignment.CenterStart
                 ) {
                     Row(
                         modifier = Modifier
@@ -554,6 +553,7 @@ fun FocusSanctuaryScreen(
                         if (activeTasks.size > 1) {
                             IconButton(
                                 onClick = {
+                                    focusManager.clearFocus()
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     val currIdx = activeTasks.indexOfFirst { it.id == selectedTask?.id }
                                     val nextTask = activeTasks[(currIdx + 1) % activeTasks.size]
@@ -574,16 +574,19 @@ fun FocusSanctuaryScreen(
                     }
                 }
 
-                Surface(
+                Box(
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 56.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .iosSpringClick(onClick = onOpenAppsTab)
+                        .clip(contextCardShape)
+                        .background(palette.surface.copy(alpha = 0.92f))
+                        .border(1.dp, palette.border.copy(alpha = 0.65f), contextCardShape)
+                        .iosSpringClick {
+                            focusManager.clearFocus()
+                            onOpenAppsTab()
+                        }
                         .testTag("sanctuary_stats_card"),
-                    shape = RoundedCornerShape(18.dp),
-                    color = palette.surface.copy(alpha = 0.92f),
-                    border = BorderStroke(1.dp, palette.border.copy(alpha = 0.65f))
+                    contentAlignment = Alignment.CenterStart
                 ) {
                     Row(
                         modifier = Modifier

@@ -3,6 +3,7 @@ package com.example.ui.screens
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -689,15 +690,16 @@ private fun SimpleStudyTaskCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 if (!task.isCompleted) {
-                    Surface(
+                    val focusBtnShape = RoundedCornerShape(12.dp)
+                    Box(
                         modifier = Modifier
                             .heightIn(min = 38.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(focusBtnShape)
+                            .background(palette.accent.copy(alpha = if (palette.isLight) 0.14f else 0.22f))
+                            .border(1.dp, palette.accent.copy(alpha = 0.38f), focusBtnShape)
                             .iosSpringClick(onClick = onFocus)
                             .testTag("focus_task_${task.id}"),
-                        shape = RoundedCornerShape(12.dp),
-                        color = palette.accent.copy(alpha = if (palette.isLight) 0.14f else 0.22f),
-                        border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.38f))
+                        contentAlignment = Alignment.Center
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),

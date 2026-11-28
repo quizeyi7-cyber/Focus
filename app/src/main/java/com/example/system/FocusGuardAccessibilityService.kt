@@ -123,7 +123,19 @@ class FocusGuardAccessibilityService : AccessibilityService() {
         }
 
         val pkg = event.packageName?.toString() ?: return
-        if (pkg == packageName) return
+        if (pkg == packageName) {
+            if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+                FocusOverlayController.onMainActivityResumed(applicationContext)
+            }
+            return
+        }
+
+        // Ignore background content changes (e.g., launcher clock/weather widgets updating in background)
+        if (type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
+            if (FocusOverlayController.isMainActivityResumed || !isSettingsOrInstallerPackage(pkg)) {
+                return
+            }
+        }
 
         // 1. CALL-SAFE GUARANTEE: Never interfere with active/ringing calls, dialers, or keyboards
         if (FocusLockStore.isCallOrKeyboardPackage(pkg) || PermissionHelper.isPhoneCallActiveOrRinging(this)) {
@@ -134,14 +146,10 @@ class FocusGuardAccessibilityService : AccessibilityService() {
 
         // 2. Block Recents / Overview / Split-Screen / Close-App attempts cleanly in 1 smooth step
         if (isRecentsOrTaskSwitcher(pkg, className)) {
+            FocusOverlayController.isMainActivityResumed = false
             FocusOverlayController.interceptDisallowedApp(
                 context = this,
-                blockedPackage = null,
-                title = "Focus Cannot Be Closed",
-                subtitle = "Recents, split-screen, and closing Focus stay locked until your timer finishes.",
-                autoHideMs = 1400L,
-                performHomeAction = { performGlobalAction(GLOBAL_ACTION_HOME) },
-                performBackAction = { performGlobalAction(GLOBAL_ACTION_BACK) }
+                blockedPackage = null
             )
             return
         }
@@ -152,42 +160,34 @@ class FocusGuardAccessibilityService : AccessibilityService() {
             return
         }
 
-        val isExternalLauncher = PermissionHelper.isExternalHomeLauncher(this, pkg)
-
-        // Ignore noisy content changes outside Settings/PackageInstaller/ExternalLauncher
-        if (type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
-            !isSettingsOrInstallerPackage(pkg) &&
-            !isExternalLauncher
-        ) {
+        // Ignore any other com.android.systemui events (volume popup, toast, status bar clock)
+        if (pkg == "com.android.systemui") {
             return
         }
+
+        // When a real non-system window state change arrives for another package, MainActivity is no longer resumed
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            FocusOverlayController.isMainActivityResumed = false
+        }
+
+        val isExternalLauncher = PermissionHelper.isExternalHomeLauncher(this, pkg)
 
         // 4. Strictly block & auto-close Settings, Force Stop, Clear Data, Uninstall, Admin & Accessibility tampering
         if (isSettingsOrInstallerPackage(pkg)) {
             if (lockStore.lockInsideFocusApp || isTamperScreenDetected(pkg, className)) {
                 FocusOverlayController.interceptDisallowedApp(
                     context = this,
-                    blockedPackage = pkg,
-                    title = "Strict Protection Active",
-                    subtitle = "Settings, Force Stop, Clear Data, and Uninstall are locked during Focus.",
-                    autoHideMs = 1500L,
-                    performHomeAction = { performGlobalAction(GLOBAL_ACTION_HOME) },
-                    performBackAction = { performGlobalAction(GLOBAL_ACTION_BACK) }
+                    blockedPackage = pkg
                 )
             }
             return
         }
 
-        // 5. Block external Home Launchers immediately during Focus Mode so disallowed apps can never be opened
+        // 5. Block external Home Launchers immediately on window state change during Focus Mode
         if (isExternalLauncher) {
             FocusOverlayController.interceptDisallowedApp(
                 context = this,
-                blockedPackage = pkg,
-                title = "Focus Mode Active",
-                subtitle = "Home screen is locked during Focus. Open your allowed study apps directly from Focus.",
-                autoHideMs = 1350L,
-                performHomeAction = { performGlobalAction(GLOBAL_ACTION_HOME) },
-                performBackAction = { performGlobalAction(GLOBAL_ACTION_BACK) }
+                blockedPackage = pkg
             )
             return
         }
@@ -198,15 +198,10 @@ class FocusGuardAccessibilityService : AccessibilityService() {
         }
 
         // 7. Auto-close every non-allowed app smoothly with zero screen-return glitch
-        if (pkg != "com.android.systemui" && lockStore.shouldBlockPackage(pkg, packageName)) {
+        if (lockStore.shouldBlockPackage(pkg, packageName)) {
             val intercepted = FocusOverlayController.interceptDisallowedApp(
                 context = this,
-                blockedPackage = pkg,
-                title = "App Auto-Closed",
-                subtitle = "Only manually allowed study apps can open until your Focus session ends.",
-                autoHideMs = 1450L,
-                performHomeAction = { performGlobalAction(GLOBAL_ACTION_HOME) },
-                performBackAction = { performGlobalAction(GLOBAL_ACTION_BACK) }
+                blockedPackage = pkg
             )
             if (intercepted) {
                 lockStore.incrementBlockedAppAttempts()

@@ -341,6 +341,7 @@ class FocusLockStore(context: Context) {
 
     fun getActiveSessionSnapshot(): ActiveSessionSnapshot {
         var shouldPersistCheckpoint = false
+        var shouldPersistExpired = false
         var persistElapsed = 0L
         var persistAccumulated = 0L
 
@@ -370,7 +371,17 @@ class FocusLockStore(context: Context) {
             val remainingMs = if (nowElapsed >= state.lastElapsedMs && state.lastElapsedMs > 0L) {
                 val delta = nowElapsed - state.lastElapsedMs
                 val newAccumulated = (state.accumulatedMs + delta).coerceAtMost(state.totalDurationMs)
-                if (delta > 0L) {
+                val monotonicRemaining = (state.totalDurationMs - newAccumulated).coerceAtLeast(0L)
+                val resolvedRemaining = maxOf(wallRemaining, monotonicRemaining).coerceAtMost(state.totalDurationMs)
+                if (resolvedRemaining <= 0L) {
+                    cachedSessionState = state.copy(
+                        isActive = false,
+                        endWallMs = 0L,
+                        lastElapsedMs = nowElapsed,
+                        accumulatedMs = state.totalDurationMs
+                    )
+                    shouldPersistExpired = true
+                } else if (delta > 0L) {
                     cachedSessionState = state.copy(
                         lastElapsedMs = nowElapsed,
                         accumulatedMs = newAccumulated
@@ -382,22 +393,31 @@ class FocusLockStore(context: Context) {
                         persistAccumulated = newAccumulated
                     }
                 }
-                val monotonicRemaining = (state.totalDurationMs - newAccumulated).coerceAtLeast(0L)
-                // Use monotonic clock primarily (immune to manual clock tampering), bounded by totalDurationMs
-                maxOf(wallRemaining, monotonicRemaining).coerceAtMost(state.totalDurationMs)
+                resolvedRemaining
             } else {
                 // Device rebooted (elapsedRealtime reset): sync accumulated progress from wall clock
                 val elapsedWallSinceStart = (nowWall - state.startWallMs).coerceAtLeast(state.accumulatedMs)
                 val syncedAccumulated = elapsedWallSinceStart.coerceAtMost(state.totalDurationMs)
-                cachedSessionState = state.copy(
-                    lastElapsedMs = nowElapsed,
-                    accumulatedMs = syncedAccumulated
-                )
-                lastCheckpointPersistElapsedMs = nowElapsed
-                shouldPersistCheckpoint = true
-                persistElapsed = nowElapsed
-                persistAccumulated = syncedAccumulated
-                (state.totalDurationMs - syncedAccumulated).coerceAtLeast(0L)
+                val resolvedRemaining = (state.totalDurationMs - syncedAccumulated).coerceAtLeast(0L)
+                if (resolvedRemaining <= 0L) {
+                    cachedSessionState = state.copy(
+                        isActive = false,
+                        endWallMs = 0L,
+                        lastElapsedMs = nowElapsed,
+                        accumulatedMs = state.totalDurationMs
+                    )
+                    shouldPersistExpired = true
+                } else {
+                    cachedSessionState = state.copy(
+                        lastElapsedMs = nowElapsed,
+                        accumulatedMs = syncedAccumulated
+                    )
+                    lastCheckpointPersistElapsedMs = nowElapsed
+                    shouldPersistCheckpoint = true
+                    persistElapsed = nowElapsed
+                    persistAccumulated = syncedAccumulated
+                }
+                resolvedRemaining
             }
 
             ActiveSessionSnapshot(
@@ -416,7 +436,12 @@ class FocusLockStore(context: Context) {
             )
         }
 
-        if (shouldPersistCheckpoint) {
+        if (shouldPersistExpired) {
+            prefs.edit()
+                .putBoolean(KEY_SESSION_ACTIVE, false)
+                .putLong(KEY_SESSION_END_WALL, 0L)
+                .apply()
+        } else if (shouldPersistCheckpoint) {
             prefs.edit()
                 .putLong(KEY_SESSION_LAST_ELAPSED, persistElapsed)
                 .putLong(KEY_SESSION_ACCUMULATED_MS, persistAccumulated)

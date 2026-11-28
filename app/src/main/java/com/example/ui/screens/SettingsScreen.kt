@@ -347,15 +347,15 @@ fun SettingsScreen(
                             )
                         }
 
-                        Surface(
+                        val reEnrollShape = RoundedCornerShape(16.dp)
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
+                                .clip(reEnrollShape)
+                                .background(palette.elevated)
+                                .border(1.dp, palette.border, reEnrollShape)
                                 .iosSpringClick(onClick = onOpenReEnrollFace)
-                                .testTag("settings_reenroll_face_button"),
-                            shape = RoundedCornerShape(16.dp),
-                            color = palette.elevated,
-                            border = BorderStroke(1.dp, palette.border)
+                                .testTag("settings_reenroll_face_button")
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -389,10 +389,12 @@ fun SettingsScreen(
                                         color = palette.inkSecondary
                                     )
                                 }
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = palette.accent.copy(alpha = 0.16f),
-                                    border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.45f))
+                                val scanShape = RoundedCornerShape(10.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .clip(scanShape)
+                                        .background(palette.accent.copy(alpha = 0.16f))
+                                        .border(1.dp, palette.accent.copy(alpha = 0.45f), scanShape)
                                 ) {
                                     Text(
                                         text = "Scan",

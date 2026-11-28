@@ -10,6 +10,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -528,14 +529,12 @@ fun RestrictedSettingsGuideCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = palette.inkSecondary
             )
-            Surface(
+            Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(12.dp))
+                    .background(palette.gold.copy(alpha = 0.20f))
                     .iosSpringClick(onClick = onOpenAppInfo)
-                    .testTag("open_app_info_restricted_guide"),
-                shape = RoundedCornerShape(12.dp),
-                color = palette.gold.copy(alpha = 0.20f),
-                border = BorderStroke(1.dp, palette.gold.copy(alpha = 0.50f))
+                    .testTag("open_app_info_restricted_guide")
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
@@ -632,22 +631,26 @@ fun PermissionSetupRow(
     onClick: () -> Unit
 ) {
     val palette = LocalFocusPalette.current
-    Surface(
+    val rowShape = RoundedCornerShape(20.dp)
+    val bgColor = if (granted) {
+        palette.emeraldContainer.copy(alpha = if (palette.isLight) 0.80f else 0.42f)
+    } else {
+        palette.surface.copy(alpha = 0.92f)
+    }
+    val borderColor = if (granted) {
+        palette.emerald.copy(alpha = 0.36f)
+    } else {
+        palette.border.copy(alpha = 0.55f)
+    }
+
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .iosSpringClick(pressedScale = 0.97f, onClick = onClick)
-            .testTag(testTag),
-        shape = RoundedCornerShape(20.dp),
-        color = if (granted) {
-            palette.emeraldContainer.copy(alpha = if (palette.isLight) 0.80f else 0.42f)
-        } else {
-            palette.surface.copy(alpha = 0.92f)
-        },
-        border = BorderStroke(
-            1.dp,
-            if (granted) palette.emerald.copy(alpha = 0.36f) else palette.border.copy(alpha = 0.55f)
-        )
+            .clip(rowShape)
+            .background(bgColor)
+            .border(1.dp, borderColor, rowShape)
+            .clickable(onClick = onClick)
+            .testTag(testTag)
     ) {
         Row(
             modifier = Modifier
@@ -704,9 +707,13 @@ fun PermissionSetupRow(
 
             Spacer(modifier = Modifier.width(10.dp))
 
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = if (granted) palette.emerald.copy(alpha = 0.18f) else palette.accent.copy(alpha = 0.20f)
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(
+                        if (granted) palette.emerald.copy(alpha = 0.18f) else palette.accent.copy(alpha = 0.20f)
+                    )
+                    .clickable(onClick = onClick)
             ) {
                 Text(
                     text = if (granted) "Active" else "Enable",

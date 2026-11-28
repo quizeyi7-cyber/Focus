@@ -244,42 +244,51 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(selectedTheme = theme) }
     }
 
+    private var permissionRefreshJob: Job? = null
+
     fun onActivityResumedRefresh() {
-        val now = SystemClock.elapsedRealtime()
-        if (now - lastPermissionRefreshElapsedMs < 600L) {
-            return
-        }
         refreshPermissions()
     }
 
     fun refreshPermissions() {
         lastPermissionRefreshElapsedMs = SystemClock.elapsedRealtime()
-        viewModelScope.launch(Dispatchers.Default) {
-            val perms = PermissionHelper.checkAll(appContext)
-            val hasFace = repository.lockStore.hasOwnerFaceEnrolled()
-            val activeSnapshot = repository.lockStore.getActiveSessionSnapshot().takeIf { it.isActive }
-            _uiState.update { state ->
-                val safeOnboardingStep = if (state.onboardingStep == 1 && !perms.allRequiredGranted) {
-                    0
-                } else {
-                    state.onboardingStep
+        permissionRefreshJob?.cancel()
+        permissionRefreshJob = viewModelScope.launch(Dispatchers.Default) {
+            suspend fun syncPermissionAndSessionState() {
+                val perms = PermissionHelper.checkAll(appContext)
+                val hasFace = repository.lockStore.hasOwnerFaceEnrolled()
+                val activeSnapshot = repository.lockStore.getActiveSessionSnapshot().takeIf { it.isActive }
+                _uiState.update { state ->
+                    val safeOnboardingStep = when {
+                        !state.isOnboardingComplete && perms.allRequiredGranted && !hasFace -> 1
+                        state.onboardingStep == 1 && !perms.allRequiredGranted -> 0
+                        else -> state.onboardingStep
+                    }
+                    state.copy(
+                        permissions = perms,
+                        hasOwnerFaceEnrolled = hasFace,
+                        activeSession = activeSnapshot,
+                        onboardingStep = safeOnboardingStep
+                    )
                 }
-                state.copy(
-                    permissions = perms,
-                    hasOwnerFaceEnrolled = hasFace,
-                    activeSession = activeSnapshot,
-                    onboardingStep = safeOnboardingStep
-                )
+                if (activeSnapshot != null) {
+                    startActiveSessionTicker()
+                } else {
+                    sessionTickerJob?.cancel()
+                    sessionTickerJob = null
+                    FocusOverlayController.forceRemoveAnchor(appContext)
+                    FocusWatchdogReceiver.cancel(appContext)
+                    FocusMonitorService.turnOffDoNotDisturb(appContext)
+                    FocusMonitorService.stopIfInactive(appContext)
+                }
             }
-            if (activeSnapshot != null) {
-                startActiveSessionTicker()
-            } else {
-                sessionTickerJob?.cancel()
-                sessionTickerJob = null
-                FocusWatchdogReceiver.cancel(appContext)
-                FocusMonitorService.turnOffDoNotDisturb(appContext)
-                FocusMonitorService.stopIfInactive(appContext)
-            }
+
+            syncPermissionAndSessionState()
+            // Re-verify after 320ms and 850ms to catch asynchronous Android AppOps / Settings.canDrawOverlays updates
+            delay(320L)
+            syncPermissionAndSessionState()
+            delay(530L)
+            syncPermissionAndSessionState()
         }
     }
 
@@ -726,6 +735,8 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     delay(1_000L)
                 } else {
+                    repository.lockStore.stopFocusSession()
+                    FocusOverlayController.forceRemoveAnchor(appContext)
                     if (wasActive && previousSession != null) {
                         val completedMin = (previousSession.totalDurationMs / 60_000L).toInt().coerceAtLeast(1)
                         _uiState.update {
@@ -761,6 +772,13 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
                             FocusMonitorService.stopIfInactive(appContext)
                         }
                     } else {
+                        _uiState.update {
+                            it.copy(
+                                activeSession = null,
+                                pomodoroPhase = null,
+                                isEmergencyUnlockOpen = false
+                            )
+                        }
                         viewModelScope.launch(Dispatchers.IO) {
                             FocusWatchdogReceiver.cancel(appContext)
                             FocusMonitorService.turnOffDoNotDisturb(appContext)

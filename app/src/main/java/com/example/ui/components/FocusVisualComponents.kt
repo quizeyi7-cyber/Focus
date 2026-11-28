@@ -756,21 +756,18 @@ private fun KeypadButton(
     content: @Composable () -> Unit
 ) {
     val palette = LocalFocusPalette.current
-    Surface(
+    val shape = RoundedCornerShape(18.dp)
+    Box(
         modifier = modifier
             .heightIn(min = 54.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .iosSpringClick(pressedScale = 0.94f, onClick = onClick),
-        shape = RoundedCornerShape(18.dp),
-        color = containerColor ?: palette.elevated,
-        border = BorderStroke(1.dp, borderColor ?: palette.border.copy(alpha = 0.85f))
+            .clip(shape)
+            .background(containerColor ?: palette.elevated)
+            .border(1.dp, borderColor ?: palette.border.copy(alpha = 0.85f), shape)
+            .iosSpringClick(pressedScale = 0.94f, onClick = onClick)
+            .padding(vertical = 12.dp),
+        contentAlignment = Alignment.Center
     ) {
-        Box(
-            modifier = Modifier.padding(vertical = 12.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            content()
-        }
+        content()
     }
 }
 

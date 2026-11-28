@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -506,16 +507,17 @@ fun ActiveFocusScreen(
                     }
 
                     // Optimized Emergency Stop Button (clean zoom-safe pill)
-                    Surface(
+                    val emergencyShape = RoundedCornerShape(16.dp)
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 50.dp)
-                            .clip(RoundedCornerShape(16.dp))
+                            .clip(emergencyShape)
+                            .background(palette.coralContainer.copy(alpha = 0.78f))
+                            .border(1.dp, palette.coral.copy(alpha = 0.55f), emergencyShape)
                             .iosSpringClick(onClick = onOpenEmergencyUnlock)
                             .testTag("emergency_stop_button"),
-                        shape = RoundedCornerShape(16.dp),
-                        color = palette.coralContainer.copy(alpha = 0.78f),
-                        border = BorderStroke(1.dp, palette.coral.copy(alpha = 0.55f))
+                        contentAlignment = Alignment.Center
                     ) {
                         Row(
                             modifier = Modifier
@@ -566,24 +568,19 @@ private fun AllowedPhoneHomeGridTile(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
-            modifier = Modifier.size(54.dp),
+            modifier = Modifier
+                .size(54.dp)
+                .clip(HomeGridIconSquircleShape)
+                .background(palette.emeraldContainer.copy(alpha = 0.88f))
+                .border(1.dp, palette.emerald.copy(alpha = 0.65f), HomeGridIconSquircleShape),
             contentAlignment = Alignment.Center
         ) {
-            Surface(
-                modifier = Modifier.fillMaxSize(),
-                shape = HomeGridIconSquircleShape,
-                color = palette.emeraldContainer.copy(alpha = 0.88f),
-                border = BorderStroke(1.dp, palette.emerald.copy(alpha = 0.65f))
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.PhoneInTalk,
-                        contentDescription = "Open Phone Dialer",
-                        tint = palette.emerald,
-                        modifier = Modifier.size(26.dp)
-                    )
-                }
-            }
+            Icon(
+                imageVector = Icons.Rounded.PhoneInTalk,
+                contentDescription = "Open Phone Dialer",
+                tint = palette.emerald,
+                modifier = Modifier.size(26.dp)
+            )
         }
         Spacer(modifier = Modifier.height(5.dp))
         Text(
@@ -626,33 +623,28 @@ private fun AllowedAppHomeGridTile(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
-            modifier = Modifier.size(54.dp),
+            modifier = Modifier
+                .size(54.dp)
+                .clip(HomeGridIconSquircleShape)
+                .background(palette.elevated)
+                .border(1.dp, palette.emerald.copy(alpha = 0.55f), HomeGridIconSquircleShape),
             contentAlignment = Alignment.Center
         ) {
-            Surface(
-                modifier = Modifier.fillMaxSize(),
-                shape = HomeGridIconSquircleShape,
-                color = palette.elevated,
-                border = BorderStroke(1.dp, palette.emerald.copy(alpha = 0.55f))
-            ) {
-                if (iconBitmap != null) {
-                    Image(
-                        bitmap = iconBitmap!!,
-                        contentDescription = "${app.label} icon",
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clip(HomeGridIconSquircleShape)
-                    )
-                } else {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Apps,
-                            contentDescription = null,
-                            tint = palette.accent,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                }
+            if (iconBitmap != null) {
+                Image(
+                    bitmap = iconBitmap!!,
+                    contentDescription = "${app.label} icon",
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(HomeGridIconSquircleShape)
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.Apps,
+                    contentDescription = null,
+                    tint = palette.accent,
+                    modifier = Modifier.size(24.dp)
+                )
             }
         }
         Spacer(modifier = Modifier.height(5.dp))

@@ -245,12 +245,19 @@ class FocusMonitorService : Service() {
     }
 
     private fun checkForegroundViaUsageStats() {
+        // Never fire foreground interception while MainActivity is already resumed in the foreground
+        if (FocusOverlayController.isMainActivityResumed) {
+            lastKnownForegroundPkg = packageName
+            lastKnownForegroundAtMs = System.currentTimeMillis()
+            return
+        }
         if (!PermissionHelper.hasUsageStatsPermission(this)) return
         if (PermissionHelper.isPhoneCallActiveOrRinging(this)) return
+        if (PermissionHelper.isReturningFromExternalNavigation(windowMs = 3_500L)) return
 
         val usm = getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return
         val end = System.currentTimeMillis()
-        val start = end - 3_500L
+        val start = end - 2_500L
         var detectedPkg: String? = null
         var detectedClass: String? = null
 
@@ -277,8 +284,13 @@ class FocusMonitorService : Service() {
         if (detectedPkg != null) {
             lastKnownForegroundPkg = detectedPkg
             lastKnownForegroundAtMs = end
-        } else if (end - lastKnownForegroundAtMs > 5_000L) {
+        } else if (end - lastKnownForegroundAtMs > 2_500L) {
             lastKnownForegroundPkg = null
+        }
+
+        if (FocusOverlayController.isMainActivityResumed) {
+            lastKnownForegroundPkg = packageName
+            return
         }
 
         val activePkg = detectedPkg ?: lastKnownForegroundPkg ?: return
@@ -299,10 +311,7 @@ class FocusMonitorService : Service() {
         if (PermissionHelper.isExternalHomeLauncher(this, activePkg)) {
             FocusOverlayController.interceptDisallowedApp(
                 context = this,
-                blockedPackage = activePkg,
-                title = "Focus Mode Active",
-                subtitle = "Home screen is locked during Focus. Open your allowed study apps directly from Focus.",
-                autoHideMs = 1350L
+                blockedPackage = activePkg
             )
             return
         }
@@ -321,12 +330,12 @@ class FocusMonitorService : Service() {
     }
 
     private fun triggerStrictBlock(blockedPackage: String?, title: String, subtitle: String) {
+        if (FocusOverlayController.isMainActivityResumed) return
         val intercepted = FocusOverlayController.interceptDisallowedApp(
             context = this,
             blockedPackage = blockedPackage,
             title = title,
-            subtitle = subtitle,
-            autoHideMs = 1600L
+            subtitle = subtitle
         )
         if (intercepted) {
             lastBlockedNotifyMs = System.currentTimeMillis()
