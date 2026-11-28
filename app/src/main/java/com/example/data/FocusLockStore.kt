@@ -614,6 +614,92 @@ class FocusLockStore(context: Context) {
             "android"
         )
 
+        fun shouldBlockPackageStatic(
+            lockStore: FocusLockStore,
+            packageName: String,
+            ownPackageName: String
+        ): Boolean = lockStore.shouldBlockPackage(packageName, ownPackageName)
+
+        private val FLOATING_BAR_AND_MULTIWINDOW_PACKAGES = setOf(
+            // Xiaomi MIUI / HyperOS Floating Windows, Smart Toolbox, Video Toolbox & Quick Ball
+            "com.miui.freeform",
+            "com.miui.securityadd",
+            "com.miui.touchassistant",
+            "com.xiaomi.joyose",
+            "com.miui.vpnsdkmanager",
+            // Samsung One UI Edge Panels, Multi-Window Tray & Game Booster Floating Bar
+            "com.samsung.android.app.cocktailbarservice",
+            "com.samsung.android.app.appsedge",
+            "com.samsung.android.app.taskedge",
+            "com.samsung.android.app.clipboardedge",
+            "com.samsung.android.multiwindow",
+            "com.samsung.android.game.gametools",
+            // Oppo ColorOS / Realme UI / OnePlus OxygenOS Smart Sidebar, Flexible Window & Floating Assistant
+            "com.coloros.smartsidebar",
+            "com.oplus.smartsidebar",
+            "com.coloros.floatassistant",
+            "com.oplus.floatassistant",
+            "com.coloros.gamespaceui",
+            "com.oplus.games",
+            "com.oneplus.gamespace",
+            // Vivo OriginOS / FuntouchOS Small Window & Easy Touch Floating Bar
+            "com.vivo.smartmultiwindow",
+            "com.vivo.floatingball",
+            "com.vivo.gamecube",
+            "com.vivo.upslide",
+            // Huawei EMUI / Honor MagicOS Multi-Window Dock & Floating Tasks
+            "com.huawei.android.FloatTasks",
+            "com.hihonor.android.FloatTasks",
+            "com.huawei.android.floattasks",
+            "com.hihonor.android.floattasks",
+            // Motorola / Asus / Transsion (Infinix / Tecno) Smart Panel & Freeform
+            "com.motorola.freeform",
+            "com.asus.freeform",
+            "com.transsion.smartpanel",
+            "com.transsion.multiwindow"
+        )
+
+        fun isFloatingBarOrMultiWindowPackage(pkg: String, className: String = ""): Boolean {
+            if (pkg.isBlank()) return false
+            if (FLOATING_BAR_AND_MULTIWINDOW_PACKAGES.contains(pkg)) return true
+            val lowerPkg = pkg.lowercase()
+            val lowerClass = className.lowercase()
+            if (lowerPkg.contains("smartsidebar") ||
+                lowerPkg.contains("cocktailbar") ||
+                lowerPkg.contains("freeform") ||
+                lowerPkg.contains("floatassistant") ||
+                lowerPkg.contains("floatingball") ||
+                lowerPkg.contains("floattasks") ||
+                lowerPkg.contains("smartmultiwindow") ||
+                lowerPkg.contains("touchassistant") ||
+                lowerPkg.contains("smartpanel") ||
+                lowerPkg.contains("appsedge") ||
+                lowerPkg.contains("taskedge")
+            ) {
+                return true
+            }
+            if (lowerClass.isNotEmpty() && (
+                    lowerClass.contains("smartsidebar") ||
+                        lowerClass.contains("cocktailbar") ||
+                        lowerClass.contains("freeform") ||
+                        lowerClass.contains("floatingwindow") ||
+                        lowerClass.contains("floatwindow") ||
+                        lowerClass.contains("popupwindow") ||
+                        lowerClass.contains("popuptask") ||
+                        lowerClass.contains("multiwindow") ||
+                        lowerClass.contains("splitscreen") ||
+                        lowerClass.contains("pipmenu") ||
+                        lowerClass.contains("bubble") ||
+                        lowerClass.contains("edgepanel") ||
+                        lowerClass.contains("smartpanel") ||
+                        lowerClass.contains("minilauncher")
+                    )
+            ) {
+                return true
+            }
+            return false
+        }
+
         fun isCallOrKeyboardPackage(pkg: String): Boolean {
             if (CALL_AND_TELECOM_PACKAGES.contains(pkg)) return true
             val lower = pkg.lowercase()
@@ -630,11 +716,13 @@ class FocusLockStore(context: Context) {
         }
 
         fun isCoreSystemUiOrEssential(pkg: String): Boolean {
+            if (isFloatingBarOrMultiWindowPackage(pkg)) return false
             if (isCallOrKeyboardPackage(pkg)) return true
             return ESSENTIAL_SYSTEM_PACKAGES.contains(pkg)
         }
 
         fun isAlwaysAllowedSystemPackage(pkg: String): Boolean {
+            if (isFloatingBarOrMultiWindowPackage(pkg)) return false
             if (isCoreSystemUiOrEssential(pkg)) return true
             if (pkg.lowercase().contains("launcher")) return true
             return false

@@ -57,6 +57,7 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -109,10 +110,16 @@ fun Modifier.iosSpringClick(
         label = "ios_press_scale"
     )
     this
-        .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-        }
+        .then(
+            if (scale != 1f) {
+                Modifier.graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+            } else {
+                Modifier
+            }
+        )
         .clickable(
             interactionSource = interactionSource,
             indication = null,
@@ -232,8 +239,22 @@ fun GlassObsidianCard(
     Column(
         modifier = modifier
             .clip(shape)
-            .background(fillBrush)
-            .border(1.dp, borderBrush, shape),
+            .drawWithCache {
+                val r = cornerRadius.toPx()
+                val cr = CornerRadius(r, r)
+                val strokeWidth = 1.dp.toPx()
+                onDrawBehind {
+                    drawRoundRect(
+                        brush = fillBrush,
+                        cornerRadius = cr
+                    )
+                    drawRoundRect(
+                        brush = borderBrush,
+                        cornerRadius = cr,
+                        style = Stroke(width = strokeWidth)
+                    )
+                }
+            },
         content = content
     )
 }

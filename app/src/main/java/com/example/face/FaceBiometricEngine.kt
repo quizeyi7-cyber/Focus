@@ -117,12 +117,12 @@ object FaceBiometricEngine {
         0.06f, 0.04f, 0.14f, 0.09f, 0.05f
     )
 
-    private const val OWNER_BLOCK_COMBINED_THRESHOLD = 0.62f
-    private const val OWNER_BLOCK_STRUCTURE_THRESHOLD = 0.65f
-    private const val OWNER_UPPER_FACE_BLOCK_THRESHOLD = 0.66f
-    private const val OWNER_PARTIAL_SIDE_BLOCK_THRESHOLD = 0.68f
-    private const val OWNER_NOSE_FREE_MASK_BLOCK_THRESHOLD = 0.64f
-    private const val OWNER_OCULAR_NOSE_MOUTH_FREE_BLOCK_THRESHOLD = 0.65f
+    private const val OWNER_BLOCK_COMBINED_THRESHOLD = 0.72f
+    private const val OWNER_BLOCK_STRUCTURE_THRESHOLD = 0.74f
+    private const val OWNER_UPPER_FACE_BLOCK_THRESHOLD = 0.74f
+    private const val OWNER_PARTIAL_SIDE_BLOCK_THRESHOLD = 0.74f
+    private const val OWNER_NOSE_FREE_MASK_BLOCK_THRESHOLD = 0.72f
+    private const val OWNER_OCULAR_NOSE_MOUTH_FREE_BLOCK_THRESHOLD = 0.74f
 
     // Upper-face geometry indices
     private val UPPER_GEOMETRY_INDICES = intArrayOf(0, 1, 2, 3, 4, 5, 12, 13, 14, 15, 16)
@@ -325,12 +325,12 @@ object FaceBiometricEngine {
             ?: return baseFaceMetrics(face, FaceScanQuality.LOOK_STRAIGHT, "Hold steady")
 
         val patchStats = computePatchQualityAndAntiSpoof(alignedPatch)
-        if (patchStats.avgLuma < 0.09f || patchStats.avgLuma > 0.95f) {
+        if (patchStats.avgLuma < 0.08f || patchStats.avgLuma > 0.96f) {
             alignedPatch.recycle()
             return baseFaceMetrics(
                 face,
                 FaceScanQuality.POOR_LIGHTING,
-                if (patchStats.avgLuma < 0.09f) "Need more light" else "Reduce glare",
+                if (patchStats.avgLuma < 0.08f) "Need more light" else "Reduce glare",
                 parallax = parallax,
                 brightness = patchStats.avgLuma,
                 texture = patchStats.laplacianEnergy,
@@ -339,19 +339,19 @@ object FaceBiometricEngine {
         }
 
         // Illumination-Compensated Pixel-Level Hand/Finger-near-Nose & Half-Face Occlusion Guard:
-        // Compensates for natural side room lighting via forehead horizontal gradient so uneven indoor lighting
-        // never triggers a false positive, while any localized finger/hand near the nose or cheek is rejected.
-        val maxCompensatedBilateralLumaDiff = if (allowHeadTurn) 0.27f else 0.19f
-        val maxBilateralGradRatio = if (allowHeadTurn) 3.25f else 2.55f
-        val maxCompensatedNasalAsymmetry = if (allowHeadTurn) 0.24f else 0.175f
-        val maxNasalGradAsymmetry = if (allowHeadTurn) 3.10f else 2.55f
+        // Calibrated across diverse skin tones and directional indoor lighting so natural nasal highlights
+        // never trigger false positives, while localized finger/hand occlusion is caught reliably.
+        val maxCompensatedBilateralLumaDiff = if (allowHeadTurn) 0.30f else 0.22f
+        val maxBilateralGradRatio = if (allowHeadTurn) 3.45f else 2.75f
+        val maxCompensatedNasalAsymmetry = if (allowHeadTurn) 0.27f else 0.205f
+        val maxNasalGradAsymmetry = if (allowHeadTurn) 3.30f else 2.75f
         if (patchStats.bilateralLumaDiff > maxCompensatedBilateralLumaDiff ||
             patchStats.bilateralGradAsymmetry > maxBilateralGradRatio ||
-            patchStats.lowerToUpperContourRatio < 0.20f ||
-            patchStats.minQuadrantStd < 0.020f ||
+            patchStats.lowerToUpperContourRatio < 0.18f ||
+            patchStats.minQuadrantStd < 0.018f ||
             patchStats.nasalBilateralLumaDiff > maxCompensatedNasalAsymmetry ||
-            (patchStats.nasalBilateralGradRatio > maxNasalGradAsymmetry && patchStats.nasalBilateralLumaDiff > 0.10f) ||
-            patchStats.nasalToSkinLumaDiff > 0.25f
+            (patchStats.nasalBilateralGradRatio > maxNasalGradAsymmetry && patchStats.nasalBilateralLumaDiff > 0.12f) ||
+            patchStats.nasalToSkinLumaDiff > 0.29f
         ) {
             alignedPatch.recycle()
             return baseFaceMetrics(
@@ -434,14 +434,34 @@ object FaceBiometricEngine {
         rightSamples: List<FloatArray>
     ): OwnerFaceProfile {
         val templates = ArrayList<FloatArray>(4)
-        if (centerSamples.isNotEmpty()) templates.add(averageSignatures(centerSamples))
-        if (leftSamples.isNotEmpty()) templates.add(averageSignatures(leftSamples))
-        if (rightSamples.isNotEmpty()) templates.add(averageSignatures(rightSamples))
+        if (centerSamples.isNotEmpty()) templates.add(averageSignaturesWithOutlierRejection(centerSamples))
+        if (leftSamples.isNotEmpty()) templates.add(averageSignaturesWithOutlierRejection(leftSamples))
+        if (rightSamples.isNotEmpty()) templates.add(averageSignaturesWithOutlierRejection(rightSamples))
         val all = centerSamples + leftSamples + rightSamples
         if (all.isNotEmpty() && templates.size > 1) {
-            templates.add(averageSignatures(all))
+            templates.add(averageSignaturesWithOutlierRejection(all))
         }
         return OwnerFaceProfile(version = OwnerFaceProfile.PROFILE_VERSION, templates = templates)
+    }
+
+    /**
+     * Deep multi-frame centroid builder:
+     * Rejects noisy/motion-blurred outlier frames before computing the L2-normalized centroid
+     * so the Owner biometric template is super crisp and resilient across lighting and angles.
+     */
+    fun averageSignaturesWithOutlierRejection(samples: List<FloatArray>): FloatArray {
+        val valid = samples.filter { it.size == TOTAL_DIM }
+        if (valid.size <= 2) return averageSignatures(valid)
+
+        val initialCentroid = averageSignatures(valid)
+        val scored = valid.map { sample ->
+            val gSim = pearsonCorrelation(initialCentroid, sample, 0, GEOMETRY_DIM)
+            val sSim = doubleCenteredSpatialCorrelation(initialCentroid, sample, GEOMETRY_DIM, 4)
+            sample to (0.4f * gSim + 0.6f * sSim)
+        }.sortedByDescending { it.second }
+
+        val keepCount = (scored.size - 1).coerceAtLeast(2)
+        return averageSignatures(scored.take(keepCount).map { it.first })
     }
 
     fun averageSignatures(samples: List<FloatArray>): FloatArray {
@@ -463,6 +483,31 @@ object FaceBiometricEngine {
         doubleCenterAndNormalize4x4Channels(avg, GEOMETRY_DIM, numChannels = 4)
         doubleCenterAndNormalize4x4Channels(avg, GEOMETRY_DIM + GRADIENT_DIM, numChannels = 2)
         return avg
+    }
+
+    /**
+     * Deep Multi-Frame Biometric Comparison:
+     * Aggregates multiple frontal frames from a live scan using outlier-rejected centroid fusion
+     * and compares the deep signature against the Owner profile.
+     */
+    fun compareFramesToOwnerProfile(
+        ownerProfile: OwnerFaceProfile,
+        candidateFrames: List<FloatArray>
+    ): FaceComparisonResult {
+        val valid = candidateFrames.filter { it.size == TOTAL_DIM }
+        if (valid.isEmpty()) {
+            return FaceComparisonResult(
+                maxCombinedSimilarity = 1.0f,
+                maxStructureSimilarity = 1.0f,
+                maxGeometrySimilarity = 1.0f,
+                minL2Distance = 0f,
+                isOwnerFace = true,
+                isVerifiedDifferentPerson = false,
+                isAmbiguous = false
+            )
+        }
+        val fusedCandidate = averageSignaturesWithOutlierRejection(valid)
+        return compareToOwnerProfile(ownerProfile, fusedCandidate)
     }
 
     /**
@@ -652,7 +697,17 @@ object FaceBiometricEngine {
                 }
             }
             val ocularNoseMouthFreeCombined = (0.38f * ocularGeomSim + 0.62f * maxOcularStruct).coerceIn(-1f, 1f)
-            val gatedOcularCombined = if (ocularGeomSim >= 0.52f && maxOcularStruct >= 0.68f) {
+            val gatedUpperCombined = if (upperGeomSim >= 0.46f && upperStructSim >= 0.62f) {
+                upperCombined * 0.96f
+            } else {
+                -1f
+            }
+            val gatedNoseFreeCombined = if (noseFreeGeomSim >= 0.46f && maxMaskStruct >= 0.64f) {
+                noseFreeCombined * 0.95f
+            } else {
+                -1f
+            }
+            val gatedOcularCombined = if (ocularGeomSim >= 0.54f && maxOcularStruct >= 0.68f) {
                 ocularNoseMouthFreeCombined * 0.90f
             } else {
                 -1f
@@ -660,8 +715,8 @@ object FaceBiometricEngine {
 
             val effectiveCombined = maxOf(
                 combined,
-                upperCombined * 0.96f,
-                noseFreeCombined * 0.95f,
+                gatedUpperCombined,
+                gatedNoseFreeCombined,
                 gatedOcularCombined
             )
             val l2 = sqrt((2f * (1f - effectiveCombined)).coerceAtLeast(0f))
@@ -695,15 +750,17 @@ object FaceBiometricEngine {
             )
         }
 
-        // Strict Owner Detection (Full Face OR Upper-Face Guard OR Partial-Side Guard OR Finger-Near-Nose Guard OR Ocular-Craniofacial Guard):
-        val isOwner = bestCombined >= OWNER_BLOCK_COMBINED_THRESHOLD ||
-            (bestStruct >= OWNER_BLOCK_STRUCTURE_THRESHOLD && bestGeom >= 0.42f) ||
-            (bestGeom >= 0.72f && bestStruct >= 0.52f) ||
-            bestUpperFaceCombined >= OWNER_UPPER_FACE_BLOCK_THRESHOLD ||
-            (bestSideSubFaceStruct >= OWNER_PARTIAL_SIDE_BLOCK_THRESHOLD && bestUpperGeom >= 0.36f) ||
-            bestNoseFreeMaskCombined >= OWNER_NOSE_FREE_MASK_BLOCK_THRESHOLD ||
-            (bestNoseFreeStruct >= 0.68f && bestNoseFreeGeom >= 0.36f) ||
-            (bestOcularNoseMouthFreeCombined >= 0.72f && bestOcularMaskStruct >= 0.68f && bestOcularGeom >= 0.52f)
+        // Geometry-Gated Owner Detection:
+        // Requires BOTH craniofacial geometry proportions AND 2D double-centered spatial structure to match
+        // the Owner (either across the full face or across an unoccluded sub-region).
+        val isOwner = (bestCombined >= OWNER_BLOCK_COMBINED_THRESHOLD && (bestGeom >= 0.40f || bestUpperGeom >= 0.46f || bestNoseFreeGeom >= 0.46f || bestOcularGeom >= 0.54f)) ||
+            (bestStruct >= OWNER_BLOCK_STRUCTURE_THRESHOLD && bestGeom >= 0.44f) ||
+            (bestGeom >= 0.74f && bestStruct >= 0.54f) ||
+            (bestUpperFaceCombined >= OWNER_UPPER_FACE_BLOCK_THRESHOLD && bestUpperGeom >= 0.46f) ||
+            (bestSideSubFaceStruct >= OWNER_PARTIAL_SIDE_BLOCK_THRESHOLD && bestUpperGeom >= 0.44f) ||
+            (bestNoseFreeMaskCombined >= OWNER_NOSE_FREE_MASK_BLOCK_THRESHOLD && bestNoseFreeGeom >= 0.46f && bestNoseFreeStruct >= 0.64f) ||
+            (bestNoseFreeStruct >= 0.70f && bestNoseFreeGeom >= 0.44f) ||
+            (bestOcularNoseMouthFreeCombined >= 0.72f && bestOcularMaskStruct >= 0.68f && bestOcularGeom >= 0.54f)
 
         val isDifferent = !isOwner
 
@@ -968,17 +1025,21 @@ object FaceBiometricEngine {
             }
         }
 
-        // --- 3. 4x4 Intra-Cell Orthogonal Haar Gradient Wavelets (64 dims) ---
+        // --- 3. 4x4 Intra-Cell Orthogonal Signed Directional Wavelets (64 dims) ---
+        // Uses signed directional gradients weighted by intra-cell Walsh-Hadamard basis functions so
+        // canonical eye coordinates do not produce a shared human baseline across different people.
         val gradOffset = GEOMETRY_DIM
         val cellSize = CANONICAL_SIZE / 4
         for (y in 1 until CANONICAL_SIZE - 1) {
             val cellY = (y / cellSize).coerceIn(0, 3)
             val dyInCell = y % cellSize
             val topBottomSign = if (dyInCell < cellSize / 2) 1f else -1f
+            val fineVertSign = if ((dyInCell / 2) % 2 == 0) 1f else -1f
             for (x in 1 until CANONICAL_SIZE - 1) {
                 val cellX = (x / cellSize).coerceIn(0, 3)
                 val dxInCell = x % cellSize
                 val leftRightSign = if (dxInCell < cellSize / 2) 1f else -1f
+                val fineHorizSign = if ((dxInCell / 2) % 2 == 0) 1f else -1f
                 val saddleSign = topBottomSign * leftRightSign
 
                 val gx = -gray[(y - 1) * CANONICAL_SIZE + (x - 1)] + gray[(y - 1) * CANONICAL_SIZE + (x + 1)] -
@@ -991,9 +1052,9 @@ object FaceBiometricEngine {
                     gray[(y + 1) * CANONICAL_SIZE + (x + 1)]
 
                 val cellBase = gradOffset + (cellY * 4 + cellX) * 4
-                vector[cellBase + 0] += leftRightSign * abs(gy)
-                vector[cellBase + 1] += topBottomSign * abs(gx)
-                vector[cellBase + 2] += saddleSign * (abs(gx) - abs(gy))
+                vector[cellBase + 0] += leftRightSign * fineVertSign * gy
+                vector[cellBase + 1] += topBottomSign * fineHorizSign * gx
+                vector[cellBase + 2] += saddleSign * (gx - gy)
                 vector[cellBase + 3] += (gx * gy) / (hypot(gx, gy) + 0.1f)
             }
         }
@@ -1011,8 +1072,8 @@ object FaceBiometricEngine {
                     for (dx in 0 until cellSize) {
                         val hWave = if ((dx / 2) % 2 == 0) 1f else -1f
                         val valCenter = gray[(y0 + dy) * CANONICAL_SIZE + (x0 + dx)]
-                        horizHarmonic += hWave * valCenter
-                        vertHarmonic += vWave * valCenter
+                        horizHarmonic += hWave * vWave * valCenter
+                        vertHarmonic += (if (dy < cellSize / 2) 1f else -1f) * hWave * valCenter
                     }
                 }
                 val cellIdx = cy * 4 + cx

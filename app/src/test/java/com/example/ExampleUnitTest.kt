@@ -326,4 +326,55 @@ class ExampleUnitTest {
         assertTrue(youngTree == com.example.ui.components.TreeGrowthStage.YOUNG_TREE)
         assertTrue(fullyGrown == com.example.ui.components.TreeGrowthStage.FULLY_GROWN)
     }
+
+    @Test
+    fun oemFloatingBarsAndPopUpWindowHosts_areAlwaysDetectedAndBlocked() {
+        val floatingPackages = listOf(
+            "com.miui.freeform",
+            "com.miui.securityadd",
+            "com.miui.touchassistant",
+            "com.samsung.android.app.cocktailbarservice",
+            "com.samsung.android.app.appsedge",
+            "com.samsung.android.multiwindow",
+            "com.coloros.smartsidebar",
+            "com.oplus.smartsidebar",
+            "com.oplus.floatassistant",
+            "com.vivo.smartmultiwindow",
+            "com.vivo.floatingball",
+            "com.huawei.android.FloatTasks",
+            "com.transsion.smartpanel"
+        )
+        for (pkg in floatingPackages) {
+            assertTrue(
+                "OEM floating bar / pop-up window package $pkg must be detected",
+                com.example.data.FocusLockStore.isFloatingBarOrMultiWindowPackage(pkg)
+            )
+            assertFalse(
+                "Floating bar package $pkg must never be treated as an allowed system package",
+                com.example.data.FocusLockStore.isAlwaysAllowedSystemPackage(pkg)
+            )
+        }
+
+        // Class-name detection for custom OEM pop-up / floating window surfaces
+        assertTrue(
+            com.example.data.FocusLockStore.isFloatingBarOrMultiWindowPackage(
+                "com.android.systemui",
+                "com.android.wm.shell.freeform.FreeformTaskListener"
+            )
+        )
+        assertTrue(
+            com.example.data.FocusLockStore.isFloatingBarOrMultiWindowPackage(
+                "com.oem.sidebar",
+                "com.oem.sidebar.SmartSidebarPanelWindow"
+            )
+        )
+
+        // Normal dialers & keyboards must remain call/keyboard safe
+        assertFalse(
+            com.example.data.FocusLockStore.isFloatingBarOrMultiWindowPackage("com.google.android.dialer")
+        )
+        assertFalse(
+            com.example.data.FocusLockStore.isFloatingBarOrMultiWindowPackage("com.google.android.inputmethod.latin")
+        )
+    }
 }

@@ -152,9 +152,51 @@ class MainActivity : ComponentActivity() {
         FocusOverlayController.onMainActivityResumed(this)
         if (viewModel.repository.lockStore.isSessionActiveFast()) {
             suppressReturnTransition()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInMultiWindowMode) {
+                com.example.system.FocusGuardAccessibilityService.activeInstance
+                    ?.forceCollapseAllFloatingWindows(null)
+                FocusOverlayController.bringFocusToFront(applicationContext, forceFullscreen = true)
+            }
         }
         PermissionHelper.clearExternalNavigationFlag()
         viewModel.onActivityResumedRefresh()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        FocusOverlayController.onMainActivityWindowFocusChanged(this, hasFocus)
+        if (!hasFocus && viewModel.repository.lockStore.isSessionActiveFast()) {
+            // In Android Multi-Resume, MainActivity stays in onResume() when an OEM Floating Bar,
+            // Edge Panel, or Pop-up Freeform Window appears on top, but loses window focus immediately.
+            window.decorView.postDelayed({
+                if (!hasWindowFocus() &&
+                    viewModel.repository.lockStore.isSessionActiveFast() &&
+                    !PermissionHelper.isPhoneCallActiveOrRinging(applicationContext) &&
+                    !PermissionHelper.isReturningFromExternalNavigation(windowMs = 3_500L)
+                ) {
+                    com.example.system.FocusGuardAccessibilityService.activeInstance
+                        ?.inspectAndCloseFloatingOrDisallowedWindows(forceScan = true)
+                }
+            }, 60L)
+        }
+    }
+
+    override fun onMultiWindowModeChanged(
+        isInMultiWindowMode: Boolean,
+        newConfig: android.content.res.Configuration
+    ) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
+        if (isInMultiWindowMode && viewModel.repository.lockStore.isSessionActiveFast()) {
+            com.example.system.FocusGuardAccessibilityService.activeInstance
+                ?.forceCollapseAllFloatingWindows(null)
+            FocusOverlayController.interceptDisallowedApp(
+                context = applicationContext,
+                blockedPackage = "floating_window_bypass",
+                title = "Split-Screen & Pop-up Disabled",
+                subtitle = "Focus Sanctuary stays full-screen until your active session finishes.",
+                isFloatingOrMultiWindow = true
+            )
+        }
     }
 
     override fun onPause() {

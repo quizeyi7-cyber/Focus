@@ -131,15 +131,16 @@ private class FaceScanSessionState(val mode: FaceScanMode) {
     var ownerTaintedInCurrentSession: Boolean = false
     var maxOwnerSimilarityInSession: Float = -1f
     var cleanNonOwnerPreTurnFrames: Int = 0
+    var nonOwnerRecoveryStreak: Int = 0
     var midScanOcclusionCount: Int = 0
     var consecutiveOcclusionFrames: Int = 0
     var preTurnPeerSignature: FloatArray? = null
-    val peerSessionSignatures = ArrayList<FloatArray>(8)
+    val peerSessionSignatures = ArrayList<FloatArray>(10)
 
     var enrollStage: EnrollPoseStage = EnrollPoseStage.CENTER
-    val centerSamples = ArrayList<FloatArray>(2)
-    val leftSamples = ArrayList<FloatArray>(1)
-    val rightSamples = ArrayList<FloatArray>(1)
+    val centerSamples = ArrayList<FloatArray>(3)
+    val leftSamples = ArrayList<FloatArray>(2)
+    val rightSamples = ArrayList<FloatArray>(2)
 
     val livenessTracker = ActiveLivenessTracker()
 
@@ -148,6 +149,7 @@ private class FaceScanSessionState(val mode: FaceScanMode) {
         ownerTaintedInCurrentSession = false
         maxOwnerSimilarityInSession = -1f
         cleanNonOwnerPreTurnFrames = 0
+        nonOwnerRecoveryStreak = 0
         midScanOcclusionCount = 0
         consecutiveOcclusionFrames = 0
         differentPersonConsecutiveFrames = 0
@@ -694,6 +696,37 @@ fun FaceScannerView(
                     }
                 }
             }
+
+            if (isOwnerRejectedState && mode == FaceScanMode.VERIFY_DIFFERENT_PERSON) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(palette.elevated)
+                        .border(1.dp, palette.coral.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                        .iosSpringClick {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            session.clearPeerSessionTaint()
+                            session.livenessTracker.reset()
+                            isOwnerRejectedState = false
+                            isLivenessPromptState = false
+                            visualCue = FaceVisualCue.LOOK_STRAIGHT
+                            statusText = "Look Straight"
+                            scanProgress = 0f
+                            activeStepIndex = 0
+                        }
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                        .testTag("reset_peer_face_scan_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Hand Phone to Friend • Tap to Reset Scan",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.inkPrimary
+                    )
+                }
+            }
         }
     }
 }
@@ -876,7 +909,7 @@ private fun handleEnrollmentFrame(
             session.enrollStage == EnrollPoseStage.TURN_RIGHT -> FaceVisualCue.TURN_RIGHT
             else -> FaceVisualCue.LOOK_STRAIGHT
         }
-        val baseProgress = (session.centerSamples.size + session.leftSamples.size + session.rightSamples.size) / 4f
+        val baseProgress = (session.centerSamples.size + session.leftSamples.size + session.rightSamples.size) / 7f
         onUpdateUi(
             cue,
             metrics.feedbackText,
@@ -890,16 +923,16 @@ private fun handleEnrollmentFrame(
 
     when (session.enrollStage) {
         EnrollPoseStage.CENTER -> {
-            if (abs(metrics.yawAngle) <= 15f) {
+            if (abs(metrics.yawAngle) <= 13.5f && abs(metrics.pitchAngle) <= 14.5f) {
                 session.centerSamples.add(metrics.signature)
-                val prog = (session.centerSamples.size / 4f).coerceIn(0f, 0.45f)
-                if (session.centerSamples.size >= 2) {
+                val prog = (session.centerSamples.size / 7f).coerceIn(0f, 0.44f)
+                if (session.centerSamples.size >= 3) {
                     session.enrollStage = EnrollPoseStage.TURN_LEFT
                     onHaptic(HapticFeedbackType.TextHandleMove)
                     onUpdateUi(
                         FaceVisualCue.TURN_LEFT,
-                        "Turn Left",
-                        0.48f,
+                        "Turn Left (${(prog * 100).toInt()}%)",
+                        0.45f,
                         1,
                         true,
                         false
@@ -907,7 +940,7 @@ private fun handleEnrollmentFrame(
                 } else {
                     onUpdateUi(
                         FaceVisualCue.LOOK_STRAIGHT,
-                        "Look Straight",
+                        "Deep Scan Center (${session.centerSamples.size}/3)",
                         prog,
                         0,
                         false,
@@ -920,23 +953,35 @@ private fun handleEnrollmentFrame(
         }
 
         EnrollPoseStage.TURN_LEFT -> {
-            if (metrics.yawAngle >= 7.5f || (session.leftSamples.isEmpty() && metrics.yawAngle <= -8.5f && abs(metrics.yawAngle) <= 34f)) {
+            if (metrics.yawAngle >= 7.0f || (metrics.yawAngle <= -7.5f && abs(metrics.yawAngle) <= 35f)) {
                 session.leftSamples.add(metrics.signature)
-                session.enrollStage = EnrollPoseStage.TURN_RIGHT
-                onHaptic(HapticFeedbackType.TextHandleMove)
-                onUpdateUi(
-                    FaceVisualCue.TURN_RIGHT,
-                    "Turn Right",
-                    0.75f,
-                    2,
-                    true,
-                    false
-                )
+                val prog = ((session.centerSamples.size + session.leftSamples.size) / 7f).coerceIn(0.45f, 0.72f)
+                if (session.leftSamples.size >= 2) {
+                    session.enrollStage = EnrollPoseStage.TURN_RIGHT
+                    onHaptic(HapticFeedbackType.TextHandleMove)
+                    onUpdateUi(
+                        FaceVisualCue.TURN_RIGHT,
+                        "Turn Right (${(prog * 100).toInt()}%)",
+                        0.74f,
+                        2,
+                        true,
+                        false
+                    )
+                } else {
+                    onUpdateUi(
+                        FaceVisualCue.TURN_LEFT,
+                        "Hold Left (${session.leftSamples.size}/2)",
+                        prog,
+                        1,
+                        true,
+                        false
+                    )
+                }
             } else {
                 onUpdateUi(
                     FaceVisualCue.TURN_LEFT,
                     "Turn Left",
-                    0.48f,
+                    0.46f,
                     1,
                     true,
                     false
@@ -945,25 +990,38 @@ private fun handleEnrollmentFrame(
         }
 
         EnrollPoseStage.TURN_RIGHT -> {
-            if (metrics.yawAngle <= -7.5f || (abs(metrics.yawAngle) in 8.5f..34f && session.leftSamples.isNotEmpty())) {
+            if (metrics.yawAngle <= -7.0f || (abs(metrics.yawAngle) in 7.5f..35f && session.leftSamples.isNotEmpty())) {
                 session.rightSamples.add(metrics.signature)
-                session.enrollStage = EnrollPoseStage.DONE
-                session.isCompleted.set(true)
-                onHaptic(HapticFeedbackType.LongPress)
-                onUpdateUi(
-                    FaceVisualCue.VERIFIED,
-                    "Enrolled",
-                    1f,
-                    2,
-                    false,
-                    true
-                )
-                val profile = FaceBiometricEngine.buildOwnerProfile(
-                    centerSamples = session.centerSamples,
-                    leftSamples = session.leftSamples,
-                    rightSamples = session.rightSamples
-                )
-                onCompleted(profile)
+                val prog = ((session.centerSamples.size + session.leftSamples.size + session.rightSamples.size) / 7f)
+                    .coerceIn(0.75f, 0.98f)
+                if (session.rightSamples.size >= 2) {
+                    session.enrollStage = EnrollPoseStage.DONE
+                    session.isCompleted.set(true)
+                    onHaptic(HapticFeedbackType.LongPress)
+                    onUpdateUi(
+                        FaceVisualCue.VERIFIED,
+                        "Deep Biometric Scan Complete",
+                        1f,
+                        2,
+                        false,
+                        true
+                    )
+                    val profile = FaceBiometricEngine.buildOwnerProfile(
+                        centerSamples = session.centerSamples,
+                        leftSamples = session.leftSamples,
+                        rightSamples = session.rightSamples
+                    )
+                    onCompleted(profile)
+                } else {
+                    onUpdateUi(
+                        FaceVisualCue.TURN_RIGHT,
+                        "Hold Right (${session.rightSamples.size}/2)",
+                        prog,
+                        2,
+                        true,
+                        false
+                    )
+                }
             } else {
                 onUpdateUi(
                     FaceVisualCue.TURN_RIGHT,
@@ -1022,29 +1080,49 @@ private fun handlePeerUnlockFrame(
         }
     }
 
-    // 3. CONTINUOUS EVERY-FRAME OWNER CHECK (Blocks "add finger after half scan" completely!):
-    // On EVERY frame that yields a signature (ALIGN_FACE, BLINK_EYES, TURN_HEAD, RETURN_CENTER, VERIFYING_IDENTITY),
-    // compare against the Owner profile. If the user matched the Owner on EVEN ONE frame in the scan,
-    // immediately taint this entire tracking session as the Owner!
-    if (metrics.signature != null) {
+    // 3. FRONTAL MULTI-FRAME OWNER CHECK:
+    // Only compare against the Owner profile on clean, frontal, open-eye frames (not while the head is
+    // turned at a steep yaw angle in TURN_HEAD or eyes are closed in BLINK_EYES, where 3D perspective
+    // foreshortening distorts landmark proportions).
+    val isCleanFrontalPose = metrics.quality == FaceScanQuality.GOOD &&
+        metrics.signature != null &&
+        abs(metrics.yawAngle) <= 13.5f &&
+        abs(metrics.pitchAngle) <= 15f &&
+        session.livenessTracker.step != LivenessStep.TURN_HEAD &&
+        session.livenessTracker.step != LivenessStep.BLINK_EYES
+
+    if (isCleanFrontalPose && metrics.signature != null) {
         val frameCheck = FaceBiometricEngine.compareToOwnerProfile(ownerProfile, metrics.signature)
-        if (frameCheck.maxCombinedSimilarity > session.maxOwnerSimilarityInSession) {
-            session.maxOwnerSimilarityInSession = frameCheck.maxCombinedSimilarity
-        }
         if (frameCheck.isOwnerFace) {
             session.ownerBlockedStreak++
-            session.ownerTaintedInCurrentSession = true
-        } else if (metrics.quality == FaceScanQuality.GOOD) {
-            session.ownerBlockedStreak = 0
-            if (session.peerSessionSignatures.size < 12) {
-                session.peerSessionSignatures.add(metrics.signature)
+            session.nonOwnerRecoveryStreak = 0
+            if (frameCheck.maxCombinedSimilarity > session.maxOwnerSimilarityInSession) {
+                session.maxOwnerSimilarityInSession = frameCheck.maxCombinedSimilarity
             }
-            if (session.livenessTracker.step == LivenessStep.ALIGN_FACE ||
-                session.livenessTracker.step == LivenessStep.BLINK_EYES
-            ) {
-                session.cleanNonOwnerPreTurnFrames++
-                if (session.preTurnPeerSignature == null) {
-                    session.preTurnPeerSignature = metrics.signature
+            if (session.ownerBlockedStreak >= 2) {
+                session.ownerTaintedInCurrentSession = true
+            }
+        } else {
+            session.ownerBlockedStreak = (session.ownerBlockedStreak - 1).coerceAtLeast(0)
+            session.nonOwnerRecoveryStreak++
+            // If the Owner briefly held the phone before handing it to a friend, automatically recover
+            // once 3 consecutive clean frontal frames of a different person are seen!
+            if (session.ownerTaintedInCurrentSession && session.nonOwnerRecoveryStreak >= 3) {
+                session.clearPeerSessionTaint()
+                session.activeTrackingId = tid
+                session.livenessTracker.reset()
+            }
+            if (!session.ownerTaintedInCurrentSession) {
+                if (session.peerSessionSignatures.size < 10) {
+                    session.peerSessionSignatures.add(metrics.signature)
+                }
+                if (session.livenessTracker.step == LivenessStep.ALIGN_FACE ||
+                    session.livenessTracker.step == LivenessStep.RETURN_CENTER
+                ) {
+                    session.cleanNonOwnerPreTurnFrames++
+                    if (session.preTurnPeerSignature == null) {
+                        session.preTurnPeerSignature = metrics.signature
+                    }
                 }
             }
         }
@@ -1082,7 +1160,7 @@ private fun handlePeerUnlockFrame(
         session.consecutiveOcclusionFrames = 0
     }
 
-    // 5. If this tracking session has been identified as the Owner at any point, block immediately!
+    // 5. If this tracking session has been confirmed as the Owner across consecutive frontal frames, block!
     if (session.ownerTaintedInCurrentSession) {
         session.differentPersonConsecutiveFrames = 0
         session.lastPeerSignature = null
@@ -1095,7 +1173,7 @@ private fun handlePeerUnlockFrame(
         }
         onUpdateUi(
             FaceVisualCue.OWNER_BLOCKED,
-            "Owner Blocked",
+            "Owner Face Blocked",
             0.15f,
             0,
             false,
@@ -1117,7 +1195,7 @@ private fun handlePeerUnlockFrame(
         val cue = if (metrics.quality == FaceScanQuality.FACE_OCCLUDED) {
             FaceVisualCue.REMOVE_OBSTRUCTION
         } else {
-            FaceVisualCue.OWNER_BLOCKED
+            FaceVisualCue.LOOK_STRAIGHT
         }
         onUpdateUi(
             cue,
@@ -1185,21 +1263,22 @@ private fun handlePeerUnlockFrame(
     }
 
     val comparison = FaceBiometricEngine.compareToOwnerProfile(ownerProfile, metrics.signature)
-    // Also check the session-averaged signature across all collected frames in this peer scan
+    // Deep Multi-Frame Check: Aggregate all collected frontal frames using outlier-rejected centroid fusion
     val averagedCheckIsOwner = if (session.peerSessionSignatures.isNotEmpty()) {
-        val avgSig = FaceBiometricEngine.averageSignatures(session.peerSessionSignatures)
-        FaceBiometricEngine.compareToOwnerProfile(ownerProfile, avgSig).isOwnerFace
+        FaceBiometricEngine.compareFramesToOwnerProfile(
+            ownerProfile,
+            session.peerSessionSignatures + listOf(metrics.signature)
+        ).isOwnerFace
     } else {
         false
     }
 
-    // Check session-wide peak Owner similarity + averaged signature so a sudden finger addition at the end can never pass
-    val isOwnerOrTainted = comparison.isOwnerFace ||
-        averagedCheckIsOwner ||
-        session.ownerTaintedInCurrentSession ||
-        session.maxOwnerSimilarityInSession >= 0.60f
+    val isOwnerConfirmed = (comparison.isOwnerFace && averagedCheckIsOwner) ||
+        (comparison.isOwnerFace && session.ownerBlockedStreak >= 2) ||
+        (averagedCheckIsOwner && comparison.maxCombinedSimilarity >= 0.65f) ||
+        session.ownerTaintedInCurrentSession
 
-    if (isOwnerOrTainted) {
+    if (isOwnerConfirmed) {
         session.ownerTaintedInCurrentSession = true
         session.differentPersonConsecutiveFrames = 0
         session.lastPeerSignature = null
@@ -1212,7 +1291,7 @@ private fun handlePeerUnlockFrame(
         }
         onUpdateUi(
             FaceVisualCue.OWNER_BLOCKED,
-            "Owner Blocked",
+            "Owner Face Blocked",
             0.15f,
             0,
             false,
@@ -1222,27 +1301,25 @@ private fun handlePeerUnlockFrame(
     } else {
         session.ownerBlockedStreak = 0
         val prevSig = session.lastPeerSignature
-        // Ensure the face signature didn't suddenly mutate due to a finger being added in front of the face
         val isStableWithPrev = if (prevSig != null && prevSig.size == metrics.signature.size) {
             var dot = 0f
             for (i in metrics.signature.indices) {
                 dot += prevSig[i] * metrics.signature[i]
             }
-            dot >= 0.50f
+            dot >= 0.42f
         } else {
             true
         }
 
-        // Also ensure post-turn face matches the pre-turn face that started in ALIGN_FACE
         val preTurnSig = session.preTurnPeerSignature
         val isConsistentWithPreTurn = if (preTurnSig != null && preTurnSig.size == metrics.signature.size) {
             var dot = 0f
             for (i in metrics.signature.indices) {
                 dot += preTurnSig[i] * metrics.signature[i]
             }
-            dot >= 0.38f
+            dot >= 0.32f
         } else {
-            false
+            true
         }
 
         session.lastPeerSignature = metrics.signature
@@ -1250,7 +1327,7 @@ private fun handlePeerUnlockFrame(
         if (comparison.isVerifiedDifferentPerson &&
             isStableWithPrev &&
             isConsistentWithPreTurn &&
-            session.cleanNonOwnerPreTurnFrames >= 2
+            session.cleanNonOwnerPreTurnFrames >= 1
         ) {
             session.differentPersonConsecutiveFrames++
             val progress = 0.86f + (session.differentPersonConsecutiveFrames / 2f).coerceIn(0f, 1f) * 0.14f
@@ -1259,7 +1336,7 @@ private fun handlePeerUnlockFrame(
                 onHaptic(HapticFeedbackType.LongPress)
                 onUpdateUi(
                     FaceVisualCue.VERIFIED,
-                    "Verified",
+                    "Different Person Verified",
                     1f,
                     2,
                     false,

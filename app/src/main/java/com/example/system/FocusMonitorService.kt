@@ -245,19 +245,20 @@ class FocusMonitorService : Service() {
     }
 
     private fun checkForegroundViaUsageStats() {
-        // Never fire foreground interception while MainActivity is already resumed in the foreground
-        if (FocusOverlayController.isMainActivityResumed) {
-            lastKnownForegroundPkg = packageName
-            lastKnownForegroundAtMs = System.currentTimeMillis()
-            return
-        }
-        if (!PermissionHelper.hasUsageStatsPermission(this)) return
         if (PermissionHelper.isPhoneCallActiveOrRinging(this)) return
         if (PermissionHelper.isReturningFromExternalNavigation(windowMs = 3_500L)) return
 
+        // 1. Trigger Accessibility interactive multi-window / pop-up window scan if service is connected
+        val a11y = FocusGuardAccessibilityService.activeInstance
+        if (a11y != null && a11y.inspectAndCloseFloatingOrDisallowedWindows(forceScan = false)) {
+            return
+        }
+
+        if (!PermissionHelper.hasUsageStatsPermission(this)) return
+
         val usm = getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return
         val end = System.currentTimeMillis()
-        val start = end - 2_500L
+        val start = end - 2_800L
         var detectedPkg: String? = null
         var detectedClass: String? = null
 
@@ -284,58 +285,84 @@ class FocusMonitorService : Service() {
         if (detectedPkg != null) {
             lastKnownForegroundPkg = detectedPkg
             lastKnownForegroundAtMs = end
-        } else if (end - lastKnownForegroundAtMs > 2_500L) {
-            lastKnownForegroundPkg = null
-        }
-
-        if (FocusOverlayController.isMainActivityResumed) {
+        } else if (FocusOverlayController.isMainActivitySoloAndFocused()) {
             lastKnownForegroundPkg = packageName
+            lastKnownForegroundAtMs = end
             return
+        } else if (end - lastKnownForegroundAtMs > 2_800L) {
+            lastKnownForegroundPkg = null
         }
 
         val activePkg = detectedPkg ?: lastKnownForegroundPkg ?: return
         if (activePkg == packageName) return
         if (FocusLockStore.isCallOrKeyboardPackage(activePkg)) return
 
-        // 1. Strict Anti-Uninstall, Anti-Clear-Data, Anti-Force-Stop & Settings Guard
+        // If MainActivity is solo & focused and no newer external ACTIVITY_RESUMED occurred, do not interrupt
+        if (detectedPkg == null && FocusOverlayController.isMainActivitySoloAndFocused()) {
+            return
+        }
+
+        val isFloatingOverFocus = FocusOverlayController.isMainActivityResumed
+
+        // 2. Block OEM Floating Bars, Smart Sidebars, Edge Panels & Freeform Pop-up Managers
+        if (FocusLockStore.isFloatingBarOrMultiWindowPackage(activePkg, detectedClass ?: "")) {
+            triggerStrictBlock(
+                blockedPackage = activePkg,
+                title = "Floating Bar & Pop-up Blocked",
+                subtitle = "Floating sidebars, edge panels, and pop-up windows are locked during Focus.",
+                isFloatingOrMultiWindow = true
+            )
+            return
+        }
+
+        // 3. Strict Anti-Uninstall, Anti-Clear-Data, Anti-Force-Stop & Settings Guard
         if (isProtectedSettingsOrInstaller(activePkg, detectedClass)) {
             triggerStrictBlock(
                 blockedPackage = activePkg,
                 title = "Strict Protection Active",
-                subtitle = "Settings, Clear Data, Force Stop & Uninstall are locked until Focus ends."
+                subtitle = "Settings, Clear Data, Force Stop & Uninstall are locked until Focus ends.",
+                isFloatingOrMultiWindow = isFloatingOverFocus
             )
             return
         }
 
-        // 2. Block any external Home Launcher immediately during active Focus Mode
+        // 4. Block any external Home Launcher immediately during active Focus Mode
         if (PermissionHelper.isExternalHomeLauncher(this, activePkg)) {
             FocusOverlayController.interceptDisallowedApp(
                 context = this,
-                blockedPackage = activePkg
+                blockedPackage = activePkg,
+                isFloatingOrMultiWindow = isFloatingOverFocus
             )
             return
         }
 
-        // 3. Always respect apps manually allowed by the user in Shield
+        // 5. Always respect apps manually allowed by the user in Shield
         if (lockStore.isPackageAllowed(activePkg)) return
 
-        // 4. Block & auto-close all other apps
+        // 6. Block & auto-close all other apps (including Pop-up Windows / Freeform / Split-Screen apps)
         if (activePkg != "com.android.systemui" && lockStore.shouldBlockPackage(activePkg, packageName)) {
             triggerStrictBlock(
                 blockedPackage = activePkg,
-                title = "App Auto-Closed",
-                subtitle = "Only manually allowed study apps can open until your Focus session ends."
+                title = if (isFloatingOverFocus) "Pop-up App Auto-Closed" else "App Auto-Closed",
+                subtitle = "Only manually allowed study apps can open until your Focus session ends.",
+                isFloatingOrMultiWindow = isFloatingOverFocus
             )
         }
     }
 
-    private fun triggerStrictBlock(blockedPackage: String?, title: String, subtitle: String) {
-        if (FocusOverlayController.isMainActivityResumed) return
+    private fun triggerStrictBlock(
+        blockedPackage: String?,
+        title: String,
+        subtitle: String,
+        isFloatingOrMultiWindow: Boolean = false
+    ) {
+        if (!isFloatingOrMultiWindow && FocusOverlayController.isMainActivitySoloAndFocused()) return
         val intercepted = FocusOverlayController.interceptDisallowedApp(
             context = this,
             blockedPackage = blockedPackage,
             title = title,
-            subtitle = subtitle
+            subtitle = subtitle,
+            isFloatingOrMultiWindow = isFloatingOrMultiWindow
         )
         if (intercepted) {
             lastBlockedNotifyMs = System.currentTimeMillis()
@@ -484,16 +511,17 @@ class FocusMonitorService : Service() {
         )
 
         val remainingMs = snapshot.remainingMs
-        val taskTitle = snapshot.activeTaskTitle
+        val taskTitle = snapshot.activeTaskTitle.ifBlank { "Deep Focus Session" }
         val totalMs = snapshot.totalDurationMs.coerceAtLeast(1L)
         val elapsedMs = (totalMs - remainingMs).coerceAtLeast(0L)
         val elapsedFraction = (elapsedMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
-        val stageTitle = when {
-            elapsedFraction < 0.15f -> "Seed"
-            elapsedFraction < 0.35f -> "Sprout"
-            elapsedFraction < 0.60f -> "Sapling"
-            elapsedFraction < 0.85f -> "Young Tree"
-            else -> "Fully Grown Tree"
+        val percentDone = (elapsedFraction * 100f).toInt().coerceIn(0, 100)
+        val (stageEmoji, stageTitle, stageNum) = when {
+            elapsedFraction < 0.15f -> Triple("🌰", "Seed", "1/5")
+            elapsedFraction < 0.35f -> Triple("🌱", "Sprout", "2/5")
+            elapsedFraction < 0.60f -> Triple("🌿", "Sapling", "3/5")
+            elapsedFraction < 0.85f -> Triple("🌳", "Young Tree", "4/5")
+            else -> Triple("🌲", "Fully Grown", "5/5")
         }
 
         val phaseLabel = if (snapshot.pomodoroEnabled) {
@@ -503,29 +531,59 @@ class FocusMonitorService : Service() {
             val cycleNumber = (elapsedMs / cycleMs).toInt() + 1
             val posInCycle = elapsedMs % cycleMs
             if (posInCycle < workMs) {
-                "Cycle $cycleNumber Deep Work"
+                "Cycle $cycleNumber • Deep Work"
             } else {
-                "Cycle $cycleNumber Peaceful Forest Break"
+                "Cycle $cycleNumber • Forest Break"
             }
         } else {
-            "Deep Focus Sanctuary"
+            "Focus Sanctuary Active"
         }
 
         val progressPermille = (elapsedFraction * 1000f).toInt().coerceIn(0, 1000)
         val formatted = formatDuration(remainingMs)
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val expectedEndEpoch = System.currentTimeMillis() + remainingMs
+        val endClockText = java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault())
+            .format(java.util.Date(expectedEndEpoch))
+        val shieldedTotal = snapshot.blockedAppAttempts + snapshot.blockedNotifications
+        val shieldSummary = if (shieldedTotal > 0) {
+            "🛡️ $shieldedTotal distractions blocked"
+        } else {
+            "🛡️ Strict App Shield & Call-Safe DND"
+        }
+
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("Focus Tree ($stageTitle) • $formatted left")
-            .setContentText("$phaseLabel • $taskTitle • Calls allowed")
-            .setSubText(stageTitle)
+            .setColor(0xFF10B981.toInt())
+            .setColorized(false)
+            .setContentTitle("$stageEmoji $stageTitle ($percentDone%) • $formatted left")
+            .setContentText("$taskTitle • Ends $endClockText")
+            .setSubText("Stage $stageNum • $formatted")
+            .setStyle(
+                NotificationCompat.BigTextStyle()
+                    .setBigContentTitle("$stageEmoji Focus Tree: $stageTitle ($percentDone% Grown)")
+                    .bigText("$taskTitle\n$phaseLabel • $formatted remaining (Ends $endClockText)\n$shieldSummary • Phone calls allowed")
+            )
             .setProgress(1000, progressPermille, false)
+            .setWhen(expectedEndEpoch)
+            .setShowWhen(true)
+            .setUsesChronometer(true)
             .setOnlyAlertOnce(true)
             .setOngoing(true)
             .setSilent(true)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setContentIntent(pi)
-            .build()
+            .addAction(
+                R.mipmap.ic_launcher,
+                "Open Sanctuary",
+                pi
+            )
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            builder.setChronometerCountDown(true)
+        }
+        return builder.build()
     }
 
     private fun showCompletionNotification(taskTitle: String, minutes: Int) {
@@ -539,13 +597,27 @@ class FocusMonitorService : Service() {
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        val cleanTask = taskTitle.ifBlank { "Deep Focus Session" }
         val notif = NotificationCompat.Builder(this, COMPLETION_CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("Healthy Tree Added to Your Forest!")
-            .setContentText("Completed $minutes min on $taskTitle. Your Focus Tree is fully grown & all apps unlocked.")
+            .setColor(0xFF10B981.toInt())
+            .setContentTitle("🌲 Healthy Tree Added to Your Forest!")
+            .setContentText("Completed $minutes min on $cleanTask. All apps are now unlocked.")
+            .setSubText("Focus Complete")
+            .setStyle(
+                NotificationCompat.BigTextStyle()
+                    .setBigContentTitle("🌲 Healthy Tree Added to Your Forest!")
+                    .bigText("You completed $minutes minutes of deep focus on \"$cleanTask\". Your Focus Tree reached Stage 5/5 and all shielded apps are now unlocked.")
+            )
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setContentIntent(pi)
+            .addAction(
+                R.mipmap.ic_launcher,
+                "View Forest",
+                pi
+            )
             .build()
 
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager

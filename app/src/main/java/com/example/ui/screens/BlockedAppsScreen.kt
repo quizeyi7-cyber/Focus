@@ -12,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -37,7 +38,6 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -50,13 +50,9 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -81,18 +77,16 @@ import com.example.ui.theme.LocalFocusPalette
 import com.example.viewmodel.AppStatusFilter
 import com.example.viewmodel.FocusUiState
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 private val APP_CATEGORIES = listOf("All", "Study", "Social", "Video", "Games", "Browser", "Apps")
-private const val PAGE_BATCH_SIZE = 18
 
 /**
- * High-Performance App Shield Screen with Progressive Scroll-Down Shimmer Loading:
- * - Renders apps in smooth 18-item batches and pre-warms upcoming app icons on Dispatchers.IO
- *   while displaying a sleek bottom shimmer loading indicator as the user scrolls down.
- * - Eliminates mid-scroll bitmap decoding and per-row object allocations for 120 FPS scrolling
- *   across all Android devices and RAM configurations.
+ * High-Performance App Shield Screen:
+ * - Renders the full filtered app list directly in LazyColumn without artificial pagination delays
+ *   or mid-scroll shimmer loops.
+ * - Pre-warms app icons asynchronously on Dispatchers.IO and caches row state for locked 120 FPS
+ *   scrolling across small, medium, and large Android screens.
  */
 @Composable
 fun BlockedAppsScreen(
@@ -132,50 +126,14 @@ fun BlockedAppsScreen(
         }
     }
 
-    // Progressive scroll-down pagination state so scrolling down loads smoothly with a premium bottom loader
-    var visibleCount by remember(
-        normalizedQuery,
-        uiState.selectedAppCategory,
-        uiState.appStatusFilter
-    ) {
-        mutableIntStateOf(PAGE_BATCH_SIZE)
-    }
-    var isLoadingMoreDown by remember { mutableStateOf(false) }
-
-    val visibleApps = remember(filteredApps, visibleCount) {
-        filteredApps.take(visibleCount.coerceAtLeast(PAGE_BATCH_SIZE))
-    }
-    val hasMoreToLoad = visibleApps.size < filteredApps.size
-
-    val reachedBottom by remember {
-        derivedStateOf {
-            val layoutInfo = listState.layoutInfo
-            val totalItems = layoutInfo.totalItemsCount
-            val lastVisibleIndex = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            totalItems > 0 && lastVisibleIndex >= totalItems - 5
-        }
-    }
-
-    // When scrolling down reaches near the bottom, show the premium bottom loading shimmer,
-    // prewarm the next batch's icons on IO, and smoothly append them
-    LaunchedEffect(reachedBottom, hasMoreToLoad, filteredApps.size) {
-        if (reachedBottom && hasMoreToLoad && !isLoadingMoreDown) {
-            isLoadingMoreDown = true
-            val nextEnd = (visibleCount + PAGE_BATCH_SIZE).coerceAtMost(filteredApps.size)
-            val nextBatch = filteredApps.subList(
-                visibleCount.coerceIn(0, filteredApps.size),
-                nextEnd.coerceIn(0, filteredApps.size)
-            )
-            withContext(Dispatchers.IO) {
-                for (app in nextBatch.take(14)) {
-                    if (AppIconCache.getCached(app.packageName) == null) {
-                        AppIconCache.loadIcon(context, app.packageName)
-                    }
+    // Pre-warm icons in the background so fast flinging never decodes bitmaps on the UI thread
+    LaunchedEffect(filteredApps) {
+        withContext(Dispatchers.IO) {
+            filteredApps.take(40).forEach { app ->
+                if (AppIconCache.getCached(app.packageName) == null) {
+                    AppIconCache.loadIcon(context, app.packageName)
                 }
             }
-            delay(65L)
-            visibleCount = nextEnd
-            isLoadingMoreDown = false
         }
     }
 
@@ -187,33 +145,23 @@ fun BlockedAppsScreen(
         uncheckedBorderColor = palette.border
     )
 
-    val showAnyShimmer = (uiState.isLoadingApps && filteredApps.isEmpty()) || hasMoreToLoad || isLoadingMoreDown
-    val sharedShimmerPulse = if (showAnyShimmer) {
-        val infiniteTransition = rememberInfiniteTransition(label = "shield_shimmer_shared")
-        val pulse by infiniteTransition.animateFloat(
-            initialValue = 0.25f,
-            targetValue = 0.68f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 760, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "shimmer_pulse"
-        )
-        pulse
-    } else {
-        0.4f
-    }
-
-    Box(
+    BoxWithConstraints(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
     ) {
+        val isCompactScreen = maxWidth < 360.dp
+        val isLargeScreen = maxWidth >= 600.dp
+        val horizontalPad = when {
+            isCompactScreen -> 12.dp
+            isLargeScreen -> 24.dp
+            else -> 18.dp
+        }
         LazyColumn(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 600.dp)
-                .padding(horizontal = 18.dp),
+                .widthIn(max = if (isLargeScreen) 720.dp else 640.dp)
+                .padding(horizontal = horizontalPad),
             verticalArrangement = Arrangement.spacedBy(10.dp),
             contentPadding = PaddingValues(top = 12.dp, bottom = 26.dp)
         ) {
@@ -247,14 +195,13 @@ fun BlockedAppsScreen(
 
                     Spacer(modifier = Modifier.width(10.dp))
 
-                    Surface(
+                    val rulesShape = RoundedCornerShape(14.dp)
+                    Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .iosSpringClick(onClick = onOpenSettingsTab)
-                            .testTag("shield_open_settings_chip"),
-                        shape = RoundedCornerShape(14.dp),
-                        color = palette.surface,
-                        border = BorderStroke(1.dp, palette.border)
+                            .clip(rulesShape)
+                            .background(palette.surface)
+                            .clickable(onClick = onOpenSettingsTab)
+                            .testTag("shield_open_settings_chip")
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
@@ -364,12 +311,15 @@ fun BlockedAppsScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         contentPadding = PaddingValues(vertical = 2.dp)
                     ) {
-                        items(APP_CATEGORIES) { category ->
+                        items(APP_CATEGORIES, key = { it }) { category ->
                             val selected = category == uiState.selectedAppCategory
                             Surface(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(14.dp))
-                                    .iosSpringClick { onCategoryFilterChange(category) },
+                                    .clickable {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onCategoryFilterChange(category)
+                                    },
                                 shape = RoundedCornerShape(14.dp),
                                 color = if (selected) palette.accent else palette.elevated,
                                 border = BorderStroke(1.dp, if (selected) palette.accent else palette.border)
@@ -392,7 +342,7 @@ fun BlockedAppsScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(14.dp))
-                                .iosSpringClick {
+                                .clickable {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onSetCategoryAllowed(uiState.selectedAppCategory, !allAllowedInCat)
                                 },
@@ -432,7 +382,7 @@ fun BlockedAppsScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(14.dp))
-                                .iosSpringClick {
+                                .clickable {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onBlockAllApps()
                                 }
@@ -471,7 +421,7 @@ fun BlockedAppsScreen(
                     key = { "shimmer_skeleton_$it" },
                     contentType = { "shimmer_row" }
                 ) {
-                    ShimmerAppRowPlaceholder(shimmerPulse = sharedShimmerPulse)
+                    ShimmerAppRowPlaceholder()
                 }
             } else if (filteredApps.isEmpty()) {
                 item(key = "apps_empty") {
@@ -519,7 +469,7 @@ fun BlockedAppsScreen(
                 }
             } else {
                 items(
-                    items = visibleApps,
+                    items = filteredApps,
                     key = { it.packageName },
                     contentType = { "installed_app_row" }
                 ) { app ->
@@ -535,51 +485,6 @@ fun BlockedAppsScreen(
                         onToggleAllowed = onToggle
                     )
                 }
-
-                // Bottom Scroll-Down Shimmer Loading Effect when more apps are loading at the bottom
-                if (hasMoreToLoad || isLoadingMoreDown) {
-                    item(
-                        key = "shield_bottom_scroll_loader",
-                        contentType = "shimmer_footer"
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 2.dp, bottom = 8.dp)
-                                .testTag("shield_scroll_down_loader"),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            ShimmerAppRowPlaceholder(shimmerPulse = sharedShimmerPulse)
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(16.dp),
-                                color = palette.elevated.copy(alpha = 0.72f),
-                                border = BorderStroke(1.dp, palette.border.copy(alpha = 0.65f))
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 10.dp, horizontal = 14.dp),
-                                    horizontalArrangement = Arrangement.Center,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    CircularProgressIndicator(
-                                        color = palette.accent,
-                                        strokeWidth = 2.dp,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Text(
-                                        text = "Loading apps (${visibleApps.size}/${filteredApps.size})...",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = palette.inkSecondary
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
             }
         }
     }
@@ -590,8 +495,18 @@ private val IconSquircleShape = RoundedCornerShape(12.dp)
 private val PillSkeletonShape = RoundedCornerShape(8.dp)
 
 @Composable
-private fun ShimmerAppRowPlaceholder(shimmerPulse: Float) {
+private fun ShimmerAppRowPlaceholder() {
     val palette = LocalFocusPalette.current
+    val infiniteTransition = rememberInfiniteTransition(label = "shield_shimmer_isolated")
+    val shimmerPulse by infiniteTransition.animateFloat(
+        initialValue = 0.25f,
+        targetValue = 0.68f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 760, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "shimmer_pulse"
+    )
     val shimmerBrush = Brush.linearGradient(
         colors = listOf(
             palette.elevated.copy(alpha = shimmerPulse),

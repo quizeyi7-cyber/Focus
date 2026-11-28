@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -114,15 +115,22 @@ fun SettingsScreen(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { onRefreshPermissions() }
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
     ) {
+        val isCompactScreen = maxWidth < 360.dp
+        val isLargeScreen = maxWidth >= 600.dp
+        val horizontalPad = when {
+            isCompactScreen -> 12.dp
+            isLargeScreen -> 24.dp
+            else -> 18.dp
+        }
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 600.dp)
-                .padding(horizontal = 18.dp),
+                .widthIn(max = if (isLargeScreen) 720.dp else 620.dp)
+                .padding(horizontal = horizontalPad),
             verticalArrangement = Arrangement.spacedBy(14.dp),
             contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp)
         ) {
