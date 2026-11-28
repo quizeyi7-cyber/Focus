@@ -114,6 +114,7 @@ class FocusMonitorService : Service() {
             }
         }
 
+        PermissionHelper.setFocusHomeLauncherEnabled(applicationContext, enabled = true)
         enableCallSafePriorityDnd()
         FocusOverlayController.ensureBalExemptionAnchor(applicationContext)
         FocusWatchdogReceiver.scheduleNext(applicationContext)
@@ -160,6 +161,7 @@ class FocusMonitorService : Service() {
         isServiceRunning = false
         monitorJob?.cancel()
         FocusWatchdogReceiver.cancel(this)
+        PermissionHelper.setFocusHomeLauncherEnabled(applicationContext, enabled = false)
         restoreDoNotDisturb()
         FocusOverlayController.dismiss(this)
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -388,6 +390,7 @@ class FocusMonitorService : Service() {
         isStoppingIntentionally = true
         val claimed = lockStore.claimSessionCompletion(snapshot.startWallMs)
         FocusWatchdogReceiver.cancel(this)
+        PermissionHelper.setFocusHomeLauncherEnabled(applicationContext, enabled = false)
         restoreDoNotDisturb()
         FocusOverlayController.dismiss(this)
 

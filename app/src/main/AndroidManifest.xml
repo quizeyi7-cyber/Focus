@@ -84,6 +84,22 @@
             </intent-filter>
         </activity>
 
+        <!-- Dynamic Home Launcher Alias: enabled ONLY while Focus Mode is active,
+             and automatically disabled when Focus ends so Android restores the System Launcher -->
+        <activity-alias
+            android:name=".FocusHomeLauncherAlias"
+            android:directBootAware="true"
+            android:enabled="false"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+
         <!-- Persistent foreground service with 250ms guard, DND silence & self-healing watchdog -->
         <service
             android:name=".system.FocusMonitorService"

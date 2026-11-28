@@ -86,20 +86,10 @@ import com.example.viewmodel.FocusUiState
 fun OnboardingScreen(
     uiState: FocusUiState,
     onRefreshPermissions: () -> Unit,
-    onNextStep: () -> Unit,
-    onPrevStep: () -> Unit,
-    onOwnerFaceEnrolled: (OwnerFaceProfile) -> Unit
+    onCompleteOnboarding: () -> Unit = {}
 ) {
     val palette = LocalFocusPalette.current
     val context = LocalContext.current
-
-    if (uiState.onboardingStep == 1) {
-        BackHandler(enabled = true) { onPrevStep() }
-    }
-
-    val cameraLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { onRefreshPermissions() }
 
     val notificationsLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -109,10 +99,6 @@ fun OnboardingScreen(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { onRefreshPermissions() }
 
-    val requestCamera = {
-        PermissionHelper.markExternalNavigation()
-        cameraLauncher.launch(Manifest.permission.CAMERA)
-    }
     val requestNotifications = {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             PermissionHelper.markExternalNavigation()
@@ -192,21 +178,8 @@ fun OnboardingScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.weight(1f)
                     ) {
-                        if (uiState.onboardingStep == 1) {
-                            IconButton(
-                                onClick = onPrevStep,
-                                modifier = Modifier.testTag("onboarding_back_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                    contentDescription = "Back to permissions",
-                                    tint = palette.inkPrimary
-                                )
-                            }
-                        } else {
-                            FocusBrandBadge(size = 42.dp)
-                            Spacer(modifier = Modifier.width(12.dp))
-                        }
+                        FocusBrandBadge(size = 42.dp)
+                        Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "Focus",
@@ -216,7 +189,7 @@ fun OnboardingScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "Step ${uiState.onboardingStep + 1} of 2 • Strict Setup",
+                                text = "Shield Setup",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = palette.inkSecondary,
                                 maxLines = 1,
@@ -260,40 +233,30 @@ fun OnboardingScreen(
                 Spacer(modifier = Modifier.height(16.dp))
 
                 Box(modifier = Modifier.weight(1f)) {
-                    if (uiState.onboardingStep == 0) {
-                        PermissionsSetupStep(
-                            permissions = uiState.permissions,
-                            onRequestCamera = requestCamera,
-                            onRequestPostNotifications = requestNotifications,
-                            onOpenUsageAccess = openUsage,
-                            onOpenOverlay = openOverlay,
-                            onOpenAccessibility = openAccessibility,
-                            onOpenAppInfo = openAppInfo,
-                            onOpenDndShield = openDnd,
-                            onOpenDeviceAdmin = openAdmin,
-                            onOpenBatteryUnrestricted = openBattery,
-                            onGrantNextMissing = {
-                                when (uiState.permissions.firstMissingRequired()) {
-                                    RequiredPermissionType.CAMERA -> requestCamera()
-                                    RequiredPermissionType.USAGE_ACCESS -> openUsage()
-                                    RequiredPermissionType.OVERLAY -> openOverlay()
-                                    RequiredPermissionType.ACCESSIBILITY -> openAccessibility()
-                                    RequiredPermissionType.DND_POLICY -> openDnd()
-                                    RequiredPermissionType.DEVICE_ADMIN -> openAdmin()
-                                    RequiredPermissionType.BATTERY -> openBattery()
-                                    RequiredPermissionType.POST_NOTIFICATIONS -> requestNotifications()
-                                    null -> onNextStep()
-                                }
-                            },
-                            onContinueToFaceScan = onNextStep
-                        )
-                    } else {
-                        OwnerFaceEnrollmentStep(
-                            cameraGranted = uiState.permissions.cameraGranted,
-                            onRequestCamera = requestCamera,
-                            onOwnerFaceEnrolled = onOwnerFaceEnrolled
-                        )
-                    }
+                    PermissionsSetupStep(
+                        permissions = uiState.permissions,
+                        onRequestPostNotifications = requestNotifications,
+                        onOpenUsageAccess = openUsage,
+                        onOpenOverlay = openOverlay,
+                        onOpenAccessibility = openAccessibility,
+                        onOpenAppInfo = openAppInfo,
+                        onOpenDndShield = openDnd,
+                        onOpenDeviceAdmin = openAdmin,
+                        onOpenBatteryUnrestricted = openBattery,
+                        onGrantNextMissing = {
+                            when (uiState.permissions.firstMissingRequired()) {
+                                RequiredPermissionType.USAGE_ACCESS -> openUsage()
+                                RequiredPermissionType.OVERLAY -> openOverlay()
+                                RequiredPermissionType.ACCESSIBILITY -> openAccessibility()
+                                RequiredPermissionType.DND_POLICY -> openDnd()
+                                RequiredPermissionType.DEVICE_ADMIN -> openAdmin()
+                                RequiredPermissionType.BATTERY -> openBattery()
+                                RequiredPermissionType.POST_NOTIFICATIONS -> requestNotifications()
+                                else -> onCompleteOnboarding()
+                            }
+                        },
+                        onEnterSanctuary = onCompleteOnboarding
+                    )
                 }
             }
         }
@@ -303,7 +266,6 @@ fun OnboardingScreen(
 @Composable
 private fun PermissionsSetupStep(
     permissions: StrictPermissionStatus,
-    onRequestCamera: () -> Unit,
     onRequestPostNotifications: () -> Unit,
     onOpenUsageAccess: () -> Unit,
     onOpenOverlay: () -> Unit,
@@ -313,7 +275,7 @@ private fun PermissionsSetupStep(
     onOpenDeviceAdmin: () -> Unit,
     onOpenBatteryUnrestricted: () -> Unit,
     onGrantNextMissing: () -> Unit,
-    onContinueToFaceScan: () -> Unit
+    onEnterSanctuary: () -> Unit
 ) {
     val palette = LocalFocusPalette.current
     val progressAnim by animateFloatAsState(
@@ -357,15 +319,6 @@ private fun PermissionsSetupStep(
             )
 
             Spacer(modifier = Modifier.height(2.dp))
-
-            PermissionSetupRow(
-                icon = Icons.Rounded.CameraFront,
-                title = "Camera",
-                subtitle = "Owner Face Lock & anti-spoof unlock",
-                granted = permissions.cameraGranted,
-                testTag = "perm_camera_card",
-                onClick = onRequestCamera
-            )
 
             PermissionSetupRow(
                 icon = Icons.Rounded.QueryStats,
@@ -439,7 +392,6 @@ private fun PermissionsSetupStep(
             Spacer(modifier = Modifier.height(12.dp))
         }
 
-        // Strict Mandatory Gate CTA: Cannot proceed to Face Scan until ALL required permissions are granted
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -448,7 +400,6 @@ private fun PermissionsSetupStep(
         ) {
             val allGranted = permissions.allRequiredGranted
             val missingLabel = when (permissions.firstMissingRequired()) {
-                RequiredPermissionType.CAMERA -> "Grant Camera"
                 RequiredPermissionType.USAGE_ACCESS -> "Enable Usage Access"
                 RequiredPermissionType.OVERLAY -> "Enable Display Overlay"
                 RequiredPermissionType.ACCESSIBILITY -> "Enable Accessibility Guard"
@@ -456,17 +407,17 @@ private fun PermissionsSetupStep(
                 RequiredPermissionType.DEVICE_ADMIN -> "Enable Uninstall Protection"
                 RequiredPermissionType.BATTERY -> "Enable Battery Protection"
                 RequiredPermissionType.POST_NOTIFICATIONS -> "Allow Notifications"
-                null -> "Continue to Face Scan"
+                else -> "Enter Focus Sanctuary"
             }
 
             FocusGradientButton(
                 text = if (allGranted) {
-                    "Continue to Face Scan"
+                    "Enter Focus Sanctuary"
                 } else {
                     "$missingLabel (${permissions.remainingRequiredCount} left)"
                 },
                 onClick = {
-                    if (allGranted) onContinueToFaceScan() else onGrantNextMissing()
+                    if (allGranted) onEnterSanctuary() else onGrantNextMissing()
                 },
                 accentGradient = if (allGranted) {
                     listOf(palette.emerald, palette.accent)

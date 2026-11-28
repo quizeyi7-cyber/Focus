@@ -22,7 +22,9 @@ class BootCompletedReceiver : BroadcastReceiver() {
         if (!isResumeTrigger) return
 
         val store = FocusLockStore(context)
-        if (store.isSessionActive()) {
+        val active = store.isSessionActive()
+        PermissionHelper.setFocusHomeLauncherEnabled(context, enabled = active)
+        if (active) {
             FocusMonitorService.start(context)
             FocusWatchdogReceiver.scheduleNext(context)
             FocusOverlayController.bringFocusToFront(context)

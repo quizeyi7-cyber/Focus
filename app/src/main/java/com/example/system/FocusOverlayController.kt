@@ -60,16 +60,7 @@ object FocusOverlayController {
     private var balAnchorView: View? = null
 
     @Volatile
-    private var popUpShieldView: View? = null
-
-    @Volatile
-    private var popUpShieldShownAtElapsedMs: Long = 0L
-
-    @Volatile
     private var bringToFrontRetryRunnable: Runnable? = null
-
-    @Volatile
-    private var popUpShieldMonitorRunnable: Runnable? = null
 
     /**
      * Returns true ONLY when MainActivity is resumed, has active window input focus, and
@@ -98,7 +89,6 @@ object FocusOverlayController {
         val lockStore = FocusLockStore(appContext)
         if (!lockStore.isSessionActiveFast()) {
             removeAnchorImmediate(appContext)
-            removePopUpShieldImmediate(appContext)
             return
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(appContext)) {
@@ -215,12 +205,11 @@ object FocusOverlayController {
         ensureBalExemptionAnchor(appContext)
 
         val now = SystemClock.elapsedRealtime()
-        val throttleMs = if (floatingDetected) 120L else 160L
+        val throttleMs = if (floatingDetected) 240L else 200L
         val samePackageRecently =
-            !floatingDetected &&
-                blockedPackage != null &&
+            blockedPackage != null &&
                 blockedPackage == lastInterceptedPkg &&
-                (now - lastBringToFrontMs) < 300L
+                (now - lastBringToFrontMs) < 320L
 
         if (!samePackageRecently && (now - lastBringToFrontMs) >= throttleMs) {
             lastBringToFrontMs = now
@@ -228,16 +217,12 @@ object FocusOverlayController {
 
             if (floatingDetected) {
                 FocusGuardAccessibilityService.activeInstance?.dismissFloatingAndPopUpWindows(blockedPackage)
-                showPopUpShieldCurtainIfNeeded(
-                    appContext = appContext,
-                    blockedPackage = blockedPackage,
-                    customTitle = title,
-                    customSubtitle = subtitle
-                )
             }
 
-            bringFocusToFront(appContext, forceFullscreen = floatingDetected)
-            scheduleBringToFrontRetry(appContext, forceFullscreen = floatingDetected)
+            if (!isMainActivityResumed || !hasMainActivityWindowFocus || floatingDetected) {
+                bringFocusToFront(appContext, forceFullscreen = floatingDetected)
+                scheduleBringToFrontRetry(appContext, forceFullscreen = floatingDetected)
+            }
         }
         return true
     }
@@ -256,194 +241,6 @@ object FocusOverlayController {
             am?.killBackgroundProcesses(pkg)
         } catch (_: Exception) {
         }
-    }
-
-    /**
-     * Displays a self-clearing Layer-12+ `TYPE_APPLICATION_OVERLAY` shield curtain ONLY while an OEM
-     * Pop-up Window, Freeform Window, Split-Screen, or Floating Sidebar is floating on screen.
-     * Automatically removes itself as soon as the floating window closes (or within 1100ms) so
-     * MainActivity buttons are never stuck behind an overlay.
-     */
-    private fun showPopUpShieldCurtainIfNeeded(
-        appContext: Context,
-        blockedPackage: String?,
-        customTitle: String? = null,
-        customSubtitle: String? = null
-    ) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(appContext)) {
-            return
-        }
-        mainHandler.post {
-            if (!FocusLockStore(appContext).isSessionActiveFast()) {
-                removePopUpShieldImmediate(appContext)
-                return@post
-            }
-            popUpShieldShownAtElapsedMs = SystemClock.elapsedRealtime()
-            if (popUpShieldView != null) {
-                schedulePopUpShieldAutoClear(appContext, blockedPackage)
-                return@post
-            }
-
-            try {
-                val wm = appContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-                val windowType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-                } else {
-                    @Suppress("DEPRECATION")
-                    WindowManager.LayoutParams.TYPE_PHONE
-                }
-
-                val params = WindowManager.LayoutParams(
-                    WindowManager.LayoutParams.MATCH_PARENT,
-                    WindowManager.LayoutParams.MATCH_PARENT,
-                    windowType,
-                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                        WindowManager.LayoutParams.FLAG_FULLSCREEN,
-                    PixelFormat.TRANSLUCENT
-                ).apply {
-                    gravity = Gravity.CENTER
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                        layoutInDisplayCutoutMode =
-                            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-                    }
-                }
-
-                val dp = appContext.resources.displayMetrics.density
-                val root = FrameLayout(appContext).apply {
-                    setBackgroundColor(Color.argb(242, 6, 14, 11))
-                    isClickable = true
-                    isFocusable = false
-                }
-
-                val cardBg = GradientDrawable().apply {
-                    shape = GradientDrawable.RECTANGLE
-                    cornerRadius = 24f * dp
-                    setColor(Color.argb(255, 14, 28, 22))
-                    setStroke((1.5f * dp).toInt().coerceAtLeast(1), Color.argb(140, 16, 185, 129))
-                }
-
-                val card = LinearLayout(appContext).apply {
-                    orientation = LinearLayout.VERTICAL
-                    gravity = Gravity.CENTER_HORIZONTAL
-                    background = cardBg
-                    val padH = (24 * dp).toInt()
-                    val padV = (22 * dp).toInt()
-                    setPadding(padH, padV, padH, padV)
-                }
-
-                val badgeText = TextView(appContext).apply {
-                    text = "🛡️ POP-UP & FLOATING APPS BLOCKED"
-                    setTextColor(Color.argb(255, 52, 211, 153))
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                    typeface = Typeface.DEFAULT_BOLD
-                    gravity = Gravity.CENTER
-                }
-
-                val titleView = TextView(appContext).apply {
-                    text = customTitle ?: "Floating Window Auto-Closed"
-                    setTextColor(Color.WHITE)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
-                    typeface = Typeface.DEFAULT_BOLD
-                    gravity = Gravity.CENTER
-                    setPadding(0, (10 * dp).toInt(), 0, (6 * dp).toInt())
-                }
-
-                val subtitleView = TextView(appContext).apply {
-                    text = customSubtitle
-                        ?: "Pop-up windows, floating sidebars, and split-screen bypasses are locked until your Focus session ends."
-                    setTextColor(Color.argb(215, 209, 250, 229))
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                    gravity = Gravity.CENTER
-                    setPadding(0, 0, 0, (18 * dp).toInt())
-                }
-
-                val btnBg = GradientDrawable().apply {
-                    shape = GradientDrawable.RECTANGLE
-                    cornerRadius = 16f * dp
-                    setColor(Color.argb(255, 16, 185, 129))
-                }
-
-                val actionBtn = TextView(appContext).apply {
-                    text = "Close Pop-up & Return to Focus"
-                    setTextColor(Color.WHITE)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                    typeface = Typeface.DEFAULT_BOLD
-                    gravity = Gravity.CENTER
-                    background = btnBg
-                    setPadding((20 * dp).toInt(), (12 * dp).toInt(), (20 * dp).toInt(), (12 * dp).toInt())
-                    setOnClickListener {
-                        FocusGuardAccessibilityService.activeInstance?.forceCollapseAllFloatingWindows(blockedPackage)
-                        killDisallowedBackgroundProcess(appContext, blockedPackage)
-                        bringFocusToFront(appContext, forceFullscreen = true)
-                        removePopUpShieldImmediate(appContext)
-                    }
-                }
-
-                root.setOnClickListener {
-                    FocusGuardAccessibilityService.activeInstance?.forceCollapseAllFloatingWindows(blockedPackage)
-                    killDisallowedBackgroundProcess(appContext, blockedPackage)
-                    bringFocusToFront(appContext, forceFullscreen = true)
-                    removePopUpShieldImmediate(appContext)
-                }
-
-                card.addView(badgeText)
-                card.addView(titleView)
-                card.addView(subtitleView)
-                card.addView(actionBtn)
-
-                val cardParams = FrameLayout.LayoutParams(
-                    (320 * dp).toInt(),
-                    FrameLayout.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    gravity = Gravity.CENTER
-                }
-                root.addView(card, cardParams)
-
-                wm.addView(root, params)
-                popUpShieldView = root
-                schedulePopUpShieldAutoClear(appContext, blockedPackage)
-            } catch (_: Exception) {
-                popUpShieldView = null
-            }
-        }
-    }
-
-    private fun schedulePopUpShieldAutoClear(appContext: Context, blockedPackage: String?) {
-        popUpShieldMonitorRunnable?.let { mainHandler.removeCallbacks(it) }
-        val runnable = object : Runnable {
-            override fun run() {
-                val view = popUpShieldView ?: return
-                val lockStore = FocusLockStore(appContext)
-                if (!lockStore.isSessionActiveFast()) {
-                    removePopUpShieldImmediate(appContext)
-                    return
-                }
-                val a11y = FocusGuardAccessibilityService.activeInstance
-                val stillHasFloating = a11y?.hasDisallowedFloatingOrMultiWindowOnScreen() == true
-                val elapsed = SystemClock.elapsedRealtime() - popUpShieldShownAtElapsedMs
-
-                if (!stillHasFloating && (isMainActivityResumed || elapsed >= 450L)) {
-                    removePopUpShieldImmediate(appContext)
-                    return
-                }
-                if (elapsed >= 900L) {
-                    // Auto-clear after 0.9s and trigger post-removal verification scans at +85ms and +240ms
-                    // (when the overlay is no longer occluding getWindows()) to immediately re-collapse
-                    // any stubborn floating window that is still hovering over MainActivity.
-                    a11y?.forceCollapseAllFloatingWindows(blockedPackage)
-                    killDisallowedBackgroundProcess(appContext, blockedPackage)
-                    bringFocusToFront(appContext, forceFullscreen = true)
-                    removePopUpShieldImmediate(appContext, verifyAfterRemoval = true)
-                    return
-                }
-                if (view.isAttachedToWindow) {
-                    mainHandler.postDelayed(this, 180L)
-                }
-            }
-        }
-        popUpShieldMonitorRunnable = runnable
-        mainHandler.postDelayed(runnable, 200L)
     }
 
     /**
@@ -470,10 +267,6 @@ object FocusOverlayController {
         if (context != null) {
             val appContext = context.applicationContext
             removeAnchorImmediate(appContext)
-            val a11y = FocusGuardAccessibilityService.activeInstance
-            if (a11y == null || !a11y.hasDisallowedFloatingOrMultiWindowOnScreen()) {
-                removePopUpShieldImmediate(appContext)
-            }
         }
     }
 
@@ -487,10 +280,6 @@ object FocusOverlayController {
         val appContext = context.applicationContext
         if (hasFocus) {
             removeAnchorImmediate(appContext)
-            val a11y = FocusGuardAccessibilityService.activeInstance
-            if (a11y == null || !a11y.hasDisallowedFloatingOrMultiWindowOnScreen()) {
-                removePopUpShieldImmediate(appContext, verifyAfterRemoval = true)
-            }
         } else if (FocusLockStore(appContext).isSessionActiveFast()) {
             ensureBalExemptionAnchor(appContext)
         }
@@ -513,7 +302,6 @@ object FocusOverlayController {
         cancelPendingRetries()
         if (context != null) {
             val appContext = context.applicationContext
-            removePopUpShieldImmediate(appContext)
             if (!FocusLockStore(appContext).isSessionActiveFast()) {
                 removeAnchorImmediate(appContext)
             }
@@ -524,7 +312,6 @@ object FocusOverlayController {
         cancelPendingRetries()
         val appContext = context.applicationContext
         removeAnchorImmediate(appContext)
-        removePopUpShieldImmediate(appContext)
     }
 
     private fun cancelPendingRetries() {
@@ -545,41 +332,6 @@ object FocusOverlayController {
                     wm.removeView(existing)
                 } catch (_: Exception) {
                 }
-            }
-        }
-    }
-
-    private fun removePopUpShieldImmediate(appContext: Context, verifyAfterRemoval: Boolean = false) {
-        popUpShieldMonitorRunnable?.let { mainHandler.removeCallbacks(it) }
-        popUpShieldMonitorRunnable = null
-        mainHandler.post {
-            val existing = popUpShieldView
-            popUpShieldView = null
-            if (existing != null) {
-                try {
-                    val wm = appContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-                    wm.removeViewImmediate(existing)
-                } catch (_: Exception) {
-                    try {
-                        val wm = appContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-                        wm.removeView(existing)
-                    } catch (_: Exception) {
-                    }
-                }
-            }
-            if (verifyAfterRemoval && FocusLockStore(appContext).isSessionActiveFast()) {
-                mainHandler.postDelayed({
-                    if (FocusLockStore(appContext).isSessionActiveFast()) {
-                        FocusGuardAccessibilityService.activeInstance
-                            ?.inspectAndCloseFloatingOrDisallowedWindows(forceScan = true)
-                    }
-                }, 85L)
-                mainHandler.postDelayed({
-                    if (FocusLockStore(appContext).isSessionActiveFast()) {
-                        FocusGuardAccessibilityService.activeInstance
-                            ?.inspectAndCloseFloatingOrDisallowedWindows(forceScan = true)
-                    }
-                }, 240L)
             }
         }
     }

@@ -22,11 +22,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -164,84 +164,86 @@ fun InsightsScreen(
             isLargeScreen -> 24.dp
             else -> 18.dp
         }
-        Column(
+        LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = if (isLargeScreen) 720.dp else 620.dp)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = horizontalPad, vertical = 12.dp),
+                .widthIn(max = if (isLargeScreen) 720.dp else 620.dp),
+            contentPadding = PaddingValues(horizontal = horizontalPad, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // 1. Clean Top Header + 7D / 14D Range Switcher
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Text(
-                        text = "Insights",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = palette.inkPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "Your focus progress & forest",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = palette.inkSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(12.dp))
-
+            item(key = "insights_header") {
                 Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(palette.elevated)
-                        .border(1.dp, palette.border.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
-                        .padding(3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    listOf(7 to "7D", 14 to "14D").forEach { (days, label) ->
-                        val selected = selectedRangeDays == days
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(11.dp))
-                                .background(if (selected) palette.accent else Color.Transparent)
-                                .iosSpringClick {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    selectedRangeDays = days
-                                }
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
-                                .testTag("insights_range_$days"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = if (selected) Color.White else palette.inkSecondary
-                            )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "Insights",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.inkPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "Your focus progress & forest",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.inkSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(palette.elevated)
+                            .border(1.dp, palette.border.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf(7 to "7D", 14 to "14D").forEach { (days, label) ->
+                            val selected = selectedRangeDays == days
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(11.dp))
+                                    .background(if (selected) palette.accent else Color.Transparent)
+                                    .iosSpringClick {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        selectedRangeDays = days
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                                    .testTag("insights_range_$days"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (selected) Color.White else palette.inkSecondary
+                                )
+                            }
                         }
                     }
                 }
             }
 
             // 2. Hero Personal Forest Sanctuary Card
-            GlassObsidianCard(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("personal_forest_sanctuary_card"),
-                cornerRadius = 24.dp,
-                accentBorderColor = palette.emerald.copy(alpha = 0.45f)
-            ) {
+            item(key = "insights_forest_card") {
+                GlassObsidianCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("personal_forest_sanctuary_card"),
+                    cornerRadius = 24.dp,
+                    accentBorderColor = palette.emerald.copy(alpha = 0.45f)
+                ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -362,38 +364,42 @@ fun InsightsScreen(
                         )
                     }
                 }
+                }
             }
 
             // 3. Two Spacious Summary KPI Cards (Today & Period Total)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                InsightSummaryCard(
-                    icon = Icons.Rounded.Schedule,
-                    accent = palette.emerald,
-                    label = "Today",
-                    value = formatCompactMinutes(todayMinutes),
-                    subtext = "$todaySessions session${if (todaySessions == 1) "" else "s"} completed",
-                    modifier = Modifier.weight(1f)
-                )
-                InsightSummaryCard(
-                    icon = Icons.Rounded.TrendingUp,
-                    accent = palette.accent,
-                    label = "${selectedRangeDays}-Day Total",
-                    value = formatCompactMinutes(periodTotalMinutes),
-                    subtext = "Avg ${formatCompactMinutes(dailyAverageMinutes)} / active day",
-                    modifier = Modifier.weight(1f)
-                )
+            item(key = "insights_kpi_row") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    InsightSummaryCard(
+                        icon = Icons.Rounded.Schedule,
+                        accent = palette.emerald,
+                        label = "Today",
+                        value = formatCompactMinutes(todayMinutes),
+                        subtext = "$todaySessions session${if (todaySessions == 1) "" else "s"} completed",
+                        modifier = Modifier.weight(1f)
+                    )
+                    InsightSummaryCard(
+                        icon = Icons.Rounded.TrendingUp,
+                        accent = palette.accent,
+                        label = "${selectedRangeDays}-Day Total",
+                        value = formatCompactMinutes(periodTotalMinutes),
+                        subtext = "Avg ${formatCompactMinutes(dailyAverageMinutes)} / active day",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
 
             // 4. Simple, Bug-Free Daily Focus Bar Chart Card (Tap any day bar to inspect)
-            GlassObsidianCard(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("daily_focus_trend_chart_card"),
-                cornerRadius = 24.dp
-            ) {
+            item(key = "insights_chart_card") {
+                GlassObsidianCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("daily_focus_trend_chart_card"),
+                    cornerRadius = 24.dp
+                ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -457,14 +463,16 @@ fun InsightsScreen(
                     )
                 }
             }
+            }
 
             // 5. Streamlined Tasks & Distractions Shield Card
-            GlassObsidianCard(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("task_completion_analytics_card"),
-                cornerRadius = 22.dp
-            ) {
+            item(key = "insights_tasks_card") {
+                GlassObsidianCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("task_completion_analytics_card"),
+                    cornerRadius = 22.dp
+                ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -575,49 +583,50 @@ fun InsightsScreen(
                     }
                 }
             }
+            }
 
             // 6. Recent Focus Sessions Log (shown only when sessions exist)
             if (sessions.isNotEmpty()) {
-                GlassObsidianCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    cornerRadius = 22.dp
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                item(key = "insights_recent_sessions_card") {
+                    GlassObsidianCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        cornerRadius = 22.dp
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text(
-                                text = "Recent Sessions",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = palette.inkPrimary
-                            )
-                            Text(
-                                text = "${sessions.size} logged",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = palette.inkSecondary
-                            )
-                        }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Recent Sessions",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = palette.inkPrimary
+                                )
+                                Text(
+                                    text = "${sessions.size} logged",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = palette.inkSecondary
+                                )
+                            }
 
-                        val displayedSessions = remember(sessions) { sessions.take(5) }
-                        displayedSessions.forEachIndexed { idx, session ->
-                            RecentSessionLogRow(session = session)
-                            if (idx < displayedSessions.lastIndex) {
-                                HorizontalDivider(color = palette.border.copy(alpha = 0.45f))
+                            val displayedSessions = remember(sessions) { sessions.take(5) }
+                            displayedSessions.forEachIndexed { idx, session ->
+                                RecentSessionLogRow(session = session)
+                                if (idx < displayedSessions.lastIndex) {
+                                    HorizontalDivider(color = palette.border.copy(alpha = 0.45f))
+                                }
                             }
                         }
                     }
                 }
             }
-
-            Spacer(modifier = Modifier.height(10.dp))
         }
     }
 }
@@ -740,6 +749,24 @@ private fun SimpleDailyFocusBarChart(
         label = "bar_chart_reveal"
     )
 
+    val dashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f) }
+    val zeroBarBrush = remember(palette) {
+        Brush.verticalGradient(
+            listOf(palette.border.copy(alpha = 0.45f), palette.border.copy(alpha = 0.45f))
+        )
+    }
+    val selectedBarBrush = remember(palette) {
+        Brush.verticalGradient(listOf(palette.emerald, palette.accent))
+    }
+    val todayBarBrush = remember(palette) {
+        Brush.verticalGradient(listOf(palette.gold, palette.emerald))
+    }
+    val defaultBarBrush = remember(palette) {
+        Brush.verticalGradient(
+            listOf(palette.accent.copy(alpha = 0.85f), palette.accentDeep.copy(alpha = 0.85f))
+        )
+    }
+
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -793,7 +820,6 @@ private fun SimpleDailyFocusBarChart(
                 val topPad = 8.dp.toPx()
                 val bottomPad = 8.dp.toPx()
                 val chartH = (h - topPad - bottomPad).coerceAtLeast(1f)
-                val dashEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f)
 
                 // 3 horizontal guide lines
                 for (i in 0..2) {
@@ -814,6 +840,7 @@ private fun SimpleDailyFocusBarChart(
                 val barWidth = (slotWidth * if (count <= 7) 0.48f else 0.56f)
                     .coerceIn(7.dp.toPx(), 24.dp.toPx())
                 val baselineY = topPad + chartH
+                val cornerRadius = CornerRadius(barWidth * 0.5f, barWidth * 0.5f)
 
                 points.forEachIndexed { idx, pt ->
                     val centerX = slotWidth * idx + slotWidth * 0.5f
@@ -836,30 +863,22 @@ private fun SimpleDailyFocusBarChart(
                         },
                         topLeft = Offset(barLeft, topPad),
                         size = Size(barWidth, chartH),
-                        cornerRadius = CornerRadius(barWidth * 0.5f, barWidth * 0.5f)
+                        cornerRadius = cornerRadius
                     )
 
                     // Value bar
                     val barBrush = when {
-                        pt.minutes == 0 -> Brush.verticalGradient(
-                            listOf(palette.border.copy(alpha = 0.45f), palette.border.copy(alpha = 0.45f))
-                        )
-                        isSelected -> Brush.verticalGradient(
-                            listOf(palette.emerald, palette.accent)
-                        )
-                        pt.isToday -> Brush.verticalGradient(
-                            listOf(palette.gold, palette.emerald)
-                        )
-                        else -> Brush.verticalGradient(
-                            listOf(palette.accent.copy(alpha = 0.85f), palette.accentDeep.copy(alpha = 0.85f))
-                        )
+                        pt.minutes == 0 -> zeroBarBrush
+                        isSelected -> selectedBarBrush
+                        pt.isToday -> todayBarBrush
+                        else -> defaultBarBrush
                     }
 
                     drawRoundRect(
                         brush = barBrush,
                         topLeft = Offset(barLeft, barTop),
                         size = Size(barWidth, barH),
-                        cornerRadius = CornerRadius(barWidth * 0.5f, barWidth * 0.5f)
+                        cornerRadius = cornerRadius
                     )
                 }
             }

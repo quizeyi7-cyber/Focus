@@ -36,10 +36,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.BatteryChargingFull
-import androidx.compose.material.icons.rounded.CameraFront
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.FaceRetouchingNatural
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NotificationsPaused
@@ -103,15 +101,15 @@ fun SettingsScreen(
     val haptics = LocalHapticFeedback.current
     var showDeactivateAdminDialog by remember { mutableStateOf(false) }
 
-    val cameraLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { onRefreshPermissions() }
-
     val notificationsLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { onRefreshPermissions() }
 
     val adminLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { onRefreshPermissions() }
+
+    val homeRoleLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { onRefreshPermissions() }
 
@@ -144,7 +142,7 @@ fun SettingsScreen(
                         color = palette.inkPrimary
                     )
                     Text(
-                        text = "Themes, Biometrics & Shield",
+                        text = "Themes, Focus Rules & Permissions",
                         style = MaterialTheme.typography.bodySmall,
                         color = palette.inkSecondary
                     )
@@ -225,7 +223,7 @@ fun SettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         Text(
-                            text = "SECURITY & BIOMETRICS",
+                            text = "FOCUS & SHIELD RULES",
                             style = MaterialTheme.typography.labelSmall,
                             color = palette.inkSecondary,
                             fontWeight = FontWeight.Bold
@@ -355,15 +353,22 @@ fun SettingsScreen(
                             )
                         }
 
-                        val reEnrollShape = RoundedCornerShape(16.dp)
+                        val homeLauncherShape = RoundedCornerShape(16.dp)
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(reEnrollShape)
+                                .clip(homeLauncherShape)
                                 .background(palette.elevated)
-                                .border(1.dp, palette.border, reEnrollShape)
-                                .iosSpringClick(onClick = onOpenReEnrollFace)
-                                .testTag("settings_reenroll_face_button")
+                                .border(1.dp, palette.border, homeLauncherShape)
+                                .iosSpringClick {
+                                    PermissionHelper.markExternalNavigation()
+                                    try {
+                                        homeRoleLauncher.launch(PermissionHelper.requestDefaultHomeLauncherIntent(context))
+                                    } catch (_: Exception) {
+                                        PermissionHelper.launchSafe(context, PermissionHelper.homeSettingsIntent())
+                                    }
+                                }
+                                .testTag("settings_focus_home_launcher_row")
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -373,42 +378,42 @@ fun SettingsScreen(
                                     modifier = Modifier
                                         .size(36.dp)
                                         .clip(RoundedCornerShape(10.dp))
-                                        .background(palette.accent.copy(alpha = 0.16f)),
+                                        .background(palette.emerald.copy(alpha = 0.16f)),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.FaceRetouchingNatural,
+                                        imageVector = Icons.Rounded.Home,
                                         contentDescription = null,
-                                        tint = palette.accent,
+                                        tint = palette.emerald,
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Update Owner Face",
+                                        text = "Focus Mode Home Launcher",
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = palette.inkPrimary
                                     )
                                     Text(
-                                        text = "3-angle live biometric scan",
+                                        text = "Active during Focus • Auto-restores System Launcher",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = palette.inkSecondary
                                     )
                                 }
-                                val scanShape = RoundedCornerShape(10.dp)
+                                val badgeShape = RoundedCornerShape(10.dp)
                                 Box(
                                     modifier = Modifier
-                                        .clip(scanShape)
-                                        .background(palette.accent.copy(alpha = 0.16f))
-                                        .border(1.dp, palette.accent.copy(alpha = 0.45f), scanShape)
+                                        .clip(badgeShape)
+                                        .background(palette.emerald.copy(alpha = 0.16f))
+                                        .border(1.dp, palette.emerald.copy(alpha = 0.45f), badgeShape)
                                 ) {
                                     Text(
-                                        text = "Scan",
+                                        text = "Auto",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
-                                        color = palette.accent,
+                                        color = palette.emerald,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                     )
                                 }
@@ -448,20 +453,6 @@ fun SettingsScreen(
                         )
                     }
                 }
-            }
-
-            item(key = "settings_perm_camera", contentType = "permission_row") {
-                PermissionSetupRow(
-                    icon = Icons.Rounded.CameraFront,
-                    title = "Camera",
-                    subtitle = "Anti-spoof Face Lock verification",
-                    granted = uiState.permissions.cameraGranted,
-                    testTag = "settings_perm_camera",
-                    onClick = {
-                        PermissionHelper.markExternalNavigation()
-                        cameraLauncher.launch(Manifest.permission.CAMERA)
-                    }
-                )
             }
 
             item(key = "settings_perm_usage", contentType = "permission_row") {
@@ -638,60 +629,6 @@ fun SettingsScreen(
                 }
             }
         )
-    }
-
-    // Re-enroll Owner Face Full-Screen Modal
-    if (uiState.isReEnrollFaceOpen) {
-        BackHandler(enabled = true) { onCloseReEnrollFace() }
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = palette.canvas.copy(alpha = 0.98f)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
-                    .verticalScroll(rememberScrollState())
-                    .padding(20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Update Owner Face",
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = palette.inkPrimary
-                        )
-                        Text(
-                            text = "Fast 3-angle biometric refresh",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = palette.inkSecondary
-                        )
-                    }
-                    IconButton(
-                        onClick = onCloseReEnrollFace,
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Close face re-enrollment",
-                            tint = palette.inkPrimary
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(16.dp))
-                FaceScannerView(
-                    mode = FaceScanMode.ENROLL_OWNER,
-                    ownerProfile = null,
-                    onOwnerEnrolled = onOwnerFaceReEnrolled
-                )
-            }
-        }
     }
 }
 

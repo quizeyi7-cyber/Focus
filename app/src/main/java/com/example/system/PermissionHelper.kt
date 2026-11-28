@@ -46,7 +46,6 @@ data class StrictPermissionStatus(
 
     val coreGrantedCount: Int
         get() = listOfNotNull(
-            cameraGranted,
             usageAccessGranted,
             overlayGranted,
             accessibilityGranted,
@@ -57,7 +56,7 @@ data class StrictPermissionStatus(
         ).count { it }
 
     val coreTotalCount: Int
-        get() = if (needsPostNotifications) 8 else 7
+        get() = if (needsPostNotifications) 7 else 6
 
     val remainingRequiredCount: Int
         get() = (coreTotalCount - coreGrantedCount).coerceAtLeast(0)
@@ -69,7 +68,6 @@ data class StrictPermissionStatus(
         get() = isFullyProtected
 
     fun firstMissingRequired(): RequiredPermissionType? = when {
-        !cameraGranted -> RequiredPermissionType.CAMERA
         !usageAccessGranted -> RequiredPermissionType.USAGE_ACCESS
         !overlayGranted -> RequiredPermissionType.OVERLAY
         !accessibilityGranted -> RequiredPermissionType.ACCESSIBILITY
@@ -201,7 +199,80 @@ object PermissionHelper {
             lower.contains("quickstep")
     }
 
+    private const val HOME_LAUNCHER_ALIAS_CLASS = "com.example.FocusHomeLauncherAlias"
+
+    fun isFocusHomeLauncherAliasEnabled(context: Context): Boolean {
+        return try {
+            val component = ComponentName(context.packageName, HOME_LAUNCHER_ALIAS_CLASS)
+            context.packageManager.getComponentEnabledSetting(component) ==
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Dynamically enables Focus as a Home Launcher (`CATEGORY_HOME`) ONLY while Focus Mode is active,
+     * and disables the alias when Focus Mode ends so Android automatically reverts to the System Home Launcher.
+     */
+    fun setFocusHomeLauncherEnabled(context: Context, enabled: Boolean) {
+        try {
+            val pm = context.packageManager
+            val component = ComponentName(context.packageName, HOME_LAUNCHER_ALIAS_CLASS)
+            val desiredState = if (enabled) {
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            } else {
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+            }
+            val currentState = pm.getComponentEnabledSetting(component)
+            if (currentState != desiredState) {
+                pm.setComponentEnabledSetting(
+                    component,
+                    desiredState,
+                    PackageManager.DONT_KILL_APP
+                )
+                cachedHomeLaunchersAtElapsedMs = 0L
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    /**
+     * Disables Focus's Home Launcher alias and optionally launches the device's real System Home Launcher.
+     */
+    fun restoreAndLaunchSystemHomeLauncher(context: Context, launchSystemHome: Boolean = false) {
+        setFocusHomeLauncherEnabled(context, enabled = false)
+        if (!launchSystemHome) return
+        try {
+            val pm = context.packageManager
+            val homeIntent = Intent(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_HOME)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            val candidates = pm.queryIntentActivities(homeIntent, PackageManager.MATCH_ALL)
+            val systemHome = candidates.firstOrNull { info ->
+                val pkg = info.activityInfo?.packageName
+                !pkg.isNullOrBlank() && pkg != context.packageName
+            }
+            if (systemHome?.activityInfo != null) {
+                val targetIntent = Intent(Intent.ACTION_MAIN).apply {
+                    addCategory(Intent.CATEGORY_HOME)
+                    setClassName(
+                        systemHome.activityInfo.packageName,
+                        systemHome.activityInfo.name
+                    )
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+                }
+                context.startActivity(targetIntent)
+            } else {
+                context.startActivity(homeIntent)
+            }
+        } catch (_: Exception) {
+        }
+    }
+
     fun requestDefaultHomeLauncherIntent(context: Context): Intent {
+        setFocusHomeLauncherEnabled(context, enabled = true)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             try {
                 val roleManager = context.getSystemService(RoleManager::class.java)

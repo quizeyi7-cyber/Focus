@@ -398,8 +398,6 @@ class FocusGuardAccessibilityService : AccessibilityService() {
         var disallowedPkgFound: String? = null
         var detectedFloatingBounds: Rect? = null
         var focusWindowIsPartialBounds = false
-        var visibleAppWindowCount = 0
-        var unattributedFloatingAppRect: Rect? = null
 
         for (win in windowList) {
             val winType = win.type
@@ -430,9 +428,6 @@ class FocusGuardAccessibilityService : AccessibilityService() {
             }
 
             val isFloatingBounds = winW < (screenW * 0.94f).toInt() || winH < (screenH * 0.88f).toInt()
-            if (winType == AccessibilityWindowInfo.TYPE_APPLICATION && winW > 64 && winH > 64) {
-                visibleAppWindowCount++
-            }
 
             val rootNode = try {
                 win.root
@@ -456,15 +451,6 @@ class FocusGuardAccessibilityService : AccessibilityService() {
                     disallowedPkgFound = "pip_window"
                     detectedFloatingBounds = Rect(rect)
                     break
-                }
-                // On MIUI/HyperOS, ColorOS/Realme, Vivo, and OneUI, an unfocused floating window
-                // hovering over Focus can have win.root == null (blank package).
-                if (winType == AccessibilityWindowInfo.TYPE_APPLICATION &&
-                    winW > 70 &&
-                    winH > 70 &&
-                    isFloatingBounds
-                ) {
-                    unattributedFloatingAppRect = Rect(rect)
                 }
                 continue
             }
@@ -541,15 +527,6 @@ class FocusGuardAccessibilityService : AccessibilityService() {
                 detectedFloatingBounds = Rect(rect)
                 break
             }
-        }
-
-        // Catch unfocused OEM floating windows where win.root was null while Focus is also visible
-        if (disallowedPkgFound == null &&
-            unattributedFloatingAppRect != null &&
-            (focusWindowVisible || FocusOverlayController.isMainActivityResumed || visibleAppWindowCount > 1)
-        ) {
-            disallowedPkgFound = "unfocused_floating_window"
-            detectedFloatingBounds = unattributedFloatingAppRect
         }
 
         val hasViolation = disallowedPkgFound != null || hasSplitDivider || focusWindowIsPartialBounds
@@ -668,7 +645,8 @@ class FocusGuardAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Actively collapses OEM Floating Bars, Freeform Pop-up Windows, Chat Bubbles, PiP, and Split-Screen.
+     * Actively collapses OEM Floating Bars, Freeform Pop-up Windows, Chat Bubbles, PiP, and Split-Screen
+     * without causing any minimize/maximize pop-up animation glitch on MainActivity.
      */
     fun dismissFloatingAndPopUpWindows(
         targetPkg: String? = null,
@@ -676,7 +654,7 @@ class FocusGuardAccessibilityService : AccessibilityService() {
         floatingBounds: Rect? = null
     ) {
         val now = SystemClock.elapsedRealtime()
-        if (now - lastFloatingCollapseElapsedMs < 130L) return
+        if (now - lastFloatingCollapseElapsedMs < 320L) return
         lastFloatingCollapseElapsedMs = now
 
         if (!targetPkg.isNullOrBlank() && targetPkg != packageName) {
@@ -692,9 +670,11 @@ class FocusGuardAccessibilityService : AccessibilityService() {
         }
 
         // 2. Send BACK action to close any focused Floating Sidebar, Edge Panel, or Pop-up Window
-        try {
-            performGlobalAction(GLOBAL_ACTION_BACK)
-        } catch (_: Exception) {
+        if (!FocusOverlayController.hasMainActivityWindowFocus || hasSplitScreen) {
+            try {
+                performGlobalAction(GLOBAL_ACTION_BACK)
+            } catch (_: Exception) {
+            }
         }
 
         // 3. Fling-dismiss stubborn OEM floating window if bounds are known and it survived first pass
@@ -702,14 +682,8 @@ class FocusGuardAccessibilityService : AccessibilityService() {
             dispatchFloatingWindowDismissGesture(floatingBounds)
         }
 
-        // 4. If Split-Screen is active or a persistent freeform pop-up window survived the first check,
-        //    send GLOBAL_ACTION_HOME to force the OEM WindowManager to collapse freeform/split-screen stacks,
-        //    then immediately re-anchor Focus full-screen.
-        if (hasSplitScreen || consecutiveFloatingBypassCount >= 2) {
-            try {
-                performGlobalAction(GLOBAL_ACTION_HOME)
-            } catch (_: Exception) {
-            }
+        // 4. Re-anchor Focus full-screen cleanly without sending GLOBAL_ACTION_HOME while Focus is already visible
+        if (hasSplitScreen || !FocusOverlayController.isMainActivityResumed || !FocusOverlayController.hasMainActivityWindowFocus) {
             if (!targetPkg.isNullOrBlank() && targetPkg != packageName) {
                 FocusOverlayController.killDisallowedBackgroundProcess(this, targetPkg)
             }
@@ -718,7 +692,7 @@ class FocusGuardAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Invoked when the user taps the Pop-up Shield Curtain or when MainActivity detects multi-window mode.
+     * Invoked when MainActivity detects multi-window mode.
      */
     fun forceCollapseAllFloatingWindows(targetPkg: String? = null) {
         consecutiveFloatingBypassCount = 2

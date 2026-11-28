@@ -84,14 +84,14 @@ fun ActiveFocusScreen(
     tasks: List<StudyTask>,
     allowedApps: List<InstalledAppInfo>,
     onToggleTaskComplete: (StudyTask) -> Unit,
-    onOpenEmergencyUnlock: () -> Unit,
+    onOpenEmergencyUnlock: () -> Unit = {},
     totalHealthyTrees: Int = 0,
     totalFocusHoursText: String = "0.0h",
     dailyStreakDays: Int = 1
 ) {
     // Strictly prevent exiting active focus lock with system Back gesture/button
     BackHandler(enabled = true) {
-        // Locked — user must wait for completion or complete Peer Live Face + 6-Digit Emergency Unlock
+        // Locked until Focus timer completes
     }
 
     val palette = LocalFocusPalette.current
@@ -131,9 +131,16 @@ fun ActiveFocusScreen(
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
-                    .widthIn(max = 600.dp)
+                    .widthIn(max = 700.dp)
             ) {
-                val dialDiameter = minOf(maxWidth * 0.65f, maxHeight * 0.33f).coerceIn(148.dp, 260.dp)
+                val isCompactScreen = maxWidth < 360.dp
+                val isLargeScreen = maxWidth >= 600.dp
+                val horizontalPad = when {
+                    isCompactScreen -> 12.dp
+                    isLargeScreen -> 24.dp
+                    else -> 18.dp
+                }
+                val dialDiameter = minOf(maxWidth * 0.62f, maxHeight * 0.32f).coerceIn(144.dp, 248.dp)
                 val gridColumns = when {
                     maxWidth < 310.dp || fontScale >= 1.40f -> 3
                     maxWidth >= 520.dp -> 5
@@ -150,7 +157,7 @@ fun ActiveFocusScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 18.dp, vertical = 12.dp),
+                        .padding(horizontal = horizontalPad, vertical = 10.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     // Top Status Bar: Concise Strict Lock Pill + Shielded Counter
@@ -506,38 +513,34 @@ fun ActiveFocusScreen(
                         Spacer(modifier = Modifier.height(14.dp))
                     }
 
-                    // Optimized Emergency Stop Button (clean zoom-safe pill)
-                    val emergencyShape = RoundedCornerShape(16.dp)
-                    Box(
+                    // Clean Automatic Completion Footer Badge (No Face Emergency Stop — unlocks automatically when focus completes)
+                    Surface(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 50.dp)
-                            .clip(emergencyShape)
-                            .background(palette.coralContainer.copy(alpha = 0.78f))
-                            .border(1.dp, palette.coral.copy(alpha = 0.55f), emergencyShape)
-                            .iosSpringClick(onClick = onOpenEmergencyUnlock)
-                            .testTag("emergency_stop_button"),
-                        contentAlignment = Alignment.Center
+                            .testTag("strict_completion_lock_badge"),
+                        shape = RoundedCornerShape(16.dp),
+                        color = palette.surface.copy(alpha = 0.85f),
+                        border = BorderStroke(1.dp, palette.emerald.copy(alpha = 0.32f))
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                                .padding(horizontal = 14.dp, vertical = 11.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.FaceRetouchingNatural,
+                                imageVector = Icons.Rounded.Lock,
                                 contentDescription = null,
-                                tint = palette.coral,
-                                modifier = Modifier.size(19.dp)
+                                tint = palette.emerald,
+                                modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Emergency Stop",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = palette.inkPrimary,
+                                text = "Unlocks automatically when timer completes",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.inkSecondary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )

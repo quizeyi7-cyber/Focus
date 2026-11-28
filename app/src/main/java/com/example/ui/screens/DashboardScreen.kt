@@ -468,15 +468,6 @@ fun FocusSanctuaryScreen(
                                 }
                             }
                         }
-
-                        Text(
-                            text = "Tap any number to type directly with keyboard",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = palette.inkSecondary,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
                     }
 
                     // Primary Start Focus Button
@@ -668,15 +659,11 @@ fun FocusSanctuaryScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "• Allowed study apps stay accessible directly inside Focus; all disallowed apps are strictly blocked and auto-closed.",
+                        text = "• Allowed study apps and Phone stay accessible directly on your Focus Home screen; all other apps and floating windows are blocked.",
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Text(
-                        text = "• Incoming & active phone calls and volume controls remain allowed, and Do Not Disturb automatically turns OFF when Focus ends.",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Text(
-                        text = "• Early stop requires ANOTHER live person's face + 6-digit verification code.",
+                        text = "• Focus stays active until the timer finishes, then automatically unlocks and restores your System Home Launcher.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = palette.inkPrimary,
                         fontWeight = FontWeight.SemiBold

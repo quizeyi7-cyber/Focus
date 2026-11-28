@@ -83,6 +83,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (handleHomeIntentWhenFocusInactive(intent)) {
+            return
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             try {
                 window.attributes = window.attributes.apply {
@@ -131,6 +134,7 @@ class MainActivity : ComponentActivity() {
                     viewModel = viewModel,
                     onExitWhenIdle = {
                         if (!viewModel.repository.lockStore.isSessionActive()) {
+                            PermissionHelper.setFocusHomeLauncherEnabled(applicationContext, enabled = false)
                             finishAndRemoveTask()
                         }
                     }
@@ -142,15 +146,34 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (handleHomeIntentWhenFocusInactive(intent)) {
+            return
+        }
         if (viewModel.repository.lockStore.isSessionActiveFast()) {
             suppressReturnTransition()
         }
     }
 
+    private fun handleHomeIntentWhenFocusInactive(intent: Intent?): Boolean {
+        val isHomeCategory = intent?.hasCategory(Intent.CATEGORY_HOME) == true
+        val isActive = viewModel.repository.lockStore.isSessionActiveFast()
+        if (isHomeCategory && !isActive) {
+            PermissionHelper.restoreAndLaunchSystemHomeLauncher(
+                context = applicationContext,
+                launchSystemHome = true
+            )
+            finish()
+            return true
+        }
+        return false
+    }
+
     override fun onResume() {
         super.onResume()
         FocusOverlayController.onMainActivityResumed(this)
-        if (viewModel.repository.lockStore.isSessionActiveFast()) {
+        val active = viewModel.repository.lockStore.isSessionActiveFast()
+        PermissionHelper.setFocusHomeLauncherEnabled(applicationContext, enabled = active)
+        if (active) {
             suppressReturnTransition()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInMultiWindowMode) {
                 com.example.system.FocusGuardAccessibilityService.activeInstance
@@ -273,54 +296,37 @@ private fun FocusAppRoot(
 
     val activeSession = uiState.activeSession
 
-    // 1. Active Strict Focus Mode (highest priority — immediately resumes even after reboot or Home press)
+    // 1. Active Strict Focus Mode (highest priority — runs until timer completes, then automatically unlocks & restores System Home Launcher)
     if (activeSession != null && activeSession.isActive) {
-        if (uiState.isEmergencyUnlockOpen) {
-            EmergencyUnlockOverlay(
-                uiState = uiState,
-                ownerProfile = viewModel.getOwnerFaceProfile(),
-                onClose = viewModel::closeEmergencyUnlock,
-                onRefreshPermissions = viewModel::refreshPermissions,
-                onOwnerFaceRejected = viewModel::onOwnerFaceRejectedDuringUnlock,
-                onDifferentPersonVerified = viewModel::onDifferentPersonFaceVerified,
-                onDigitEntered = viewModel::onDigitEntered,
-                onBackspace = viewModel::onDigitBackspace,
-                onClear = viewModel::onDigitClear
-            )
-        } else {
-            val totalHealthyTrees = remember(recentSessions, todaySessions) {
-                maxOf(recentSessions.count { it.completedNaturally }, todaySessions)
-            }
-            val totalFocusHoursText = remember(recentSessions, todayMinutes) {
-                val totalFocusMinutes = maxOf(
-                    recentSessions.sumOf { it.actualDurationMinutes },
-                    todayMinutes
-                )
-                String.format(java.util.Locale.US, "%.1fh", totalFocusMinutes / 60f)
-            }
-            ActiveFocusScreen(
-                session = activeSession,
-                pomodoroPhase = uiState.pomodoroPhase,
-                tasks = tasks,
-                allowedApps = uiState.allowedApps,
-                onToggleTaskComplete = viewModel::toggleTaskComplete,
-                onOpenEmergencyUnlock = viewModel::openEmergencyUnlock,
-                totalHealthyTrees = totalHealthyTrees,
-                totalFocusHoursText = totalFocusHoursText,
-                dailyStreakDays = maxOf(1, todaySessions)
-            )
+        val totalHealthyTrees = remember(recentSessions, todaySessions) {
+            maxOf(recentSessions.count { it.completedNaturally }, todaySessions)
         }
+        val totalFocusHoursText = remember(recentSessions, todayMinutes) {
+            val totalFocusMinutes = maxOf(
+                recentSessions.sumOf { it.actualDurationMinutes },
+                todayMinutes
+            )
+            String.format(java.util.Locale.US, "%.1fh", totalFocusMinutes / 60f)
+        }
+        ActiveFocusScreen(
+            session = activeSession,
+            pomodoroPhase = uiState.pomodoroPhase,
+            tasks = tasks,
+            allowedApps = uiState.allowedApps,
+            onToggleTaskComplete = viewModel::toggleTaskComplete,
+            totalHealthyTrees = totalHealthyTrees,
+            totalFocusHoursText = totalFocusHoursText,
+            dailyStreakDays = maxOf(1, todaySessions)
+        )
         return
     }
 
-    // 2. First-Time Strict Setup (Mandatory Permissions Gate + Fast Multi-Angle Owner Face Enrollment)
-    if (!uiState.isOnboardingComplete || !uiState.hasOwnerFaceEnrolled) {
+    // 2. First-Time Strict Setup (1-Step Permissions Gate — no Face Scan required)
+    if (!uiState.isOnboardingComplete) {
         OnboardingScreen(
             uiState = uiState,
             onRefreshPermissions = viewModel::refreshPermissions,
-            onNextStep = { viewModel.setOnboardingStep(1) },
-            onPrevStep = { viewModel.setOnboardingStep(0) },
-            onOwnerFaceEnrolled = viewModel::onOwnerFaceEnrolled
+            onCompleteOnboarding = viewModel::completeOnboarding
         )
         return
     }

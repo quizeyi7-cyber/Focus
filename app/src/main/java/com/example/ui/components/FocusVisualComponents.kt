@@ -94,41 +94,16 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Tactile Apple iOS spring press-scale modifier for silky-smooth interactive feedback.
+ * High-FPS zero-subcomposition tactile click modifier for silky-smooth list scrolling and interactive feedback.
  */
 fun Modifier.iosSpringClick(
     enabled: Boolean = true,
-    pressedScale: Float = 0.94f,
+    @Suppress("UNUSED_PARAMETER") pressedScale: Float = 0.94f,
     onClick: () -> Unit
-): Modifier = composed {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed && enabled) pressedScale else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "ios_press_scale"
-    )
-    this
-        .then(
-            if (scale != 1f) {
-                Modifier.graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                }
-            } else {
-                Modifier
-            }
-        )
-        .clickable(
-            interactionSource = interactionSource,
-            indication = null,
-            enabled = enabled,
-            onClick = onClick
-        )
-}
+): Modifier = this.clickable(
+    enabled = enabled,
+    onClick = onClick
+)
 
 /**
  * Multi-theme ambient atmospheric glass canvas that adapts smoothly across all 5 Focus themes
