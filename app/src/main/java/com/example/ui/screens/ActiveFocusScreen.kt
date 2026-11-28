@@ -109,8 +109,15 @@ fun ActiveFocusScreen(
     }
 
     val currentStage = treeStageForElapsedFraction(elapsedFraction)
-    val activeTaskList = tasks.filter { !it.isCompleted }.take(3)
+    val activeTaskList = remember(tasks) { tasks.filter { !it.isCompleted }.take(3) }
     val hasDialer = remember(context) { PermissionHelper.hasDialerApp(context) }
+    val allAllowedSlots = remember(hasDialer, allowedApps) {
+        if (hasDialer) {
+            listOf<InstalledAppInfo?>(null) + allowedApps
+        } else {
+            allowedApps.map { it as InstalledAppInfo? }
+        }
+    }
 
     FocusAtmosphereBackground(isLockedMode = true) {
         Box(
@@ -365,12 +372,6 @@ fun ActiveFocusScreen(
                         }
 
                         // Allowed Apps Home Launcher Grid (Hardware-aware Phone slot + Allowed Study Apps)
-                        val allAllowedSlots = if (hasDialer) {
-                            listOf<InstalledAppInfo?>(null) + allowedApps
-                        } else {
-                            allowedApps.map { it as InstalledAppInfo? }
-                        }
-
                         if (allAllowedSlots.isNotEmpty()) {
                             Spacer(modifier = Modifier.height(14.dp))
                             GlassObsidianCard(
@@ -407,7 +408,9 @@ fun ActiveFocusScreen(
                                         )
                                     }
 
-                                    val gridRows = allAllowedSlots.chunked(gridColumns)
+                                    val gridRows = remember(allAllowedSlots, gridColumns) {
+                                        allAllowedSlots.chunked(gridColumns)
+                                    }
 
                                     Column(
                                         modifier = Modifier.fillMaxWidth(),
@@ -544,17 +547,19 @@ fun ActiveFocusScreen(
     }
 }
 
+private val HomeGridTileOuterShape = RoundedCornerShape(14.dp)
+private val HomeGridIconSquircleShape = RoundedCornerShape(percent = 28)
+
 @Composable
 private fun AllowedPhoneHomeGridTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalFocusPalette.current
-    val cornerShape = RoundedCornerShape(percent = 28)
 
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
+            .clip(HomeGridTileOuterShape)
             .iosSpringClick(onClick = onClick)
             .padding(vertical = 4.dp)
             .testTag("active_phone_shortcut"),
@@ -566,7 +571,7 @@ private fun AllowedPhoneHomeGridTile(
         ) {
             Surface(
                 modifier = Modifier.fillMaxSize(),
-                shape = cornerShape,
+                shape = HomeGridIconSquircleShape,
                 color = palette.emeraldContainer.copy(alpha = 0.88f),
                 border = BorderStroke(1.dp, palette.emerald.copy(alpha = 0.65f))
             ) {
@@ -601,10 +606,10 @@ private fun AllowedAppHomeGridTile(
 ) {
     val palette = LocalFocusPalette.current
     val context = LocalContext.current
-    val cornerShape = RoundedCornerShape(percent = 28)
+    val cachedInitial = remember(app.packageName) { AppIconCache.getCached(app.packageName) }
 
     val iconBitmap: ImageBitmap? by produceState(
-        initialValue = AppIconCache.getCached(app.packageName),
+        initialValue = cachedInitial,
         key1 = app.packageName
     ) {
         if (value == null) {
@@ -614,7 +619,7 @@ private fun AllowedAppHomeGridTile(
 
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
+            .clip(HomeGridTileOuterShape)
             .iosSpringClick(onClick = onClick)
             .padding(vertical = 4.dp)
             .testTag("active_allowed_app_${app.packageName}"),
@@ -626,7 +631,7 @@ private fun AllowedAppHomeGridTile(
         ) {
             Surface(
                 modifier = Modifier.fillMaxSize(),
-                shape = cornerShape,
+                shape = HomeGridIconSquircleShape,
                 color = palette.elevated,
                 border = BorderStroke(1.dp, palette.emerald.copy(alpha = 0.55f))
             ) {
@@ -636,7 +641,7 @@ private fun AllowedAppHomeGridTile(
                         contentDescription = "${app.label} icon",
                         modifier = Modifier
                             .fillMaxSize()
-                            .clip(cornerShape)
+                            .clip(HomeGridIconSquircleShape)
                     )
                 } else {
                     Box(contentAlignment = Alignment.Center) {

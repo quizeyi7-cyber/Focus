@@ -187,6 +187,23 @@ fun BlockedAppsScreen(
         uncheckedBorderColor = palette.border
     )
 
+    val showAnyShimmer = (uiState.isLoadingApps && filteredApps.isEmpty()) || hasMoreToLoad || isLoadingMoreDown
+    val sharedShimmerPulse = if (showAnyShimmer) {
+        val infiniteTransition = rememberInfiniteTransition(label = "shield_shimmer_shared")
+        val pulse by infiniteTransition.animateFloat(
+            initialValue = 0.25f,
+            targetValue = 0.68f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 760, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "shimmer_pulse"
+        )
+        pulse
+    } else {
+        0.4f
+    }
+
     Box(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
@@ -454,7 +471,7 @@ fun BlockedAppsScreen(
                     key = { "shimmer_skeleton_$it" },
                     contentType = { "shimmer_row" }
                 ) {
-                    ShimmerAppRowPlaceholder()
+                    ShimmerAppRowPlaceholder(shimmerPulse = sharedShimmerPulse)
                 }
             } else if (filteredApps.isEmpty()) {
                 item(key = "apps_empty") {
@@ -532,7 +549,7 @@ fun BlockedAppsScreen(
                                 .testTag("shield_scroll_down_loader"),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            ShimmerAppRowPlaceholder()
+                            ShimmerAppRowPlaceholder(shimmerPulse = sharedShimmerPulse)
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(16.dp),
@@ -573,18 +590,8 @@ private val IconSquircleShape = RoundedCornerShape(12.dp)
 private val PillSkeletonShape = RoundedCornerShape(8.dp)
 
 @Composable
-private fun ShimmerAppRowPlaceholder() {
+private fun ShimmerAppRowPlaceholder(shimmerPulse: Float) {
     val palette = LocalFocusPalette.current
-    val infiniteTransition = rememberInfiniteTransition(label = "shield_shimmer_transition")
-    val shimmerPulse by infiniteTransition.animateFloat(
-        initialValue = 0.25f,
-        targetValue = 0.68f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 760, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "shimmer_pulse"
-    )
     val shimmerBrush = Brush.linearGradient(
         colors = listOf(
             palette.elevated.copy(alpha = shimmerPulse),

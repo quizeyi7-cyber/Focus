@@ -33,6 +33,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material.icons.rounded.Add
@@ -43,26 +46,37 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -71,6 +85,7 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalFocusPalette
+import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -380,41 +395,63 @@ fun FocusProgressRing(
 }
 
 /**
- * Display-Zoom & Small-Screen resilient Hours / Minutes stepper card.
- * Prevents overlapping minus, number, and plus controls across all screen widths and font scales.
+ * Display-Zoom & Small-Screen resilient Hours / Minutes stepper card with direct numeric
+ * keyboard input and tactile +/- buttons (minimum 48dp accessible touch targets).
  */
 @Composable
 fun DurationStepperUnit(
     value: Int,
+    maxValue: Int,
     label: String,
+    onValueCommit: (Int) -> Unit,
     onDecrement: () -> Unit,
     onIncrement: () -> Unit,
     decrementTag: String,
     incrementTag: String,
+    inputTag: String,
+    decrementEnabled: Boolean = true,
+    incrementEnabled: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalFocusPalette.current
     val haptics = LocalHapticFeedback.current
+    val focusManager = LocalFocusManager.current
     val fontScale = LocalDensity.current.fontScale
+
+    var isFocused by remember { mutableStateOf(false) }
+    var textFieldValue by remember {
+        val initial = String.format(Locale.US, "%02d", value)
+        mutableStateOf(TextFieldValue(text = initial, selection = TextRange(initial.length)))
+    }
+
+    LaunchedEffect(value, isFocused) {
+        if (!isFocused) {
+            val formatted = String.format(Locale.US, "%02d", value)
+            if (textFieldValue.text != formatted) {
+                textFieldValue = TextFieldValue(text = formatted, selection = TextRange(formatted.length))
+            }
+        }
+    }
 
     GlassObsidianCard(
         modifier = modifier,
         cornerRadius = 20.dp,
-        containerColor = palette.elevated
+        containerColor = palette.elevated,
+        accentBorderColor = if (isFocused) palette.emerald else null
     ) {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 12.dp)
+                .padding(horizontal = 8.dp, vertical = 10.dp)
         ) {
-            val isVeryCompact = maxWidth < 142.dp || fontScale >= 1.35f
-            val isCompactSlot = maxWidth < 168.dp || fontScale >= 1.2f
-            val buttonSize = if (isVeryCompact) 40.dp else 44.dp
+            val isVeryCompact = maxWidth < 146.dp || fontScale >= 1.35f
+            val isCompactSlot = maxWidth < 172.dp || fontScale >= 1.2f
+            val buttonSize = 48.dp
             val iconSize = if (isVeryCompact) 18.dp else 20.dp
             val digitSize = when {
                 fontScale >= 1.45f -> 20.sp
                 isVeryCompact -> 22.sp
-                isCompactSlot -> 24.sp
+                isCompactSlot -> 25.sp
                 else -> 28.sp
             }
 
@@ -423,26 +460,39 @@ fun DurationStepperUnit(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    text = label.uppercase(),
+                    text = label.uppercase(Locale.US),
                     style = MaterialTheme.typography.labelSmall,
-                    color = palette.inkSecondary,
+                    color = if (isFocused) palette.emerald else palette.inkSecondary,
+                    fontWeight = FontWeight.Bold,
                     letterSpacing = 1.1.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
+                    // Minus button
                     Box(
                         modifier = Modifier
                             .size(buttonSize)
                             .clip(CircleShape)
-                            .background(palette.surface.copy(alpha = 0.88f))
-                            .border(1.dp, palette.border, CircleShape)
-                            .iosSpringClick {
+                            .background(
+                                if (decrementEnabled) {
+                                    palette.surface.copy(alpha = 0.92f)
+                                } else {
+                                    palette.surface.copy(alpha = 0.35f)
+                                }
+                            )
+                            .border(
+                                1.dp,
+                                if (decrementEnabled) palette.border else palette.border.copy(alpha = 0.35f),
+                                CircleShape
+                            )
+                            .iosSpringClick(enabled = decrementEnabled) {
+                                focusManager.clearFocus()
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onDecrement()
                             }
@@ -452,36 +502,121 @@ fun DurationStepperUnit(
                         Icon(
                             imageVector = Icons.Rounded.Remove,
                             contentDescription = "Decrease $label",
-                            tint = palette.inkPrimary,
+                            tint = if (decrementEnabled) {
+                                palette.inkPrimary
+                            } else {
+                                palette.inkSecondary.copy(alpha = 0.35f)
+                            },
                             modifier = Modifier.size(iconSize)
                         )
                     }
 
+                    // Direct numeric keyboard input box
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .padding(horizontal = 4.dp),
+                            .padding(horizontal = 4.dp)
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(
+                                if (isFocused) {
+                                    palette.emeraldContainer.copy(alpha = 0.55f)
+                                } else {
+                                    palette.surface.copy(alpha = 0.55f)
+                                }
+                            )
+                            .border(
+                                width = if (isFocused) 1.5.dp else 1.dp,
+                                color = if (isFocused) {
+                                    palette.emerald.copy(alpha = 0.85f)
+                                } else {
+                                    palette.border.copy(alpha = 0.55f)
+                                },
+                                shape = RoundedCornerShape(14.dp)
+                            ),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = String.format(java.util.Locale.US, "%02d", value),
-                            fontFamily = JetBrainsMonoFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = digitSize,
-                            color = palette.inkPrimary,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            softWrap = false
+                        BasicTextField(
+                            value = textFieldValue,
+                            onValueChange = { incoming ->
+                                val digits = incoming.text.filter { it.isDigit() }.take(2)
+                                textFieldValue = TextFieldValue(
+                                    text = digits,
+                                    selection = TextRange(digits.length)
+                                )
+                                if (digits.isNotEmpty()) {
+                                    val parsed = (digits.toIntOrNull() ?: 0).coerceIn(0, maxValue)
+                                    onValueCommit(parsed)
+                                }
+                            },
+                            singleLine = true,
+                            textStyle = TextStyle(
+                                fontFamily = JetBrainsMonoFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = digitSize,
+                                color = palette.inkPrimary,
+                                textAlign = TextAlign.Center
+                            ),
+                            cursorBrush = SolidColor(palette.emerald),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Number,
+                                imeAction = ImeAction.Done
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onDone = {
+                                    val parsed = (textFieldValue.text.toIntOrNull() ?: 0).coerceIn(0, maxValue)
+                                    onValueCommit(parsed)
+                                    val formatted = String.format(Locale.US, "%02d", parsed)
+                                    textFieldValue = TextFieldValue(formatted, TextRange(formatted.length))
+                                    focusManager.clearFocus()
+                                }
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp, vertical = 6.dp)
+                                .onFocusChanged { focusState ->
+                                    val nowFocused = focusState.isFocused
+                                    if (nowFocused && !isFocused) {
+                                        // Select all on focus so typing immediately replaces digits
+                                        val currentText = textFieldValue.text
+                                        textFieldValue = textFieldValue.copy(
+                                            selection = TextRange(0, currentText.length)
+                                        )
+                                    } else if (!nowFocused && isFocused) {
+                                        val parsed = (textFieldValue.text.toIntOrNull() ?: 0).coerceIn(0, maxValue)
+                                        onValueCommit(parsed)
+                                        val formatted = String.format(Locale.US, "%02d", parsed)
+                                        textFieldValue = TextFieldValue(formatted, TextRange(formatted.length))
+                                    }
+                                    isFocused = nowFocused
+                                }
+                                .testTag(inputTag)
                         )
                     }
 
+                    // Plus button
                     Box(
                         modifier = Modifier
                             .size(buttonSize)
                             .clip(CircleShape)
-                            .background(palette.emeraldContainer.copy(alpha = 0.85f))
-                            .border(1.dp, palette.emerald.copy(alpha = 0.65f), CircleShape)
-                            .iosSpringClick {
+                            .background(
+                                if (incrementEnabled) {
+                                    palette.emeraldContainer.copy(alpha = 0.85f)
+                                } else {
+                                    palette.surface.copy(alpha = 0.35f)
+                                }
+                            )
+                            .border(
+                                1.dp,
+                                if (incrementEnabled) {
+                                    palette.emerald.copy(alpha = 0.65f)
+                                } else {
+                                    palette.border.copy(alpha = 0.35f)
+                                },
+                                CircleShape
+                            )
+                            .iosSpringClick(enabled = incrementEnabled) {
+                                focusManager.clearFocus()
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onIncrement()
                             }
@@ -491,7 +626,11 @@ fun DurationStepperUnit(
                         Icon(
                             imageVector = Icons.Rounded.Add,
                             contentDescription = "Increase $label",
-                            tint = palette.emerald,
+                            tint = if (incrementEnabled) {
+                                palette.emerald
+                            } else {
+                                palette.inkSecondary.copy(alpha = 0.35f)
+                            },
                             modifier = Modifier.size(iconSize)
                         )
                     }

@@ -25,9 +25,12 @@ data class ActiveSessionSnapshot(
  * Direct-Boot-aware persistent store for active strict focus lock state, multi-pose Owner
  * biometric profile, DND restoration state, and allow-only app shield lookups.
  *
- * Security model: ALL apps are blocked by default during an active Focus session.
- * Only apps explicitly enabled (allowed) by the user — plus phone calls, keyboards, and Focus —
- * can open during Focus.
+ * Performance & Reliability Design:
+ * - Process-wide synchronized in-memory caches for active session state, allowed packages,
+ *   and owner biometric profile so UI, MonitorService, and AccessibilityGuard always see
+ *   instantaneous, consistent state with zero SharedPreferences write storms or main-thread stalls.
+ * - Throttled checkpoint persistence (every 15s during active sessions; immediate on start/stop)
+ *   eliminates QueuedWork disk-flushing lag and prevents concurrent thread delta double-counting.
  */
 class FocusLockStore(context: Context) {
 
@@ -61,6 +64,10 @@ class FocusLockStore(context: Context) {
     var suppressNotifications: Boolean
         get() = prefs.getBoolean(KEY_SUPPRESS_NOTIFICATIONS, true)
         set(value) = prefs.edit().putBoolean(KEY_SUPPRESS_NOTIFICATIONS, value).apply()
+
+    var pomodoroEnabledDefault: Boolean
+        get() = prefs.getBoolean(KEY_DEFAULT_POMODORO_ENABLED, false)
+        set(value) = prefs.edit().putBoolean(KEY_DEFAULT_POMODORO_ENABLED, value).apply()
 
     var previousDndFilter: Int
         get() = prefs.getInt(KEY_PREV_DND_FILTER, -1)
@@ -102,12 +109,6 @@ class FocusLockStore(context: Context) {
     fun clearPreviousDndPolicy() {
         prefs.edit().putBoolean(KEY_HAS_PREV_DND_POLICY, false).apply()
     }
-
-    @Volatile
-    private var cachedOwnerProfile: OwnerFaceProfile? = null
-
-    @Volatile
-    private var cachedOwnerProfileRaw: String? = null
 
     fun saveOwnerFaceProfile(profile: OwnerFaceProfile) {
         val serializedTemplates = profile.templates.joinToString("|") { vec ->
@@ -169,13 +170,10 @@ class FocusLockStore(context: Context) {
         return !rawV2.isNullOrBlank()
     }
 
-    @Volatile
-    private var cachedAllowedPackages: Set<String>? = null
-
     /**
      * Single source of truth for manually allowed apps during Focus.
-     * Caches the immutable set in memory for O(1) zero-allocation lookups and writes via .apply()
-     * so toggling apps in the Shield list never stalls the main thread on flash storage I/O.
+     * Uses a process-wide cached immutable set so UI, MonitorService, and AccessibilityService
+     * immediately see every toggle with O(1) lookups and zero stale reads.
      */
     fun setAllowedPackages(packages: Set<String>) {
         val copy = HashSet(packages)
@@ -212,13 +210,38 @@ class FocusLockStore(context: Context) {
         pomodoroEnabled: Boolean,
         pomodoroWorkMinutes: Int,
         pomodoroBreakMinutes: Int
-    ) {
+    ): ActiveSessionSnapshot {
         val nowWall = System.currentTimeMillis()
         val nowElapsed = SystemClock.elapsedRealtime()
+        val endWall = nowWall + durationMs
+
+        val memState = InMemorySessionState(
+            isActive = true,
+            startWallMs = nowWall,
+            endWallMs = endWall,
+            totalDurationMs = durationMs,
+            lastElapsedMs = nowElapsed,
+            accumulatedMs = 0L,
+            activeTaskId = taskId,
+            activeTaskTitle = taskTitle,
+            pomodoroEnabled = pomodoroEnabled,
+            pomodoroWorkMinutes = pomodoroWorkMinutes,
+            pomodoroBreakMinutes = pomodoroBreakMinutes,
+            blockedAppAttempts = 0,
+            blockedNotifications = 0
+        )
+
+        synchronized(sessionLock) {
+            cachedSessionState = memState
+            lastCheckpointPersistElapsedMs = nowElapsed
+            lastCompletedSessionStartWallMs = -1L
+        }
+
+        // Non-blocking async disk write via .apply() — zero main-thread stutter when tapping Start!
         prefs.edit()
             .putBoolean(KEY_SESSION_ACTIVE, true)
             .putLong(KEY_SESSION_START_WALL, nowWall)
-            .putLong(KEY_SESSION_END_WALL, nowWall + durationMs)
+            .putLong(KEY_SESSION_END_WALL, endWall)
             .putLong(KEY_SESSION_TOTAL_MS, durationMs)
             .putLong(KEY_SESSION_START_ELAPSED, nowElapsed)
             .putLong(KEY_SESSION_LAST_ELAPSED, nowElapsed)
@@ -230,84 +253,197 @@ class FocusLockStore(context: Context) {
             .putInt(KEY_POMODORO_BREAK_MIN, pomodoroBreakMinutes)
             .putInt(KEY_BLOCKED_APP_ATTEMPTS, 0)
             .putInt(KEY_BLOCKED_NOTIFICATIONS, 0)
-            .commit()
-    }
-
-    fun stopFocusSession() {
-        prefs.edit()
-            .putBoolean(KEY_SESSION_ACTIVE, false)
-            .putLong(KEY_SESSION_END_WALL, 0L)
-            .commit()
-    }
-
-    fun isSessionActiveFast(): Boolean = prefs.getBoolean(KEY_SESSION_ACTIVE, false)
-
-    fun isSessionActive(): Boolean {
-        if (!prefs.getBoolean(KEY_SESSION_ACTIVE, false)) return false
-        return getActiveSessionSnapshot().remainingMs > 0L
-    }
-
-    fun getActiveSessionSnapshot(): ActiveSessionSnapshot {
-        val active = prefs.getBoolean(KEY_SESSION_ACTIVE, false)
-        val startWall = prefs.getLong(KEY_SESSION_START_WALL, 0L)
-        val endWall = prefs.getLong(KEY_SESSION_END_WALL, 0L)
-        val totalMs = prefs.getLong(KEY_SESSION_TOTAL_MS, 0L)
-        val lastElapsed = prefs.getLong(KEY_SESSION_LAST_ELAPSED, 0L)
-        var accumulated = prefs.getLong(KEY_SESSION_ACCUMULATED_MS, 0L)
-
-        val remainingMs = if (!active || totalMs <= 0L) {
-            0L
-        } else {
-            val nowWall = System.currentTimeMillis()
-            val nowElapsed = SystemClock.elapsedRealtime()
-            val wallRemaining = (endWall - nowWall).coerceAtLeast(0L)
-
-            if (nowElapsed >= lastElapsed && lastElapsed > 0L) {
-                val delta = nowElapsed - lastElapsed
-                if (delta > 0L) {
-                    accumulated += delta
-                    prefs.edit()
-                        .putLong(KEY_SESSION_LAST_ELAPSED, nowElapsed)
-                        .putLong(KEY_SESSION_ACCUMULATED_MS, accumulated)
-                        .apply()
-                }
-                val monotonicRemaining = (totalMs - accumulated).coerceAtLeast(0L)
-                maxOf(wallRemaining, monotonicRemaining).coerceAtMost(totalMs)
-            } else {
-                val elapsedWallSinceStart = (nowWall - startWall).coerceAtLeast(accumulated)
-                val syncedAccumulated = elapsedWallSinceStart.coerceAtMost(totalMs)
-                prefs.edit()
-                    .putLong(KEY_SESSION_LAST_ELAPSED, nowElapsed)
-                    .putLong(KEY_SESSION_ACCUMULATED_MS, syncedAccumulated)
-                    .apply()
-                (totalMs - syncedAccumulated).coerceAtLeast(0L)
-            }
-        }
+            .apply()
 
         return ActiveSessionSnapshot(
-            isActive = active && remainingMs > 0L,
-            startWallMs = startWall,
+            isActive = true,
+            startWallMs = nowWall,
             endWallMs = endWall,
-            totalDurationMs = totalMs,
-            remainingMs = remainingMs,
-            activeTaskId = prefs.getLong(KEY_ACTIVE_TASK_ID, -1L),
-            activeTaskTitle = prefs.getString(KEY_ACTIVE_TASK_TITLE, "Deep Study") ?: "Deep Study",
-            pomodoroEnabled = prefs.getBoolean(KEY_POMODORO_ENABLED, true),
-            pomodoroWorkMinutes = prefs.getInt(KEY_POMODORO_WORK_MIN, 25),
-            pomodoroBreakMinutes = prefs.getInt(KEY_POMODORO_BREAK_MIN, 5),
-            blockedAppAttempts = prefs.getInt(KEY_BLOCKED_APP_ATTEMPTS, 0),
-            blockedNotifications = prefs.getInt(KEY_BLOCKED_NOTIFICATIONS, 0)
+            totalDurationMs = durationMs,
+            remainingMs = durationMs,
+            activeTaskId = taskId,
+            activeTaskTitle = taskTitle,
+            pomodoroEnabled = pomodoroEnabled,
+            pomodoroWorkMinutes = pomodoroWorkMinutes,
+            pomodoroBreakMinutes = pomodoroBreakMinutes,
+            blockedAppAttempts = 0,
+            blockedNotifications = 0
         )
     }
 
+    fun stopFocusSession() {
+        synchronized(sessionLock) {
+            cachedSessionState = cachedSessionState?.copy(isActive = false, endWallMs = 0L)
+                ?: InMemorySessionState.INACTIVE
+        }
+        prefs.edit()
+            .putBoolean(KEY_SESSION_ACTIVE, false)
+            .putLong(KEY_SESSION_END_WALL, 0L)
+            .apply()
+    }
+
+    /**
+     * Atomically claims natural completion for a given session [startWallMs] so MonitorService
+     * and ViewModel never double-log the same completed session to Room.
+     */
+    fun claimSessionCompletion(startWallMs: Long): Boolean {
+        if (startWallMs <= 0L) return false
+        synchronized(sessionLock) {
+            if (lastCompletedSessionStartWallMs == startWallMs) {
+                return false
+            }
+            lastCompletedSessionStartWallMs = startWallMs
+            cachedSessionState = InMemorySessionState.INACTIVE
+        }
+        prefs.edit()
+            .putBoolean(KEY_SESSION_ACTIVE, false)
+            .putLong(KEY_SESSION_END_WALL, 0L)
+            .apply()
+        return true
+    }
+
+    fun isSessionActiveFast(): Boolean {
+        val mem = cachedSessionState
+        if (mem != null) return mem.isActive
+        return prefs.getBoolean(KEY_SESSION_ACTIVE, false)
+    }
+
+    fun isSessionActive(): Boolean {
+        if (!isSessionActiveFast()) return false
+        return getActiveSessionSnapshot().remainingMs > 0L
+    }
+
+    private fun loadOrGetSessionStateLocked(): InMemorySessionState {
+        cachedSessionState?.let { return it }
+        val active = prefs.getBoolean(KEY_SESSION_ACTIVE, false)
+        val loaded = if (!active) {
+            InMemorySessionState.INACTIVE
+        } else {
+            InMemorySessionState(
+                isActive = true,
+                startWallMs = prefs.getLong(KEY_SESSION_START_WALL, 0L),
+                endWallMs = prefs.getLong(KEY_SESSION_END_WALL, 0L),
+                totalDurationMs = prefs.getLong(KEY_SESSION_TOTAL_MS, 0L),
+                lastElapsedMs = prefs.getLong(KEY_SESSION_LAST_ELAPSED, 0L),
+                accumulatedMs = prefs.getLong(KEY_SESSION_ACCUMULATED_MS, 0L),
+                activeTaskId = prefs.getLong(KEY_ACTIVE_TASK_ID, -1L),
+                activeTaskTitle = prefs.getString(KEY_ACTIVE_TASK_TITLE, "Deep Study") ?: "Deep Study",
+                pomodoroEnabled = prefs.getBoolean(KEY_POMODORO_ENABLED, false),
+                pomodoroWorkMinutes = prefs.getInt(KEY_POMODORO_WORK_MIN, 25),
+                pomodoroBreakMinutes = prefs.getInt(KEY_POMODORO_BREAK_MIN, 5),
+                blockedAppAttempts = prefs.getInt(KEY_BLOCKED_APP_ATTEMPTS, 0),
+                blockedNotifications = prefs.getInt(KEY_BLOCKED_NOTIFICATIONS, 0)
+            )
+        }
+        cachedSessionState = loaded
+        return loaded
+    }
+
+    fun getActiveSessionSnapshot(): ActiveSessionSnapshot {
+        var shouldPersistCheckpoint = false
+        var persistElapsed = 0L
+        var persistAccumulated = 0L
+
+        val snapshot = synchronized(sessionLock) {
+            val state = loadOrGetSessionStateLocked()
+            if (!state.isActive || state.totalDurationMs <= 0L) {
+                return@synchronized ActiveSessionSnapshot(
+                    isActive = false,
+                    startWallMs = state.startWallMs,
+                    endWallMs = state.endWallMs,
+                    totalDurationMs = state.totalDurationMs,
+                    remainingMs = 0L,
+                    activeTaskId = state.activeTaskId,
+                    activeTaskTitle = state.activeTaskTitle,
+                    pomodoroEnabled = state.pomodoroEnabled,
+                    pomodoroWorkMinutes = state.pomodoroWorkMinutes,
+                    pomodoroBreakMinutes = state.pomodoroBreakMinutes,
+                    blockedAppAttempts = state.blockedAppAttempts,
+                    blockedNotifications = state.blockedNotifications
+                )
+            }
+
+            val nowWall = System.currentTimeMillis()
+            val nowElapsed = SystemClock.elapsedRealtime()
+            val wallRemaining = (state.endWallMs - nowWall).coerceAtLeast(0L)
+
+            val remainingMs = if (nowElapsed >= state.lastElapsedMs && state.lastElapsedMs > 0L) {
+                val delta = nowElapsed - state.lastElapsedMs
+                val newAccumulated = (state.accumulatedMs + delta).coerceAtMost(state.totalDurationMs)
+                if (delta > 0L) {
+                    cachedSessionState = state.copy(
+                        lastElapsedMs = nowElapsed,
+                        accumulatedMs = newAccumulated
+                    )
+                    if (nowElapsed - lastCheckpointPersistElapsedMs >= CHECKPOINT_PERSIST_INTERVAL_MS) {
+                        lastCheckpointPersistElapsedMs = nowElapsed
+                        shouldPersistCheckpoint = true
+                        persistElapsed = nowElapsed
+                        persistAccumulated = newAccumulated
+                    }
+                }
+                val monotonicRemaining = (state.totalDurationMs - newAccumulated).coerceAtLeast(0L)
+                // Use monotonic clock primarily (immune to manual clock tampering), bounded by totalDurationMs
+                maxOf(wallRemaining, monotonicRemaining).coerceAtMost(state.totalDurationMs)
+            } else {
+                // Device rebooted (elapsedRealtime reset): sync accumulated progress from wall clock
+                val elapsedWallSinceStart = (nowWall - state.startWallMs).coerceAtLeast(state.accumulatedMs)
+                val syncedAccumulated = elapsedWallSinceStart.coerceAtMost(state.totalDurationMs)
+                cachedSessionState = state.copy(
+                    lastElapsedMs = nowElapsed,
+                    accumulatedMs = syncedAccumulated
+                )
+                lastCheckpointPersistElapsedMs = nowElapsed
+                shouldPersistCheckpoint = true
+                persistElapsed = nowElapsed
+                persistAccumulated = syncedAccumulated
+                (state.totalDurationMs - syncedAccumulated).coerceAtLeast(0L)
+            }
+
+            ActiveSessionSnapshot(
+                isActive = state.isActive && remainingMs > 0L,
+                startWallMs = state.startWallMs,
+                endWallMs = state.endWallMs,
+                totalDurationMs = state.totalDurationMs,
+                remainingMs = remainingMs,
+                activeTaskId = state.activeTaskId,
+                activeTaskTitle = state.activeTaskTitle,
+                pomodoroEnabled = state.pomodoroEnabled,
+                pomodoroWorkMinutes = state.pomodoroWorkMinutes,
+                pomodoroBreakMinutes = state.pomodoroBreakMinutes,
+                blockedAppAttempts = state.blockedAppAttempts,
+                blockedNotifications = state.blockedNotifications
+            )
+        }
+
+        if (shouldPersistCheckpoint) {
+            prefs.edit()
+                .putLong(KEY_SESSION_LAST_ELAPSED, persistElapsed)
+                .putLong(KEY_SESSION_ACCUMULATED_MS, persistAccumulated)
+                .apply()
+        }
+
+        return snapshot
+    }
+
     fun incrementBlockedAppAttempts(): Int {
-        val next = prefs.getInt(KEY_BLOCKED_APP_ATTEMPTS, 0) + 1
+        val next = synchronized(sessionLock) {
+            val state = loadOrGetSessionStateLocked()
+            val updated = state.blockedAppAttempts + 1
+            cachedSessionState = state.copy(blockedAppAttempts = updated)
+            updated
+        }
         prefs.edit().putInt(KEY_BLOCKED_APP_ATTEMPTS, next).apply()
         return next
     }
 
     fun incrementBlockedNotifications(): Int {
-        val next = prefs.getInt(KEY_BLOCKED_NOTIFICATIONS, 0) + 1
+        val next = synchronized(sessionLock) {
+            val state = loadOrGetSessionStateLocked()
+            val updated = state.blockedNotifications + 1
+            cachedSessionState = state.copy(blockedNotifications = updated)
+            updated
+        }
         prefs.edit().putInt(KEY_BLOCKED_NOTIFICATIONS, next).apply()
         return next
     }
@@ -331,8 +467,64 @@ class FocusLockStore(context: Context) {
         return !getAllowedPackages().contains(packageName)
     }
 
+    private data class InMemorySessionState(
+        val isActive: Boolean,
+        val startWallMs: Long,
+        val endWallMs: Long,
+        val totalDurationMs: Long,
+        val lastElapsedMs: Long,
+        val accumulatedMs: Long,
+        val activeTaskId: Long,
+        val activeTaskTitle: String,
+        val pomodoroEnabled: Boolean,
+        val pomodoroWorkMinutes: Int,
+        val pomodoroBreakMinutes: Int,
+        val blockedAppAttempts: Int,
+        val blockedNotifications: Int
+    ) {
+        companion object {
+            val INACTIVE = InMemorySessionState(
+                isActive = false,
+                startWallMs = 0L,
+                endWallMs = 0L,
+                totalDurationMs = 0L,
+                lastElapsedMs = 0L,
+                accumulatedMs = 0L,
+                activeTaskId = -1L,
+                activeTaskTitle = "Deep Study",
+                pomodoroEnabled = false,
+                pomodoroWorkMinutes = 25,
+                pomodoroBreakMinutes = 5,
+                blockedAppAttempts = 0,
+                blockedNotifications = 0
+            )
+        }
+    }
+
     companion object {
         private const val PREFS_NAME = "focus_strict_lock_store"
+        private const val CHECKPOINT_PERSIST_INTERVAL_MS = 15_000L
+
+        private val sessionLock = Any()
+
+        @Volatile
+        private var cachedSessionState: InMemorySessionState? = null
+
+        @Volatile
+        private var lastCheckpointPersistElapsedMs: Long = 0L
+
+        @Volatile
+        private var lastCompletedSessionStartWallMs: Long = -1L
+
+        @Volatile
+        private var cachedOwnerProfile: OwnerFaceProfile? = null
+
+        @Volatile
+        private var cachedOwnerProfileRaw: String? = null
+
+        @Volatile
+        private var cachedAllowedPackages: Set<String>? = null
+
         const val KEY_SESSION_ACTIVE = "session_active"
         private const val KEY_ONBOARDING_COMPLETE = "onboarding_complete"
         private const val KEY_OWNER_FACE_PROFILE_V2 = "owner_face_profile_v2"
@@ -341,6 +533,7 @@ class FocusLockStore(context: Context) {
         private const val KEY_STRICT_BLOCK_ALL = "strict_block_all_mode"
         private const val KEY_LOCK_INSIDE_FOCUS_APP = "lock_inside_focus_app"
         private const val KEY_SUPPRESS_NOTIFICATIONS = "suppress_notifications"
+        private const val KEY_DEFAULT_POMODORO_ENABLED = "default_pomodoro_enabled"
         private const val KEY_SELECTED_THEME_ID = "selected_theme_id"
         private const val KEY_PREV_DND_FILTER = "previous_dnd_filter"
         private const val KEY_HAS_PREV_DND_POLICY = "has_previous_dnd_policy"

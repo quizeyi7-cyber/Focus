@@ -10,11 +10,11 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
-val LocalFocusPalette = staticCompositionLocalOf {
+val LocalFocusPalette = compositionLocalOf {
     paletteForTheme(FocusAppTheme.GLASS_OBSIDIAN)
 }
 

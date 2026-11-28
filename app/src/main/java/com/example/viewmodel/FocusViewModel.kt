@@ -66,7 +66,7 @@ data class FocusUiState(
     // Dashboard / Focus Sanctuary session configuration
     val selectedHours: Int = 0,
     val selectedMinutes: Int = 25,
-    val pomodoroEnabled: Boolean = true,
+    val pomodoroEnabled: Boolean = false,
     val pomodoroWorkMinutes: Int = 25,
     val pomodoroBreakMinutes: Int = 5,
     val selectedTaskId: Long? = null,
@@ -177,6 +177,7 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
             hasOwnerFaceEnrolled = hasV2Face,
             permissions = fastInitialPerms,
             selectedTheme = initialTheme,
+            pomodoroEnabled = store.pomodoroEnabledDefault,
             activeSession = initialActive,
             pomodoroPhase = initialActive?.let { computePomodoroPhase(it) },
             lockInsideFocusApp = store.lockInsideFocusApp,
@@ -330,10 +331,29 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun stepHours(delta: Int) {
+        _uiState.update { state ->
+            val nextH = (state.selectedHours + delta).coerceIn(0, 12)
+            val nextM = if (nextH == 0 && state.selectedMinutes == 0) 1 else state.selectedMinutes
+            state.copy(selectedHours = nextH, selectedMinutes = nextM)
+        }
+    }
+
+    fun stepMinutes(delta: Int) {
+        _uiState.update { state ->
+            val currentTotal = state.selectedHours * 60 + state.selectedMinutes
+            val nextTotal = (currentTotal + delta).coerceIn(1, 12 * 60 + 59)
+            state.copy(
+                selectedHours = nextTotal / 60,
+                selectedMinutes = nextTotal % 60
+            )
+        }
+    }
+
     fun setSelectedHours(hours: Int) {
         _uiState.update { state ->
             val clampedH = hours.coerceIn(0, 12)
-            val mins = if (clampedH == 0 && state.selectedMinutes < 1) 5 else state.selectedMinutes
+            val mins = if (clampedH == 0 && state.selectedMinutes < 1) 1 else state.selectedMinutes
             state.copy(selectedHours = clampedH, selectedMinutes = mins)
         }
     }
@@ -348,7 +368,7 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setTotalDurationMinutes(totalMinutes: Int) {
         _uiState.update { state ->
-            val clampedTotal = totalMinutes.coerceIn(1, 12 * 60 + 55)
+            val clampedTotal = totalMinutes.coerceIn(1, 12 * 60 + 59)
             state.copy(
                 selectedHours = clampedTotal / 60,
                 selectedMinutes = clampedTotal % 60
@@ -359,8 +379,8 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
     fun applyDurationPreset(hours: Int, minutes: Int, workMin: Int, breakMin: Int) {
         _uiState.update {
             it.copy(
-                selectedHours = hours,
-                selectedMinutes = minutes,
+                selectedHours = hours.coerceIn(0, 12),
+                selectedMinutes = minutes.coerceIn(0, 59),
                 pomodoroEnabled = true,
                 pomodoroWorkMinutes = workMin,
                 pomodoroBreakMinutes = breakMin
@@ -369,6 +389,7 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun togglePomodoro(enabled: Boolean) {
+        repository.lockStore.pomodoroEnabledDefault = enabled
         _uiState.update { it.copy(pomodoroEnabled = enabled) }
     }
 
@@ -390,7 +411,8 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
         val taskId = selectedTask?.id ?: -1L
         val taskTitle = selectedTask?.title ?: "Deep Study Session"
 
-        repository.lockStore.startFocusSession(
+        // Instant in-memory snapshot + async disk write via .apply() -> zero UI stutter!
+        val snapshot = repository.lockStore.startFocusSession(
             durationMs = durationMs,
             taskId = taskId,
             taskTitle = taskTitle,
@@ -399,9 +421,6 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
             pomodoroBreakMinutes = state.pomodoroBreakMinutes
         )
 
-        FocusMonitorService.start(appContext)
-        FocusWatchdogReceiver.scheduleNext(appContext)
-        val snapshot = repository.lockStore.getActiveSessionSnapshot()
         _uiState.update {
             it.copy(
                 activeSession = snapshot,
@@ -411,6 +430,12 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         startActiveSessionTicker()
+
+        // Offload ForegroundService & AlarmManager binder IPC off the main thread
+        viewModelScope.launch(Dispatchers.IO) {
+            FocusMonitorService.start(appContext)
+            FocusWatchdogReceiver.scheduleNext(appContext)
+        }
     }
 
     // --- Emergency Unlock: Strictly Other Person Live Face + 6-Digit Screen Code ---
@@ -501,12 +526,26 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
 
         val snapshot = repository.lockStore.getActiveSessionSnapshot()
         repository.lockStore.stopFocusSession()
-        FocusWatchdogReceiver.cancel(appContext)
-        FocusMonitorService.turnOffDoNotDisturb(appContext)
-        FocusMonitorService.stop(appContext)
+
+        // Immediately return UI to Focus Sanctuary with zero main-thread blocking
+        _uiState.update {
+            it.copy(
+                activeSession = null,
+                pomodoroPhase = null,
+                isEmergencyUnlockOpen = false,
+                unlockStage = UnlockStage.PEER_FACE_SCAN,
+                generatedSixDigitCode = "",
+                enteredSixDigits = "",
+                unlockErrorMessage = null
+            )
+        }
+
         FocusOverlayController.dismiss(appContext)
 
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
+            FocusWatchdogReceiver.cancel(appContext)
+            FocusMonitorService.turnOffDoNotDisturb(appContext)
+            FocusMonitorService.stop(appContext)
             val elapsedMin = ((snapshot.totalDurationMs - snapshot.remainingMs) / 60_000L).toInt().coerceAtLeast(0)
             val plannedMin = (snapshot.totalDurationMs / 60_000L).toInt().coerceAtLeast(1)
             if (elapsedMin > 0) {
@@ -523,18 +562,6 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 )
             }
-        }
-
-        _uiState.update {
-            it.copy(
-                activeSession = null,
-                pomodoroPhase = null,
-                isEmergencyUnlockOpen = false,
-                unlockStage = UnlockStage.PEER_FACE_SCAN,
-                generatedSixDigitCode = "",
-                enteredSixDigits = "",
-                unlockErrorMessage = null
-            )
         }
     }
 
@@ -688,7 +715,8 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
         sessionTickerJob = viewModelScope.launch {
             while (isActive) {
                 val snapshot = repository.lockStore.getActiveSessionSnapshot()
-                val wasActive = _uiState.value.activeSession?.isActive == true
+                val previousSession = _uiState.value.activeSession
+                val wasActive = previousSession?.isActive == true
                 if (snapshot.isActive) {
                     _uiState.update {
                         it.copy(
@@ -698,9 +726,8 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     delay(1_000L)
                 } else {
-                    if (wasActive) {
-                        val completedMin = (_uiState.value.activeSession?.totalDurationMs ?: 0L)
-                            .div(60_000L).toInt().coerceAtLeast(1)
+                    if (wasActive && previousSession != null) {
+                        val completedMin = (previousSession.totalDurationMs / 60_000L).toInt().coerceAtLeast(1)
                         _uiState.update {
                             it.copy(
                                 activeSession = null,
@@ -710,10 +737,36 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
                                 lastCompletedMinutes = completedMin
                             )
                         }
+                        // Atomic fallback: guarantees session logging even if OEM killed FocusMonitorService
+                        viewModelScope.launch(Dispatchers.IO) {
+                            if (repository.lockStore.claimSessionCompletion(previousSession.startWallMs)) {
+                                repository.logSession(
+                                    FocusSessionLog(
+                                        taskTitle = previousSession.activeTaskTitle,
+                                        plannedDurationMinutes = completedMin,
+                                        actualDurationMinutes = completedMin,
+                                        completedNaturally = true,
+                                        blockedAppAttempts = previousSession.blockedAppAttempts,
+                                        blockedNotifications = previousSession.blockedNotifications,
+                                        startedAt = previousSession.startWallMs,
+                                        endedAt = System.currentTimeMillis()
+                                    )
+                                )
+                                if (previousSession.activeTaskId > 0L) {
+                                    repository.incrementTaskPomodoro(previousSession.activeTaskId)
+                                }
+                            }
+                            FocusWatchdogReceiver.cancel(appContext)
+                            FocusMonitorService.turnOffDoNotDisturb(appContext)
+                            FocusMonitorService.stopIfInactive(appContext)
+                        }
+                    } else {
+                        viewModelScope.launch(Dispatchers.IO) {
+                            FocusWatchdogReceiver.cancel(appContext)
+                            FocusMonitorService.turnOffDoNotDisturb(appContext)
+                            FocusMonitorService.stopIfInactive(appContext)
+                        }
                     }
-                    FocusWatchdogReceiver.cancel(appContext)
-                    FocusMonitorService.turnOffDoNotDisturb(appContext)
-                    FocusMonitorService.stopIfInactive(appContext)
                     break
                 }
             }

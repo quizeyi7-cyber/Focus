@@ -46,6 +46,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
@@ -250,15 +251,16 @@ private fun FocusAppRoot(
                 onClear = viewModel::onDigitClear
             )
         } else {
-            val totalHealthyTrees = maxOf(
-                recentSessions.count { it.completedNaturally },
-                todaySessions
-            )
-            val totalFocusMinutes = maxOf(
-                recentSessions.sumOf { it.actualDurationMinutes },
-                todayMinutes
-            )
-            val totalFocusHoursText = String.format(java.util.Locale.US, "%.1fh", totalFocusMinutes / 60f)
+            val totalHealthyTrees = remember(recentSessions, todaySessions) {
+                maxOf(recentSessions.count { it.completedNaturally }, todaySessions)
+            }
+            val totalFocusHoursText = remember(recentSessions, todayMinutes) {
+                val totalFocusMinutes = maxOf(
+                    recentSessions.sumOf { it.actualDurationMinutes },
+                    todayMinutes
+                )
+                String.format(java.util.Locale.US, "%.1fh", totalFocusMinutes / 60f)
+            }
             ActiveFocusScreen(
                 session = activeSession,
                 pomodoroPhase = uiState.pomodoroPhase,
@@ -296,13 +298,15 @@ private fun FocusAppRoot(
     }
 
     FocusAtmosphereBackground {
-        val navItems = listOf(
-            Triple(MainTab.FOCUS, "Focus", Icons.Rounded.Home to Icons.Outlined.Home),
-            Triple(MainTab.TASKS, "Tasks", Icons.Rounded.FactCheck to Icons.Outlined.FactCheck),
-            Triple(MainTab.INSIGHTS, "Insights", Icons.Rounded.QueryStats to Icons.Outlined.QueryStats),
-            Triple(MainTab.APPS, "Shield", Icons.Rounded.Shield to Icons.Outlined.Shield),
-            Triple(MainTab.SETTINGS, "Settings", Icons.Rounded.Settings to Icons.Outlined.Settings)
-        )
+        val navItems = remember {
+            listOf(
+                Triple(MainTab.FOCUS, "Focus", Icons.Rounded.Home to Icons.Outlined.Home),
+                Triple(MainTab.TASKS, "Tasks", Icons.Rounded.FactCheck to Icons.Outlined.FactCheck),
+                Triple(MainTab.INSIGHTS, "Insights", Icons.Rounded.QueryStats to Icons.Outlined.QueryStats),
+                Triple(MainTab.APPS, "Shield", Icons.Rounded.Shield to Icons.Outlined.Shield),
+                Triple(MainTab.SETTINGS, "Settings", Icons.Rounded.Settings to Icons.Outlined.Settings)
+            )
+        }
 
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val useNavRail = maxWidth >= 660.dp
@@ -461,21 +465,16 @@ private fun FocusAppTabContent(
             MainTab.FOCUS -> FocusSanctuaryScreen(
                 uiState = uiState,
                 tasks = tasks,
-                todayMinutes = todayMinutes,
-                todaySessions = todaySessions,
+                onStepHours = viewModel::stepHours,
+                onStepMinutes = viewModel::stepMinutes,
                 onSetHours = viewModel::setSelectedHours,
                 onSetMinutes = viewModel::setSelectedMinutes,
-                onSetTotalDurationMinutes = viewModel::setTotalDurationMinutes,
-                onApplyPreset = viewModel::applyDurationPreset,
-                onTogglePomodoro = viewModel::togglePomodoro,
                 onSelectTask = viewModel::selectTaskForSession,
                 onDismissCompletion = viewModel::dismissCompletionBanner,
                 onOpenTasksTab = { viewModel.selectTab(MainTab.TASKS) },
-                onOpenInsightsTab = { viewModel.selectTab(MainTab.INSIGHTS) },
                 onOpenAppsTab = { viewModel.selectTab(MainTab.APPS) },
                 onOpenSettingsTab = { viewModel.selectTab(MainTab.SETTINGS) },
-                onStartFocus = viewModel::startFocusSession,
-                recentSessions = recentSessions
+                onStartFocus = viewModel::startFocusSession
             )
 
             MainTab.TASKS -> TasksScreen(
@@ -514,6 +513,7 @@ private fun FocusAppTabContent(
                 onSelectTheme = viewModel::selectTheme,
                 onSetLockInsideFocusApp = viewModel::setLockInsideFocusApp,
                 onSetSuppressNotifications = viewModel::setSuppressNotifications,
+                onTogglePomodoro = viewModel::togglePomodoro,
                 onRefreshPermissions = viewModel::refreshPermissions,
                 onOpenReEnrollFace = { viewModel.setReEnrollFaceOpen(true) },
                 onCloseReEnrollFace = { viewModel.setReEnrollFaceOpen(false) },

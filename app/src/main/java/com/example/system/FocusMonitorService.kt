@@ -94,7 +94,7 @@ class FocusMonitorService : Service() {
 
         isStoppingIntentionally = false
         isServiceRunning = true
-        val notification = buildNotification(snapshot.remainingMs, snapshot.activeTaskTitle)
+        val notification = buildNotification(snapshot)
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 startForeground(
@@ -200,13 +200,7 @@ class FocusMonitorService : Service() {
             while (isActive) {
                 val snapshot = lockStore.getActiveSessionSnapshot()
                 if (!snapshot.isActive || snapshot.remainingMs <= 0L) {
-                    completeSessionNaturally(
-                        snapshot.startWallMs,
-                        snapshot.totalDurationMs,
-                        snapshot.activeTaskTitle,
-                        snapshot.blockedAppAttempts,
-                        snapshot.blockedNotifications
-                    )
+                    completeSessionNaturally(snapshot)
                     break
                 }
 
@@ -232,7 +226,7 @@ class FocusMonitorService : Service() {
                     val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
                     nm?.notify(
                         NOTIFICATION_ID,
-                        buildNotification(snapshot.remainingMs, snapshot.activeTaskTitle)
+                        buildNotification(snapshot)
                     )
                     if (lockStore.suppressNotifications) {
                         enforceCallSafeDndStillActive()
@@ -242,8 +236,9 @@ class FocusMonitorService : Service() {
                 checkForegroundViaUsageStats()
 
                 // Accessibility Guard handles real-time blocking; UsageStats provides fast backup verification
-                val accessibilityActive = PermissionHelper.isAccessibilityServiceEnabled(applicationContext)
-                val pollDelayMs = if (accessibilityActive) 900L else 450L
+                val accessibilityActive = FocusGuardAccessibilityService.activeInstance != null ||
+                    PermissionHelper.isAccessibilityServiceEnabled(applicationContext)
+                val pollDelayMs = if (accessibilityActive) 1_200L else 550L
                 delay(minOf(pollDelayMs, snapshot.remainingMs.coerceAtLeast(250L)))
             }
         }
@@ -353,42 +348,40 @@ class FocusMonitorService : Service() {
             lowerClass.contains("uninstaller")
     }
 
-    private suspend fun completeSessionNaturally(
-        startWallMs: Long,
-        totalDurationMs: Long,
-        taskTitle: String,
-        blockedAttempts: Int,
-        blockedNotifications: Int
-    ) {
+    private suspend fun completeSessionNaturally(snapshot: com.example.data.ActiveSessionSnapshot) {
         isStoppingIntentionally = true
-        val activeTaskId = lockStore.getActiveSessionSnapshot().activeTaskId
-        lockStore.stopFocusSession()
+        val claimed = lockStore.claimSessionCompletion(snapshot.startWallMs)
         FocusWatchdogReceiver.cancel(this)
         restoreDoNotDisturb()
         FocusOverlayController.dismiss(this)
 
-        try {
-            val db = FocusDatabase.getInstance(applicationContext)
-            val plannedMin = (totalDurationMs / 60_000L).toInt().coerceAtLeast(1)
-            db.focusSessionLogDao().insertSessionLog(
-                FocusSessionLog(
-                    taskTitle = taskTitle,
-                    plannedDurationMinutes = plannedMin,
-                    actualDurationMinutes = plannedMin,
-                    completedNaturally = true,
-                    blockedAppAttempts = blockedAttempts,
-                    blockedNotifications = blockedNotifications,
-                    startedAt = startWallMs,
-                    endedAt = System.currentTimeMillis()
+        if (claimed && snapshot.totalDurationMs > 0L) {
+            try {
+                val db = FocusDatabase.getInstance(applicationContext)
+                val plannedMin = (snapshot.totalDurationMs / 60_000L).toInt().coerceAtLeast(1)
+                db.focusSessionLogDao().insertSessionLog(
+                    FocusSessionLog(
+                        taskTitle = snapshot.activeTaskTitle,
+                        plannedDurationMinutes = plannedMin,
+                        actualDurationMinutes = plannedMin,
+                        completedNaturally = true,
+                        blockedAppAttempts = snapshot.blockedAppAttempts,
+                        blockedNotifications = snapshot.blockedNotifications,
+                        startedAt = snapshot.startWallMs,
+                        endedAt = System.currentTimeMillis()
+                    )
                 )
-            )
-            if (activeTaskId > 0L) {
-                db.studyTaskDao().incrementTaskPomodoro(activeTaskId)
+                if (snapshot.activeTaskId > 0L) {
+                    db.studyTaskDao().incrementTaskPomodoro(snapshot.activeTaskId)
+                }
+            } catch (_: Exception) {
             }
-        } catch (_: Exception) {
+            showCompletionNotification(
+                snapshot.activeTaskTitle,
+                (snapshot.totalDurationMs / 60_000L).toInt().coerceAtLeast(1)
+            )
         }
 
-        showCompletionNotification(taskTitle, (totalDurationMs / 60_000L).toInt().coerceAtLeast(1))
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -470,7 +463,7 @@ class FocusMonitorService : Service() {
         }
     }
 
-    private fun buildNotification(remainingMs: Long, taskTitle: String): Notification {
+    private fun buildNotification(snapshot: com.example.data.ActiveSessionSnapshot): Notification {
         val intent = Intent(this, MainActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
@@ -481,7 +474,8 @@ class FocusMonitorService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val snapshot = lockStore.getActiveSessionSnapshot()
+        val remainingMs = snapshot.remainingMs
+        val taskTitle = snapshot.activeTaskTitle
         val totalMs = snapshot.totalDurationMs.coerceAtLeast(1L)
         val elapsedMs = (totalMs - remainingMs).coerceAtLeast(0L)
         val elapsedFraction = (elapsedMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
