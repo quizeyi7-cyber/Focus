@@ -56,6 +56,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -438,8 +440,10 @@ fun DurationStepperUnit(
     val haptics = LocalHapticFeedback.current
     val focusManager = LocalFocusManager.current
     val fontScale = LocalDensity.current.fontScale
+    val focusRequester = remember { FocusRequester() }
 
     var isFocused by remember { mutableStateOf(false) }
+    var replaceOnFirstType by remember { mutableStateOf(false) }
     var textFieldValue by remember {
         val initial = String.format(Locale.US, "%02d", value)
         mutableStateOf(TextFieldValue(text = initial, selection = TextRange(initial.length)))
@@ -463,17 +467,23 @@ fun DurationStepperUnit(
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 10.dp)
+                .padding(horizontal = 6.dp, vertical = 10.dp)
         ) {
             val isVeryCompact = maxWidth < 146.dp || fontScale >= 1.35f
-            val isCompactSlot = maxWidth < 172.dp || fontScale >= 1.2f
-            val buttonSize = 48.dp
-            val iconSize = if (isVeryCompact) 18.dp else 20.dp
+            val isCompactSlot = maxWidth < 175.dp || fontScale >= 1.2f
+            val buttonWidth = when {
+                isVeryCompact -> 36.dp
+                isCompactSlot -> 38.dp
+                else -> 44.dp
+            }
+            val buttonHeight = 44.dp
+            val buttonShape = RoundedCornerShape(13.dp)
+            val iconSize = if (isVeryCompact) 17.dp else 19.dp
             val digitSize = when {
-                fontScale >= 1.45f -> 20.sp
-                isVeryCompact -> 22.sp
-                isCompactSlot -> 25.sp
-                else -> 28.sp
+                fontScale >= 1.45f -> 19.sp
+                isVeryCompact -> 21.sp
+                isCompactSlot -> 23.sp
+                else -> 26.sp
             }
 
             Column(
@@ -493,13 +503,13 @@ fun DurationStepperUnit(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     // Minus button
                     Box(
                         modifier = Modifier
-                            .size(buttonSize)
-                            .clip(CircleShape)
+                            .size(width = buttonWidth, height = buttonHeight)
+                            .clip(buttonShape)
                             .background(
                                 if (decrementEnabled) {
                                     palette.surface.copy(alpha = 0.92f)
@@ -510,7 +520,7 @@ fun DurationStepperUnit(
                             .border(
                                 1.dp,
                                 if (decrementEnabled) palette.border else palette.border.copy(alpha = 0.35f),
-                                CircleShape
+                                buttonShape
                             )
                             .iosSpringClick(enabled = decrementEnabled) {
                                 focusManager.clearFocus()
@@ -536,9 +546,8 @@ fun DurationStepperUnit(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .padding(horizontal = 4.dp)
-                            .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(14.dp))
+                            .height(buttonHeight)
+                            .clip(RoundedCornerShape(13.dp))
                             .background(
                                 if (isFocused) {
                                     palette.emeraldContainer.copy(alpha = 0.55f)
@@ -553,14 +562,27 @@ fun DurationStepperUnit(
                                 } else {
                                     palette.border.copy(alpha = 0.55f)
                                 },
-                                shape = RoundedCornerShape(14.dp)
-                            ),
+                                shape = RoundedCornerShape(13.dp)
+                            )
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                focusRequester.requestFocus()
+                            },
                         contentAlignment = Alignment.Center
                     ) {
                         BasicTextField(
                             value = textFieldValue,
                             onValueChange = { incoming ->
-                                val digits = incoming.text.filter { it.isDigit() }.take(2)
+                                val rawDigits = incoming.text.filter { it.isDigit() }
+                                val digits = if (replaceOnFirstType && rawDigits.length > textFieldValue.text.length) {
+                                    replaceOnFirstType = false
+                                    rawDigits.last().toString()
+                                } else {
+                                    replaceOnFirstType = false
+                                    rawDigits.takeLast(2)
+                                }
                                 textFieldValue = TextFieldValue(
                                     text = digits,
                                     selection = TextRange(digits.length)
@@ -592,18 +614,27 @@ fun DurationStepperUnit(
                                     focusManager.clearFocus()
                                 }
                             ),
+                            decorationBox = { innerTextField ->
+                                Box(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    innerTextField()
+                                }
+                            },
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 4.dp, vertical = 6.dp)
+                                .fillMaxSize()
+                                .focusRequester(focusRequester)
                                 .onFocusChanged { focusState ->
                                     val nowFocused = focusState.isFocused
                                     if (nowFocused && !isFocused) {
-                                        // Select all on focus so typing immediately replaces digits
+                                        replaceOnFirstType = true
                                         val currentText = textFieldValue.text
                                         textFieldValue = textFieldValue.copy(
                                             selection = TextRange(0, currentText.length)
                                         )
                                     } else if (!nowFocused && isFocused) {
+                                        replaceOnFirstType = false
                                         val parsed = (textFieldValue.text.toIntOrNull() ?: 0).coerceIn(0, maxValue)
                                         onValueCommit(parsed)
                                         val formatted = String.format(Locale.US, "%02d", parsed)
@@ -618,8 +649,8 @@ fun DurationStepperUnit(
                     // Plus button
                     Box(
                         modifier = Modifier
-                            .size(buttonSize)
-                            .clip(CircleShape)
+                            .size(width = buttonWidth, height = buttonHeight)
+                            .clip(buttonShape)
                             .background(
                                 if (incrementEnabled) {
                                     palette.emeraldContainer.copy(alpha = 0.85f)
@@ -634,7 +665,7 @@ fun DurationStepperUnit(
                                 } else {
                                     palette.border.copy(alpha = 0.35f)
                                 },
-                                CircleShape
+                                buttonShape
                             )
                             .iosSpringClick(enabled = incrementEnabled) {
                                 focusManager.clearFocus()

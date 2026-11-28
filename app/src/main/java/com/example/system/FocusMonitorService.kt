@@ -235,10 +235,10 @@ class FocusMonitorService : Service() {
 
                 checkForegroundViaUsageStats()
 
-                // Accessibility Guard handles real-time blocking; UsageStats provides fast backup verification
+                // Accessibility Guard handles real-time blocking; periodic 650ms scan catches idle floating windows
                 val accessibilityActive = FocusGuardAccessibilityService.activeInstance != null ||
                     PermissionHelper.isAccessibilityServiceEnabled(applicationContext)
-                val pollDelayMs = if (accessibilityActive) 1_200L else 550L
+                val pollDelayMs = if (accessibilityActive) 650L else 500L
                 delay(minOf(pollDelayMs, snapshot.remainingMs.coerceAtLeast(250L)))
             }
         }
@@ -250,7 +250,7 @@ class FocusMonitorService : Service() {
 
         // 1. Trigger Accessibility interactive multi-window / pop-up window scan if service is connected
         val a11y = FocusGuardAccessibilityService.activeInstance
-        if (a11y != null && a11y.inspectAndCloseFloatingOrDisallowedWindows(forceScan = false)) {
+        if (a11y != null && a11y.inspectAndCloseFloatingOrDisallowedWindows(forceScan = true)) {
             return
         }
 

@@ -427,15 +427,14 @@ object FocusOverlayController {
                     removePopUpShieldImmediate(appContext)
                     return
                 }
-                if (elapsed >= 1_050L) {
-                    // Always auto-clear after 1.05s so MainActivity never has a lingering overlay;
-                    // if the user keeps the pop-up open, the next window scan re-collapses it immediately.
-                    if (stillHasFloating) {
-                        a11y?.forceCollapseAllFloatingWindows(blockedPackage)
-                        killDisallowedBackgroundProcess(appContext, blockedPackage)
-                        bringFocusToFront(appContext, forceFullscreen = true)
-                    }
-                    removePopUpShieldImmediate(appContext)
+                if (elapsed >= 900L) {
+                    // Auto-clear after 0.9s and trigger post-removal verification scans at +85ms and +240ms
+                    // (when the overlay is no longer occluding getWindows()) to immediately re-collapse
+                    // any stubborn floating window that is still hovering over MainActivity.
+                    a11y?.forceCollapseAllFloatingWindows(blockedPackage)
+                    killDisallowedBackgroundProcess(appContext, blockedPackage)
+                    bringFocusToFront(appContext, forceFullscreen = true)
+                    removePopUpShieldImmediate(appContext, verifyAfterRemoval = true)
                     return
                 }
                 if (view.isAttachedToWindow) {
@@ -490,7 +489,7 @@ object FocusOverlayController {
             removeAnchorImmediate(appContext)
             val a11y = FocusGuardAccessibilityService.activeInstance
             if (a11y == null || !a11y.hasDisallowedFloatingOrMultiWindowOnScreen()) {
-                removePopUpShieldImmediate(appContext)
+                removePopUpShieldImmediate(appContext, verifyAfterRemoval = true)
             }
         } else if (FocusLockStore(appContext).isSessionActiveFast()) {
             ensureBalExemptionAnchor(appContext)
@@ -550,21 +549,37 @@ object FocusOverlayController {
         }
     }
 
-    private fun removePopUpShieldImmediate(appContext: Context) {
+    private fun removePopUpShieldImmediate(appContext: Context, verifyAfterRemoval: Boolean = false) {
         popUpShieldMonitorRunnable?.let { mainHandler.removeCallbacks(it) }
         popUpShieldMonitorRunnable = null
         mainHandler.post {
-            val existing = popUpShieldView ?: return@post
+            val existing = popUpShieldView
             popUpShieldView = null
-            try {
-                val wm = appContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-                wm.removeViewImmediate(existing)
-            } catch (_: Exception) {
+            if (existing != null) {
                 try {
                     val wm = appContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-                    wm.removeView(existing)
+                    wm.removeViewImmediate(existing)
                 } catch (_: Exception) {
+                    try {
+                        val wm = appContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+                        wm.removeView(existing)
+                    } catch (_: Exception) {
+                    }
                 }
+            }
+            if (verifyAfterRemoval && FocusLockStore(appContext).isSessionActiveFast()) {
+                mainHandler.postDelayed({
+                    if (FocusLockStore(appContext).isSessionActiveFast()) {
+                        FocusGuardAccessibilityService.activeInstance
+                            ?.inspectAndCloseFloatingOrDisallowedWindows(forceScan = true)
+                    }
+                }, 85L)
+                mainHandler.postDelayed({
+                    if (FocusLockStore(appContext).isSessionActiveFast()) {
+                        FocusGuardAccessibilityService.activeInstance
+                            ?.inspectAndCloseFloatingOrDisallowedWindows(forceScan = true)
+                    }
+                }, 240L)
             }
         }
     }

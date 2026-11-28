@@ -168,14 +168,21 @@ fun FocusSanctuaryScreen(
             .imePadding(),
         contentAlignment = Alignment.TopCenter
     ) {
+        val isCompactScreen = maxWidth < 360.dp
+        val isLargeScreen = maxWidth >= 600.dp
+        val horizontalPad = when {
+            isCompactScreen -> 12.dp
+            isLargeScreen -> 24.dp
+            else -> 18.dp
+        }
         val adaptiveDialSize = minOf(maxWidth * 0.52f, maxHeight * 0.28f).coerceIn(148.dp, 206.dp)
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 600.dp)
+                .widthIn(max = if (isLargeScreen) 700.dp else 600.dp)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp, vertical = 12.dp),
+                .padding(horizontal = horizontalPad, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // 1. Minimal Top Header Row
