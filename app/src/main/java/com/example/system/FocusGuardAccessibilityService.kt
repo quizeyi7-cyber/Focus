@@ -7,26 +7,19 @@ import android.graphics.Rect
 import android.os.Build
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
-import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import com.example.data.FocusLockStore
 
 /**
- * Battery-optimized, glitch-free, call-safe, maximum-strictness Accessibility Guard with
- * Multi-Window, Freeform Pop-up Window, Chat Bubble, PiP, and OEM Floating Sidebar Protection:
+ * Privacy-Safe, Zero-Screen-Read, Zero-Gesture Accessibility Guard:
  *
- * ZERO-IDLE DESIGN:
- * - When Focus mode is NOT active, dynamically clears Accessibility eventTypes to 0 via
- *   setServiceInfo() so Android dispatches ZERO events and Focus consumes ZERO background CPU/battery.
- * - The instant a Focus session starts, restores real-time window-state, multi-window, floating-bar
- *   & anti-tamper monitoring.
- *
- * ANTI-POPUP & FLOATING BAR PROTECTION (Android 10–16 & OEM Skins):
- * - Inspects all interactive windows (`getWindows()`) on `TYPE_WINDOWS_CHANGED`, `TYPE_WINDOW_STATE_CHANGED`,
- *   `TYPE_VIEW_CLICKED`, `TYPE_VIEW_FOCUSED`, and `TYPE_WINDOW_CONTENT_CHANGED`.
- * - Detects and collapses OEM Floating Sidebars (Smart Sidebar, Edge Panels, MIUI/HyperOS Video Toolbox,
- *   Vivo Easy Touch / Small Window, Quick Ball, Game Bars), Freeform Pop-up Windows, Split-Screen,
- *   Picture-in-Picture, and Chat Bubbles even when MainActivity remains resumed underneath (Multi-Resume).
+ * - Requests ZERO screen-content reading (`canRetrieveWindowContent = false`) and ZERO touch-gesture
+ *   injection (`canPerformGestures = false`) so Android and Play Protect trust the service without
+ *   "view your screen and perform actions" warnings.
+ * - When Focus mode is NOT active, dynamically clears Accessibility `eventTypes` to 0 via
+ *   `setServiceInfo()` so Android dispatches zero events and Focus consumes zero background CPU/battery.
+ * - During an active Focus session, monitors only `TYPE_WINDOW_STATE_CHANGED` and `TYPE_WINDOWS_CHANGED`
+ *   package/class transitions and window bounds to block non-allowed apps, split-screen, and floating windows.
  */
 class FocusGuardAccessibilityService : AccessibilityService() {
 
@@ -39,7 +32,6 @@ class FocusGuardAccessibilityService : AccessibilityService() {
     private var lastServicePingMs = 0L
     private var lastWindowScanElapsedMs = 0L
     private var lastFloatingCollapseElapsedMs = 0L
-    private var consecutiveFloatingBypassCount = 0
 
     @Volatile
     private var cachedHasDisallowedFloatingWindow: Boolean = false
@@ -82,7 +74,6 @@ class FocusGuardAccessibilityService : AccessibilityService() {
             FocusOverlayController.ensureBalExemptionAnchor(this)
         } else {
             cachedHasDisallowedFloatingWindow = false
-            consecutiveFloatingBypassCount = 0
             FocusOverlayController.dismiss(this)
         }
         applyPowerAwareServiceInfo(active)
@@ -98,14 +89,10 @@ class FocusGuardAccessibilityService : AccessibilityService() {
             val info = serviceInfo ?: AccessibilityServiceInfo()
             if (active) {
                 info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
-                    AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED or
-                    AccessibilityEvent.TYPE_WINDOWS_CHANGED or
-                    AccessibilityEvent.TYPE_VIEW_CLICKED or
-                    AccessibilityEvent.TYPE_VIEW_FOCUSED
+                    AccessibilityEvent.TYPE_WINDOWS_CHANGED
                 info.feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC
-                info.notificationTimeout = 80L
-                info.flags = AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or
-                    AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+                info.notificationTimeout = 120L
+                info.flags = AccessibilityServiceInfo.DEFAULT
             } else {
                 // Dormant low-power state: Android stops waking Focus while Focus mode is OFF
                 info.eventTypes = 0
@@ -141,8 +128,7 @@ class FocusGuardAccessibilityService : AccessibilityService() {
 
         val type = event.eventType
 
-        // 2. Whenever the window stack changes (e.g., Pop-up Window, Freeform Window, Split-Screen,
-        //    Picture-in-Picture, or OEM Floating Sidebar appears), immediately scan interactive windows.
+        // 2. Whenever the window stack changes (Split-Screen, PiP, or Freeform Window), inspect windows
         if (type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
             inspectAndCloseFloatingOrDisallowedWindows(forceScan = true)
             return
@@ -159,7 +145,7 @@ class FocusGuardAccessibilityService : AccessibilityService() {
 
         val className = event.className?.toString()?.lowercase() ?: ""
 
-        // 3. Always scan for floating/pop-up windows even if an event originates from Focus or another window
+        // 3. Verify no split-screen or multi-window bypass is active when Focus is foregrounded
         if (pkg == packageName) {
             if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
                 if (!hasDisallowedFloatingOrMultiWindowOnScreen()) {
@@ -171,8 +157,7 @@ class FocusGuardAccessibilityService : AccessibilityService() {
             return
         }
 
-        // 4. Immediately block & collapse any OEM Floating Bar, Smart Sidebar, Edge Panel,
-        //    Quick Ball, Game Toolbar, or Freeform Pop-up Manager on ANY event type!
+        // 4. Immediately block & collapse any OEM Floating Bar, Smart Sidebar, Edge Panel, or Pop-up Manager
         if (FocusLockStore.isFloatingBarOrMultiWindowPackage(pkg, className)) {
             cachedHasDisallowedFloatingWindow = true
             dismissFloatingAndPopUpWindows(pkg)
@@ -189,7 +174,7 @@ class FocusGuardAccessibilityService : AccessibilityService() {
             return
         }
 
-        // 5. Block Recents / Overview / Split-Screen / Multi-Window / Freeform Task Switchers
+        // 5. Block Recents / Overview / Split-Screen / Multi-Window Task Switchers
         if (isRecentsOrTaskSwitcher(pkg, className)) {
             dismissFloatingAndPopUpWindows(pkg)
             FocusOverlayController.interceptDisallowedApp(
@@ -218,12 +203,10 @@ class FocusGuardAccessibilityService : AccessibilityService() {
                 )
                 return
             }
-            // Also scan interactive windows in case SystemUI just spawned a freeform/bubble container
-            inspectAndCloseFloatingOrDisallowedWindows(forceScan = false)
             return
         }
 
-        // 7. Strictly block & auto-close Settings, Force Stop, Clear Data, Uninstall, Admin & Accessibility tampering
+        // 7. Block Settings / PackageInstaller during active Focus session
         if (isSettingsOrInstallerPackage(pkg)) {
             if (!PermissionHelper.isReturningFromExternalNavigation(windowMs = 3_500L) &&
                 (lockStore.lockInsideFocusApp || isTamperScreenDetected(pkg, className))
@@ -244,7 +227,6 @@ class FocusGuardAccessibilityService : AccessibilityService() {
         // 8. Block external Home Launchers immediately during Focus Mode
         if (PermissionHelper.isExternalHomeLauncher(this, pkg)) {
             if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
-                type == AccessibilityEvent.TYPE_VIEW_CLICKED ||
                 !FocusOverlayController.isMainActivitySoloAndFocused()
             ) {
                 FocusOverlayController.interceptDisallowedApp(
@@ -260,9 +242,7 @@ class FocusGuardAccessibilityService : AccessibilityService() {
             return
         }
 
-        // 10. Disallowed Third-Party / Built-in App Event!
-        //     If a disallowed package emits UI events while MainActivity is resumed, that app is running
-        //     in a Pop-up / Freeform Floating Window or Split-Screen on top of MainActivity.
+        // 10. Disallowed Third-Party / Built-in App Event
         if (lockStore.shouldBlockPackage(pkg, packageName)) {
             val isFloatingOverFocus = FocusOverlayController.isMainActivityResumed ||
                 type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
@@ -290,26 +270,26 @@ class FocusGuardAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Fast cached check + interactive window scan used by [FocusOverlayController] and [FocusMonitorService]
-     * to determine whether any disallowed Pop-up Window, Floating Sidebar, Split-Screen, or PiP window
+     * Fast cached check used by [FocusOverlayController] and [FocusMonitorService]
+     * to determine whether any disallowed Pop-up Window, Split-Screen, or PiP window
      * is currently visible on the display.
      */
     fun hasDisallowedFloatingOrMultiWindowOnScreen(): Boolean {
         val now = SystemClock.elapsedRealtime()
-        if (now - cachedFloatingCheckAtElapsedMs < 75L) {
+        if (now - cachedFloatingCheckAtElapsedMs < 85L) {
             return cachedHasDisallowedFloatingWindow
         }
         return scanInteractiveWindowsInternal().hasDisallowedWindow
     }
 
     /**
-     * Scans all interactive windows via `getWindows()` and immediately collapses any disallowed
-     * floating/pop-up window, split-screen, or floating sidebar.
+     * Checks window bounds / split-screen state and collapses any disallowed floating/pop-up window
+     * or split-screen without reading screen text content.
      */
     fun inspectAndCloseFloatingOrDisallowedWindows(forceScan: Boolean = false): Boolean {
         if (!sessionActiveCached) return false
         val now = SystemClock.elapsedRealtime()
-        if (!forceScan && now - lastWindowScanElapsedMs < 90L) {
+        if (!forceScan && now - lastWindowScanElapsedMs < 95L) {
             return cachedHasDisallowedFloatingWindow
         }
         lastWindowScanElapsedMs = now
@@ -323,11 +303,9 @@ class FocusGuardAccessibilityService : AccessibilityService() {
 
         val scanResult = scanInteractiveWindowsInternal()
         if (!scanResult.hasDisallowedWindow) {
-            consecutiveFloatingBypassCount = 0
             return false
         }
 
-        consecutiveFloatingBypassCount++
         val offendingPkg = scanResult.offendingPackage
         dismissFloatingAndPopUpWindows(
             targetPkg = offendingPkg,
@@ -367,6 +345,15 @@ class FocusGuardAccessibilityService : AccessibilityService() {
             return WindowScanResult(false)
         }
 
+        // Check if MainActivity lost window focus while still resumed (e.g. floating pop-up or sidebar over Focus)
+        if (FocusOverlayController.isMainActivityResumed && !FocusOverlayController.hasMainActivityWindowFocus) {
+            cachedHasDisallowedFloatingWindow = true
+            return WindowScanResult(
+                hasDisallowedWindow = true,
+                offendingPackage = "floating_window_bypass"
+            )
+        }
+
         val windowList = try {
             windows
         } catch (_: Exception) {
@@ -380,15 +367,11 @@ class FocusGuardAccessibilityService : AccessibilityService() {
         val dm = resources.displayMetrics
         val screenW = dm.widthPixels.coerceAtLeast(1)
         val screenH = dm.heightPixels.coerceAtLeast(1)
-        val statusBarMaxY = (64f * dm.density).toInt()
-        val navBarMinY = screenH - (84f * dm.density).toInt()
         val rect = Rect()
 
         var hasSplitDivider = false
-        var focusWindowVisible = false
-        var disallowedPkgFound: String? = null
+        var appWindowCount = 0
         var detectedFloatingBounds: Rect? = null
-        var focusWindowIsPartialBounds = false
 
         for (win in windowList) {
             val winType = win.type
@@ -409,250 +392,53 @@ class FocusGuardAccessibilityService : AccessibilityService() {
             } else {
                 false
             }
-
-            win.getBoundsInScreen(rect)
-            val winW = rect.width().coerceAtLeast(0)
-            val winH = rect.height().coerceAtLeast(0)
-            if (winW <= 8 || winH <= 8) {
-                // Ignore 0x0 BAL anchor or invisible 1px edge sensor
-                continue
+            if (isPip) {
+                win.getBoundsInScreen(rect)
+                cachedHasDisallowedFloatingWindow = true
+                return WindowScanResult(
+                    hasDisallowedWindow = true,
+                    offendingPackage = "pip_window",
+                    floatingBounds = Rect(rect)
+                )
             }
 
-            val isFloatingBounds = winW < (screenW * 0.92f).toInt() || winH < (screenH * 0.82f).toInt()
-            val isSplitOrFreeformFocusBounds = winW < (screenW * 0.78f).toInt() || winH < (screenH * 0.72f).toInt()
-
-            val rootNode = try {
-                win.root
-            } catch (_: Exception) {
-                null
-            }
-            val winPkg = rootNode?.packageName?.toString() ?: ""
-
-            if (winPkg == packageName) {
-                focusWindowVisible = true
-                if (isSplitOrFreeformFocusBounds && winType == AccessibilityWindowInfo.TYPE_APPLICATION) {
-                    // Focus itself was forced into Split-Screen or Freeform Pop-up View!
-                    focusWindowIsPartialBounds = true
-                    detectedFloatingBounds = Rect(rect)
-                }
-                continue
-            }
-
-            if (winPkg.isBlank()) {
-                if (isPip) {
-                    disallowedPkgFound = "pip_window"
-                    detectedFloatingBounds = Rect(rect)
-                    break
-                }
-                continue
-            }
-
-            if (FocusLockStore.isCallOrKeyboardPackage(winPkg)) {
-                continue
-            }
-
-            // 1. Check if this window is an OEM Floating Bar / Smart Sidebar / Edge Panel / Freeform Host
-            if (FocusLockStore.isFloatingBarOrMultiWindowPackage(winPkg)) {
-                tryClickFloatingWindowCloseButton(rootNode)
-                disallowedPkgFound = winPkg
-                detectedFloatingBounds = Rect(rect)
-                break
-            }
-
-            // 2. Inspect SystemUI windows: ignore top status bar and bottom navigation bar,
-            //    but inspect floating caption bars, chat bubbles, PiP controls & floating sidebars!
-            if (winPkg == "com.android.systemui") {
-                val isStatusBar = rect.top <= 4 && rect.bottom <= statusBarMaxY
-                val isNavBar = rect.bottom >= screenH - 4 && rect.top >= navBarMinY
-                if (isPip) {
-                    tryClickFloatingWindowCloseButton(rootNode)
-                    disallowedPkgFound = winPkg
-                    detectedFloatingBounds = Rect(rect)
-                    break
-                }
-                if (!isStatusBar && !isNavBar && isFloatingBounds && rootNode != null) {
-                    val clickedCaptionClose = tryClickFloatingWindowCloseButton(rootNode)
-                    val sysText = collectVisibleText(rootNode, maxNodes = 28)
-                    val isSysFloatingSurface = clickedCaptionClose ||
-                        sysText.contains("pop-up") ||
-                        sysText.contains("floating") ||
-                        sysText.contains("freeform") ||
-                        sysText.contains("split screen") ||
-                        sysText.contains("small window") ||
-                        sysText.contains("mini window") ||
-                        sysText.contains("smart sidebar") ||
-                        sysText.contains("bubble")
-                    if (isSysFloatingSurface) {
-                        disallowedPkgFound = "systemui_floating_window"
+            if (winType == AccessibilityWindowInfo.TYPE_APPLICATION) {
+                win.getBoundsInScreen(rect)
+                val winW = rect.width().coerceAtLeast(0)
+                val winH = rect.height().coerceAtLeast(0)
+                if (winW > 16 && winH > 16) {
+                    appWindowCount++
+                    if (winW < (screenW * 0.88f).toInt() || winH < (screenH * 0.78f).toInt()) {
                         detectedFloatingBounds = Rect(rect)
-                        break
                     }
                 }
-                continue
-            }
-
-            // 3. External Home Launcher visible during active Focus Mode
-            if (PermissionHelper.isExternalHomeLauncher(this, winPkg)) {
-                disallowedPkgFound = winPkg
-                if (isFloatingBounds || focusWindowVisible) {
-                    detectedFloatingBounds = Rect(rect)
-                }
-                break
-            }
-
-            // 4. Settings / PackageInstaller visible
-            if (isSettingsOrInstallerPackage(winPkg)) {
-                if (lockStore.lockInsideFocusApp || isFloatingBounds) {
-                    tryClickFloatingWindowCloseButton(rootNode)
-                    disallowedPkgFound = winPkg
-                    detectedFloatingBounds = Rect(rect)
-                    break
-                }
-                continue
-            }
-
-            // 5. Any disallowed app window (whether full-screen, split-screen, freeform pop-up, or PiP)
-            if (!lockStore.isPackageAllowed(winPkg) && lockStore.shouldBlockPackage(winPkg, packageName)) {
-                tryClickFloatingWindowCloseButton(rootNode)
-                disallowedPkgFound = winPkg
-                detectedFloatingBounds = Rect(rect)
-                break
             }
         }
 
-        val hasViolation = disallowedPkgFound != null || hasSplitDivider || focusWindowIsPartialBounds
+        val hasViolation = hasSplitDivider || appWindowCount > 1 ||
+            (FocusOverlayController.isMainActivityResumed && detectedFloatingBounds != null)
         cachedHasDisallowedFloatingWindow = hasViolation
         return WindowScanResult(
             hasDisallowedWindow = hasViolation,
-            offendingPackage = disallowedPkgFound,
-            hasSplitScreenDivider = hasSplitDivider || focusWindowIsPartialBounds,
+            offendingPackage = if (hasViolation) "floating_window_bypass" else null,
+            hasSplitScreenDivider = hasSplitDivider,
             floatingBounds = detectedFloatingBounds
         )
     }
 
     /**
-     * Searches an OEM Freeform / Pop-up window's AccessibilityNodeInfo hierarchy for a close, exit,
-     * or dismiss button (e.g., MIUI/HyperOS freeform close, OneUI pop-up header close, ColorOS flexible
-     * window close, Vivo small window close) and clicks it directly.
-     */
-    private fun tryClickFloatingWindowCloseButton(root: AccessibilityNodeInfo?, maxNodes: Int = 44): Boolean {
-        if (root == null) return false
-        val queue = ArrayDeque<AccessibilityNodeInfo>()
-        queue.add(root)
-        var visited = 0
-        var handleNodeFallback: AccessibilityNodeInfo? = null
-
-        while (queue.isNotEmpty() && visited < maxNodes) {
-            val node = queue.removeFirst()
-            visited++
-
-            val viewId = node.viewIdResourceName?.lowercase() ?: ""
-            val desc = node.contentDescription?.toString()?.lowercase() ?: ""
-            val text = node.text?.toString()?.lowercase() ?: ""
-
-            val isCloseActionNode =
-                viewId.contains("freeform_close") ||
-                    viewId.contains("popup_close") ||
-                    viewId.contains("close_window") ||
-                    viewId.contains("close_btn") ||
-                    viewId.contains("miui_freeform") ||
-                    viewId.contains("btn_close") ||
-                    viewId.contains("iv_close") ||
-                    viewId.contains("pip_close") ||
-                    viewId.contains("dismiss") ||
-                    viewId.contains("remove_target") ||
-                    desc == "close" ||
-                    desc == "close app" ||
-                    desc.contains("close pop-up") ||
-                    desc.contains("close floating") ||
-                    desc.contains("close window") ||
-                    desc.contains("exit floating") ||
-                    desc.contains("exit split") ||
-                    desc.contains("dismiss") ||
-                    text == "close"
-
-            if (isCloseActionNode && node.isClickable) {
-                try {
-                    if (node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-                        return true
-                    }
-                } catch (_: Exception) {
-                }
-            }
-
-            if (handleNodeFallback == null &&
-                node.isClickable &&
-                (viewId.contains("caption_handle") ||
-                    viewId.contains("freeform_header") ||
-                    viewId.contains("mw_handle") ||
-                    desc.contains("window options") ||
-                    desc.contains("pop-up options"))
-            ) {
-                handleNodeFallback = node
-            }
-
-            for (i in 0 until node.childCount) {
-                node.getChild(i)?.let { queue.add(it) }
-            }
-        }
-
-        // On Samsung One UI Pop-up View, tapping the top handle pill expands the Close (X) button
-        if (handleNodeFallback != null) {
-            try {
-                handleNodeFallback.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-            } catch (_: Exception) {
-            }
-        }
-        return false
-    }
-
-    /**
-     * Dispatches an upward dismiss fling gesture on a stubborn OEM floating window's bottom handle bar
-     * (closes MIUI/HyperOS, ColorOS/Realme/OnePlus, and Vivo floating windows).
-     */
-    private fun dispatchFloatingWindowDismissGesture(bounds: Rect?) {
-        if (bounds == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
-        if (bounds.width() < 60 || bounds.height() < 60) return
-        try {
-            val dm = resources.displayMetrics
-            val screenW = dm.widthPixels.coerceAtLeast(1)
-            val screenH = dm.heightPixels.coerceAtLeast(1)
-            val startX = bounds.centerX().toFloat().coerceIn(24f, screenW - 24f)
-            val startY = (bounds.bottom - 10f * dm.density).coerceIn(40f, screenH - 20f)
-            val endY = 16f.coerceAtMost(startY - 40f)
-            if (startY <= endY + 20f) return
-
-            val path = android.graphics.Path().apply {
-                moveTo(startX, startY)
-                lineTo(startX, endY)
-            }
-            val stroke = android.accessibilityservice.GestureDescription.StrokeDescription(path, 0L, 125L)
-            val gesture = android.accessibilityservice.GestureDescription.Builder()
-                .addStroke(stroke)
-                .build()
-            dispatchGesture(gesture, null, null)
-        } catch (_: Exception) {
-        }
-    }
-
-    /**
-     * Actively collapses OEM Floating Bars, Freeform Pop-up Windows, Chat Bubbles, PiP, and Split-Screen
-     * without causing any minimize/maximize pop-up animation glitch on MainActivity.
+     * Collapses OEM Floating Bars, Freeform Pop-up Windows, Chat Bubbles, PiP, and Split-Screen
+     * using standard global actions and full-screen re-anchoring (zero touch gesture injection).
      */
     fun dismissFloatingAndPopUpWindows(
         targetPkg: String? = null,
         hasSplitScreen: Boolean = false,
-        floatingBounds: Rect? = null
+        @Suppress("UNUSED_PARAMETER") floatingBounds: Rect? = null
     ) {
         val now = SystemClock.elapsedRealtime()
         if (now - lastFloatingCollapseElapsedMs < 320L) return
         lastFloatingCollapseElapsedMs = now
 
-        if (!targetPkg.isNullOrBlank() && targetPkg != packageName) {
-            FocusOverlayController.killDisallowedBackgroundProcess(this, targetPkg)
-        }
-
-        // 1. Dismiss any floating shade/bubble container on Android 12+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             try {
                 performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
@@ -660,7 +446,6 @@ class FocusGuardAccessibilityService : AccessibilityService() {
             }
         }
 
-        // 2. Send BACK action to close any focused Floating Sidebar, Edge Panel, or Pop-up Window
         if (!FocusOverlayController.hasMainActivityWindowFocus || hasSplitScreen) {
             try {
                 performGlobalAction(GLOBAL_ACTION_BACK)
@@ -668,16 +453,7 @@ class FocusGuardAccessibilityService : AccessibilityService() {
             }
         }
 
-        // 3. Fling-dismiss stubborn OEM floating window if bounds are known and it survived first pass
-        if (floatingBounds != null && consecutiveFloatingBypassCount >= 2) {
-            dispatchFloatingWindowDismissGesture(floatingBounds)
-        }
-
-        // 4. Re-anchor Focus full-screen cleanly without sending GLOBAL_ACTION_HOME while Focus is already visible
         if (hasSplitScreen || !FocusOverlayController.isMainActivityResumed || !FocusOverlayController.hasMainActivityWindowFocus) {
-            if (!targetPkg.isNullOrBlank() && targetPkg != packageName) {
-                FocusOverlayController.killDisallowedBackgroundProcess(this, targetPkg)
-            }
             FocusOverlayController.bringFocusToFront(this, forceFullscreen = true)
         }
     }
@@ -686,7 +462,6 @@ class FocusGuardAccessibilityService : AccessibilityService() {
      * Invoked when MainActivity detects multi-window mode.
      */
     fun forceCollapseAllFloatingWindows(targetPkg: String? = null) {
-        consecutiveFloatingBypassCount = 2
         dismissFloatingAndPopUpWindows(targetPkg = targetPkg, hasSplitScreen = true)
     }
 
@@ -727,7 +502,7 @@ class FocusGuardAccessibilityService : AccessibilityService() {
             className.contains("freeform") ||
             className.contains("multiwindow") ||
             className.contains("splitscreen") ||
-            className.contains("DockedStackDivider".lowercase()) ||
+            className.contains("dockedstackdivider") ||
             className.contains("captionview") ||
             className.contains("floatingmenu")
     }
@@ -769,7 +544,7 @@ class FocusGuardAccessibilityService : AccessibilityService() {
     private fun isTamperScreenDetected(pkg: String, className: String): Boolean {
         if (pkg.lowercase().contains("packageinstaller")) return true
 
-        if (className.contains("deviceadmin") ||
+        return className.contains("deviceadmin") ||
             className.contains("installedappdetails") ||
             className.contains("manageapplications") ||
             className.contains("accessibility") ||
@@ -778,43 +553,5 @@ class FocusGuardAccessibilityService : AccessibilityService() {
             className.contains("appstorage") ||
             className.contains("applicationsettings") ||
             className.contains("developmentsettings")
-        ) {
-            return true
-        }
-
-        val rootText = collectVisibleText(rootInActiveWindow)
-        return rootText.contains("uninstall") ||
-            rootText.contains("clear data") ||
-            rootText.contains("clear storage") ||
-            rootText.contains("force stop") ||
-            rootText.contains("deactivate") ||
-            rootText.contains("device admin") ||
-            rootText.contains("accessibility") ||
-            rootText.contains("usage access") ||
-            rootText.contains("display over") ||
-            (rootText.contains("date") && rootText.contains("time"))
-    }
-
-    private fun collectVisibleText(root: AccessibilityNodeInfo?, maxNodes: Int = 50): String {
-        if (root == null) return ""
-        val sb = StringBuilder()
-        val queue = ArrayDeque<AccessibilityNodeInfo>()
-        queue.add(root)
-        var visited = 0
-
-        while (queue.isNotEmpty() && visited < maxNodes) {
-            val node = queue.removeFirst()
-            visited++
-            node.text?.let {
-                if (it.isNotBlank()) sb.append(it).append(' ')
-            }
-            node.contentDescription?.let {
-                if (it.isNotBlank()) sb.append(it).append(' ')
-            }
-            for (i in 0 until node.childCount) {
-                node.getChild(i)?.let { queue.add(it) }
-            }
-        }
-        return sb.toString().lowercase()
     }
 }

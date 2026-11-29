@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Focus</string>
-    <string name="accessibility_service_description">Focus Strict Guard prevents opening disallowed apps, closing Focus, force-stopping, clearing app data, or uninstalling Focus during an active study session.</string>
-    <string name="device_admin_description">Protects Focus from being uninstalled while an active strict study focus session is running.</string>
+    <string name="accessibility_service_summary">Detects active app switches during your Focus Timer session • Never reads screen content or performs gestures</string>
+    <string name="accessibility_service_description">Focus uses this service only while your Focus Timer is running to detect when a non-allowed app opens and return you to your study session. Focus never views your screen text, passwords, or personal data, and never performs touch gestures.</string>
+    <string name="device_admin_description">Optional study commitment guard that prevents accidental uninstallation while an active Focus Timer session is running.</string>
     <string name="focus_channel_name">Active Focus Session</string>
-    <string name="focus_channel_description">Displays your live Pomodoro focus timer and strict background protection status.</string>
+    <string name="focus_channel_description">Displays your live Pomodoro focus timer and study session progress.</string>
 </resources>

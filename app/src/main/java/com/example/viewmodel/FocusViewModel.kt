@@ -31,7 +31,6 @@ import java.security.SecureRandom
 
 enum class MainTab {
     FOCUS,
-    BROWSER,
     TASKS,
     INSIGHTS,
     APPS,
@@ -690,17 +689,10 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openStudyBrowser(initialUrl: String? = null) {
-        if (_uiState.value.activeSession?.isActive == true) {
+        if (_uiState.value.activeSession?.isActive == true || repository.lockStore.isSessionActiveFast()) {
             _uiState.update {
                 it.copy(
                     isActiveFocusBrowserOpen = true,
-                    studyBrowserInitialUrl = initialUrl
-                )
-            }
-        } else {
-            _uiState.update {
-                it.copy(
-                    selectedTab = MainTab.BROWSER,
                     studyBrowserInitialUrl = initialUrl
                 )
             }
@@ -708,7 +700,12 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun closeActiveFocusBrowser() {
-        _uiState.update { it.copy(isActiveFocusBrowserOpen = false) }
+        _uiState.update {
+            it.copy(
+                isActiveFocusBrowserOpen = false,
+                studyBrowserInitialUrl = null
+            )
+        }
     }
 
     fun blockAllApps() {

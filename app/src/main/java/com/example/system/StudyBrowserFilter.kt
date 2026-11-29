@@ -4,13 +4,6 @@ import android.net.Uri
 import java.net.URLEncoder
 import java.util.Locale
 
-data class StudyPortalShortcut(
-    val title: String,
-    val subtitle: String,
-    val url: String,
-    val badge: String
-)
-
 sealed class StudyUrlVerdict {
     data class Allowed(val normalizedUrl: String, val host: String) : StudyUrlVerdict()
     data class Blocked(
@@ -22,91 +15,16 @@ sealed class StudyUrlVerdict {
 }
 
 /**
- * High-speed, zero-lag Study-Only Web Filter & Safe Academic Search Engine for the in-built
- * Focus Study Browser:
- * 1. Strictly blocks all Adult / Porn / NSFW / Gambling / Dating sites & keywords.
- * 2. Strictly blocks all Gaming / Streaming / Social Media / Entertainment / Shopping / Time-Wasters.
- * 3. Strictly allows ONLY verified educational, academic, research, encyclopedia, coding documentation,
- *    and SafeSearch academic queries (`safe=active`), blocking any non-study domain or distracting search query.
+ * Fast, zero-lag Study-Only Web Filter powered exclusively by Google Search (with SafeSearch enforced):
+ * 1. Default homepage and sole search engine is Google Search (`https://www.google.com/?safe=active`).
+ * 2. Strictly blocks all Adult, Porn, NSFW, Erotic, Cam, Dating, and Gambling websites and search queries.
+ * 3. Strictly blocks all Gaming, Online Games, Game Portals, Esports, and Game Store websites and search queries.
+ * 4. Strictly blocks all Social Media, Video/Movie/Anime/Music Streaming, Shopping, Memes, Chat, and distracting websites.
+ * 5. Allows Google Search (`safe=active`) and legitimate study, academic, educational, coding, science, and reference websites.
  */
 object StudyBrowserFilter {
 
-    const val DEFAULT_HOME_URL = "https://en.wikipedia.org"
-
-    val CURATED_STUDY_PORTALS: List<StudyPortalShortcut> = listOf(
-        StudyPortalShortcut(
-            title = "Wikipedia",
-            subtitle = "Encyclopedia & References",
-            url = "https://en.wikipedia.org",
-            badge = "Wiki"
-        ),
-        StudyPortalShortcut(
-            title = "Khan Academy",
-            subtitle = "Math, Science & Computing",
-            url = "https://www.khanacademy.org",
-            badge = "STEM"
-        ),
-        StudyPortalShortcut(
-            title = "Google Scholar",
-            subtitle = "Academic Papers & Citations",
-            url = "https://scholar.google.com",
-            badge = "Papers"
-        ),
-        StudyPortalShortcut(
-            title = "arXiv Research",
-            subtitle = "Physics, CS & Math Preprints",
-            url = "https://arxiv.org",
-            badge = "arXiv"
-        ),
-        StudyPortalShortcut(
-            title = "MIT OpenCourseWare",
-            subtitle = "University Lecture Notes",
-            url = "https://ocw.mit.edu",
-            badge = "MIT"
-        ),
-        StudyPortalShortcut(
-            title = "MDN Web Docs",
-            subtitle = "Programming & Web Reference",
-            url = "https://developer.mozilla.org",
-            badge = "Docs"
-        ),
-        StudyPortalShortcut(
-            title = "WolframAlpha",
-            subtitle = "Computational Knowledge",
-            url = "https://www.wolframalpha.com",
-            badge = "Math"
-        ),
-        StudyPortalShortcut(
-            title = "Project Gutenberg",
-            subtitle = "70,000+ Free Study Books",
-            url = "https://www.gutenberg.org",
-            badge = "Books"
-        ),
-        StudyPortalShortcut(
-            title = "Britannica",
-            subtitle = "Verified Academic Articles",
-            url = "https://www.britannica.com",
-            badge = "Ref"
-        ),
-        StudyPortalShortcut(
-            title = "PubMed NCBI",
-            subtitle = "Biomedical & Life Sciences",
-            url = "https://pubmed.ncbi.nlm.nih.gov",
-            badge = "Med"
-        ),
-        StudyPortalShortcut(
-            title = "Stack Overflow",
-            subtitle = "Technical Q&A Reference",
-            url = "https://stackoverflow.com",
-            badge = "Code"
-        ),
-        StudyPortalShortcut(
-            title = "OpenStax Textbooks",
-            subtitle = "Peer-Reviewed College Books",
-            url = "https://openstax.org",
-            badge = "Text"
-        )
-    )
+    const val DEFAULT_HOME_URL = "https://www.google.com/?safe=active"
 
     // Strictly blocked Adult, NSFW, Pornography, Gambling & Dating tokens (checked across host, path & query)
     private val ADULT_AND_GAMBLING_KEYWORDS = setOf(
@@ -115,148 +33,100 @@ object StudyBrowserFilter {
         "onlyfans", "fansly", "chaturbate", "stripchat", "livejasmin", "cam4", "bongacams",
         "camsoda", "myfreecams", "hentai", "nhentai", "hanime", "rule34", "e621", "gelbooru",
         "danbooru", "fakku", "erome", "motherless", "beeg", "txxx", "tnaflix", "fuq",
-        "thumbzilla", "daftsex", "jav", "javhd", "nude", "nudes", "naked", "erotic",
+        "thumbzilla", "daftsex", "javhd", "nude", "nudes", "naked", "erotic",
         "literotica", "fetish", "bdsm", "escort", "camgirl", "adultfriendfinder", "ashleymadison",
         "tinder", "bumble", "hinge", "badoo", "grindr", "okcupid", "plentyoffish",
-        "casino", "bet365", "betway", "1xbet", "draftkings", "fanduel", "pokerstars",
-        "roulette", "slots", "blackjack", "gambling", "sportsbook", "betting", "stake.com"
+        "casino", "bet365", "1xbet", "betway", "draftkings", "fanduel", "pokerstars",
+        "slotmachine", "roulette", "blackjack", "gambling", "sportsbook", "stake.com",
+        "roobet", "bovada", "betfair", "888casino", "stripclub", "playboy", "penthouse"
     )
 
-    // Strictly blocked Gaming & Game Store domains/keywords
+    private val ADULT_AND_GAMBLING_TLDS = setOf(
+        ".xxx", ".porn", ".sex", ".adult", ".cam", ".casino", ".bet", ".poker", ".dating"
+    )
+
+    // Strictly blocked Gaming, Game Portals, Cloud Gaming & Esports tokens/domains
     private val GAMING_KEYWORDS = setOf(
-        "roblox", "minecraft", "fortnite", "epicgames", "steampowered", "steamcommunity",
-        "twitch.tv", "kick.com", "ign.com", "gamespot", "kotaku", "polygon.com",
-        "poki.com", "crazygames", "y8.com", "kongregate", "miniclip", "addictinggames",
-        "coolmathgames", "armorGames", "armorgames", "newgrounds", "itch.io", "gog.com",
-        "ea.com", "ubisoft", "blizzard", "battle.net", "riotgames", "leagueoflegends",
-        "valorant", "genshin", "hoyoverse", "pubg", "freefire", "garena", "supercell",
-        "clashofclans", "clashroyale", "brawlstars", "candycrush", "king.com", "zynga",
-        "chess.com", "lichess", "wordle", "Agar.io", "agar.io", "slither.io", "krunker.io",
-        "shellshock.io", "1v1.lol", "now.gg", "geforcenow", "xbox.com", "playstation.com",
-        "nintendo.com", "gamefaqs", "nexusmods", "curseforge", "speedrun.com", "unblockedgames",
-        "unblocked-games", "onlinegames", "playgames", "browsergames"
+        "roblox", "poki", "crazygames", "coolmathgames", "miniclip", "y8.com", "friv",
+        "kongregate", "armorgames", "newgrounds", "addictinggames", "agame", "kizi",
+        "lagged.com", "gamedistribution", "itch.io", "steampowered", "steamcommunity",
+        "epicgames", "battle.net", "blizzard.com", "riotgames", "leagueoflegends",
+        "valorant", "fortnite", "minecraft.net", "ea.com", "ubisoft", "playstation.com",
+        "xbox.com", "nintendo.com", "genshin", "hoyoverse", "pubg", "freefire", "bgmi",
+        "callofduty", "apexlegends", "dota2", "counter-strike", "csgo", "overwatch",
+        "clashofclans", "clashroyale", "brawlstars", "supercell", "zynga", "king.com",
+        "candycru", "agar.io", "slither.io", "krunker.io", "shellshock.io", "diep.io",
+        "paper-io", "1v1.lol", "now.gg", "geforcenow", "xboxcloud", "Boosteroid",
+        "ign.com", "gamespot", "kotaku", "polygon.com", "pcgamer", "eurogamer",
+        "rockpapershotgun", "destructoid", "gamefaqs", "nexusmods", "curseforge",
+        "aternos", "speedrun.com", "hltv.org", "liquipedia", "op.gg", "u.gg",
+        "futbin", "chess.com", "lichess.org", "unblockedgames", "tyronegames"
     )
 
-    // Strictly blocked Social Media, Video Streaming, Memes, Entertainment, Shopping & Time-Waster domains
+    // Strictly blocked Social Media, Streaming, Entertainment, Chat, Memes, Sports & Shopping domains
     private val SOCIAL_AND_ENTERTAINMENT_DOMAINS = setOf(
-        "youtube.com", "youtu.be", "m.youtube.com", "music.youtube.com",
-        "tiktok.com", "instagram.com", "facebook.com", "fb.com", "messenger.com",
-        "twitter.com", "x.com", "threads.net", "reddit.com", "old.reddit.com",
-        "snapchat.com", "pinterest.com", "tumblr.com", "discord.com", "discord.gg",
-        "whatsapp.com", "web.whatsapp.com", "telegram.org", "web.telegram.org",
-        "wechat.com", "line.me", "viber.com", "signal.org", "mastodon.social", "bsky.app",
-        "9gag.com", "imgur.com", "giphy.com", "tenor.com", "knowyourmeme.com", "buzzfeed.com",
-        "boredpanda.com", "cheezburger.com", "ifunny.co", "4chan.org", "4channel.org", "8kun.top",
-        "netflix.com", "hulu.com", "disneyplus.com", "primevideo.com", "hbomax.com", "max.com",
-        "peacocktv.com", "paramountplus.com", "appletv.apple.com", "crunchyroll.com",
-        "funimation.com", "9anime", "aniwave", "hianime", "zoro.to", "gogoanime", "kissasian",
-        "fmovies", "123movies", "putlocker", "soap2day", "hurawatch", "flixhq", "lookmovie",
-        "vimeo.com", "dailymotion.com", "bilibili.com", "nicovideo.jp", "rumble.com",
+        "youtube.com", "youtu.be", "youtube-nocookie.com", "tiktok.com", "instagram.com",
+        "facebook.com", "fb.com", "messenger.com", "twitter.com", "x.com", "threads.net",
+        "snapchat.com", "pinterest.com", "reddit.com", "old.reddit.com", "tumblr.com",
+        "discord.com", "discord.gg", "discordapp.com", "twitch.tv", "kick.com",
+        "netflix.com", "primevideo.com", "disneyplus.com", "hulu.com", "hbomax.com",
+        "max.com", "peacocktv.com", "paramountplus.com", "apple.com/tv", "tv.apple.com",
+        "crunchyroll.com", "funimation.com", "9anime.to", "hianime.to", "aniwave.to",
+        "zoro.to", "gogoanime", "kissasian", "dramacool", "fmovies", "123movies",
+        "soap2day", "putlocker", "hurawatch", "sflix", "myflixer", "lookmovie",
+        "yts.mx", "thepiratebay", "1337x.to", "rarbg", "nyaa.si",
+        "mangadex.org", "mangakakalot", "manganato", "webtoons.com", "tapas.io",
+        "vimeo.com", "dailymotion.com", "bilibili.com", "rumble.com", "odysee.com",
         "spotify.com", "open.spotify.com", "soundcloud.com", "pandora.com", "deezer.com",
-        "tidal.com", "music.apple.com", "last.fm", "bandcamp.com",
-        "imdb.com", "rottentomatoes.com", "letterboxd.com", "tmz.com", "people.com",
-        "eonline.com", "HollywoodReporter.com", "variety.com", "rollingstone.com",
-        "pitchfork.com", "billboard.com", "genius.com",
-        "espn.com", "bleacherreport.com", "cbssports.com", "nbcsports.com", "goal.com",
-        "nba.com", "nfl.com", "fifa.com", "uefa.com", "mlb.com", "nhl.com", "cricbuzz.com",
-        "espncricinfo.com", "livescore.com", "flashscore.com",
-        "amazon.com", "amazon.in", "amazon.co.uk", "ebay.com", "aliexpress.com", "temu.com",
-        "shein.com", "walmart.com", "target.com", "bestbuy.com", "flipkart.com", "myntra.com",
-        "etsy.com", "shopify.com", "wish.com", "craigslist.org", "mercari.com", "poshmark.com"
+        "music.apple.com", "music.youtube.com", "tidal.com", "gaana.com", "jiosaavn.com",
+        "wynk.in", "hungama.com", "last.fm", "genius.com",
+        "9gag.com", "imgur.com", "giphy.com", "tenor.com", "knowyourmeme.com",
+        "buzzfeed.com", "boredpanda.com", "theonion.com", "tmz.com", "perezhilton.com",
+        "eonline.com", "people.com", "usmagazine.com", "cosmopolitan.com", "gq.com",
+        "vogue.com", "vanityfair.com", "rollingstone.com", "pitchfork.com",
+        "imdb.com", "rottentomatoes.com", "metacritic.com", "letterboxd.com", "boxofficemojo.com",
+        "espn.com", "espncricinfo.com", "cricbuzz.com", "bleacherreport.com", "goal.com",
+        "skysports.com", "cbssports.com", "nbcsports.com", "nba.com", "nfl.com",
+        "mlb.com", "fifa.com", "uefa.com", "iplT20.com", "flashscore.com", "sofascore.com",
+        "amazon.com", "amazon.in", "amazon.co.uk", "ebay.com", "aliexpress.com",
+        "temu.com", "shein.com", "flipkart.com", "myntra.com", "ajio.com", "meesho.com",
+        "walmart.com", "target.com", "bestbuy.com", "etsy.com", "wish.com", "lazada.com",
+        "shopee.com", "mercadolibre.com", "craigslist.org",
+        "whatsapp.com", "web.whatsapp.com", "telegram.org", "web.telegram.org",
+        "signal.org", "wechat.com", "line.me", "viber.com", "kik.com", "omegle.com",
+        "monkey.app", "chatroulette.com", "emeraldchat.com", "mastodon.social", "bsky.app",
+        "VK.com", "ok.ru", "weibo.com", "douyin.com", "xiaohongshu.com"
     )
 
-    // Strictly Allowed Academic, Educational, Research, Encyclopedia & Programming Reference Domains
-    private val ALLOWED_STUDY_DOMAINS = setOf(
-        // Encyclopedias & Dictionaries
-        "wikipedia.org", "wikimedia.org", "wiktionary.org", "wikibooks.org", "wikiversity.org",
-        "wikisource.org", "wikidata.org", "mediawiki.org", "britannica.com", "oxfordlearnersdictionaries.com",
-        "merriam-webster.com", "cambridge.org", "dictionary.com", "thesaurus.com", "etymonline.com",
-        "stanford.edu", "plato.stanford.edu",
-
-        // STEM, Courses & Open Education Platforms
-        "khanacademy.org", "kasandbox.org", "ka-perseus-images.s3.amazonaws.com",
-        "ocw.mit.edu", "mit.edu", "harvard.edu", "berkeley.edu", "Yale.edu", "yale.edu",
-        "princeton.edu", "ox.ac.uk", "cam.ac.uk", "caltech.edu", "cmu.edu", "cornell.edu",
-        "columbia.edu", "uchicago.edu", "upenn.edu", "umich.edu", "utexas.edu", "ucla.edu",
-        "coursera.org", "edx.org", "openstax.org", "cnx.org", "ck12.org", "brilliant.org",
-        "FutureLearn.com", "futurelearn.com", "udacity.com", "udemy.com", "alison.com",
-        "saylor.org", "open.edu", "openlearn.open.edu", "TED.com", "ed.ted.com",
-        "pbslearningmedia.org", "nationalgeographic.org", "nasa.gov", "esa.int", "noaa.gov",
-        "nih.gov", "cdc.gov", "who.int", "loc.gov", "smithsonianmag.com", "si.edu",
-
-        // Academic Research, Journals & Digital Libraries
-        "scholar.google.com", "arxiv.org", "biorxiv.org", "medrxiv.org", "ssrn.com",
-        "researchgate.net", "academia.edu", "semanticscholar.org", "pubmed.ncbi.nlm.nih.gov",
-        "ncbi.nlm.nih.gov", "sciencedirect.com", "springer.com", "link.springer.com",
-        "nature.com", "science.org", "cell.com", "thelancet.com", "nejm.org", "bmj.com",
-        "jamanetwork.com", "ieee.org", "ieeexplore.ieee.org", "acm.org", "dl.acm.org",
-        "jstor.org", "wiley.com", "onlinelibrary.wiley.com", "tandfonline.com",
-        "sagepub.com", "frontiersin.org", "mdpi.com", "plos.org", "journals.plos.org",
-        "oup.com", "academic.oup.com", "iop.org", "aps.org", "ACS.org", "pubs.acs.org",
-        "rsc.org", "royalsocietypublishing.org", "pnas.org", "doaj.org", "core.ac.uk",
-        "eric.ed.gov", "philpapers.org", "mathworld.wolfram.com", "wolframalpha.com",
-        "wolfram.com", "desmos.com", "geogebra.org", "symbolab.com", "mathway.com",
-        "paulsonlinemathnotes.lamar.edu", "tutorial.math.lamar.edu",
-        "gutenberg.org", "archive.org", "openlibrary.org", "hathitrust.org", "worldcat.org",
-        "Perseus.tufts.edu", "perseus.tufts.edu",
-
-        // Computer Science, Coding & Technical Documentation
-        "developer.mozilla.org", "developer.android.com", "kotlinlang.org", "docs.oracle.com",
-        "python.org", "docs.python.org", "rust-lang.org", "doc.rust-lang.org", "go.dev",
-        "cppreference.com", "en.cppreference.com", "cplusplus.com", "learn.microsoft.com",
-        "swift.org", "dart.dev", "flutter.dev", "reactjs.org", "react.dev", "vuejs.org",
-        "angular.io", "angular.dev", "nodejs.org", "typescriptlang.org", "w3.org",
-        "w3schools.com", "geeksforgeeks.org", "freecodecamp.org", "theodinproject.com",
-        "cs50.harvard.edu", "leetcode.com", "hackerrank.com", "codeforces.com", "atcoder.jp",
-        "kaggle.com", "huggingface.co", "pytorch.org", "tensorflow.org", "scikit-learn.org",
-        "numpy.org", "pandas.pydata.org", "matplotlib.org", "scipy.org", "jupyter.org",
-        "stackoverflow.com", "stackexchange.com", "mathoverflow.net", "superuser.com",
-        "askubuntu.com", "serverfault.com", "tex.stackexchange.com", "github.com",
-        "gitlab.com", "bitbucket.org", "readthedocs.io", "readthedocs.org",
-        "tutorialspoint.com", "javatpoint.com", "programiz.com", "baeldung.com",
-        "realpython.com", "css-tricks.com", "web.dev", "devdocs.io",
-
-        // Flashcards, Study Notes, Language Learning & Exam Prep
-        "quizlet.com", "ankiweb.net", "ankisrs.net", "remnote.com", "notion.so",
-        "obsidian.md", "evernote.com", "onenote.com", "duolingo.com", "memrise.com",
-        "clozemaster.com", "wanikani.com", "jisho.org", "pleco.com", "spanishdict.com",
-        "wordreference.com", "deepl.com", "translate.google.com", "collegeboard.org",
-        "ets.org", "act.org", "lsac.org", "aamc.org", "mba.com", "sparknotes.com",
-        "cliffsnotes.com", "litcharts.com", "shmoop.com", "bioninja.com.au",
-        "chemguide.co.uk", "hyperphysics.phy-astr.gsu.edu", "physicsclassroom.com",
-        "antoine.frostburg.edu", "ptable.com",
-
-        // Safe Academic Search & Essential Font/Static CDNs
-        "duckduckgo.com", "safe.duckduckgo.com", "google.com", "www.google.com"
+    // Blocked search phrases in Google Search queries
+    private val DISTRACTING_SEARCH_KEYWORDS = setOf(
+        "tiktok", "instagram", "facebook", "snapchat", "netflix", "crunchyroll",
+        "watch movies", "free movies", "full movie", "movie download", "anime stream",
+        "watch anime", "read manga", "unblocked games", "free online games", "play games",
+        "roblox", "fortnite", "valorant", "minecraft download", "poki games",
+        "porn", "xxx", "hentai", "onlyfans", "xvideos", "pornhub", "xnxx", "nude",
+        "sex video", "camgirl", "casino", "betting", "gambling"
     )
 
-    // Safe static asset CDNs required by study sites (MathJax, KaTeX, Wikipedia media, CloudFlare libs)
-    private val ALLOWED_STATIC_ASSET_CDNS = setOf(
-        "upload.wikimedia.org", "meta.wikimedia.org", "commons.wikimedia.org",
-        "cdnjs.cloudflare.com", "cdn.jsdelivr.net", "unpkg.com",
-        "fonts.googleapis.com", "fonts.gstatic.com", "gstatic.com",
-        "ajax.googleapis.com", "mathjax.org", "cdn.mathjax.org", "katex.org",
-        "s3.amazonaws.com", "cloudfront.net", "fastly.net", "akamaized.net",
-        "github.githubassets.com", "avatars.githubusercontent.com", "raw.githubusercontent.com",
-        "sstatic.net", "cdn.sstatic.net"
-    )
-
-    // Known external browser packages that MUST be blocked so users cannot bypass the Study Browser
-    private val EXTERNAL_BROWSER_PACKAGES = setOf(
+    // Known external browser packages that must ALWAYS be blocked so users cannot bypass Study Browser
+    val EXTERNAL_BROWSER_PACKAGES: Set<String> = setOf(
         "com.android.chrome",
         "com.chrome.beta",
         "com.chrome.dev",
         "com.chrome.canary",
-        "com.sec.android.app.sbrowser",
-        "com.sec.android.app.sbrowser.beta",
+        "com.google.android.apps.chrome",
         "org.mozilla.firefox",
         "org.mozilla.firefox_beta",
         "org.mozilla.fenix",
         "org.mozilla.focus",
+        "org.mozilla.klar",
+        "com.sec.android.app.sbrowser",
+        "com.sec.android.app.sbrowser.beta",
         "com.microsoft.emmx",
         "com.opera.browser",
+        "com.opera.browser.beta",
         "com.opera.mini.native",
-        "com.opera.gx",
+        "com.opera.mini.native.beta",
         "com.opera.touch",
         "com.brave.browser",
         "com.duckduckgo.mobile.android",
@@ -308,15 +178,14 @@ object StudyBrowserFilter {
 
     /**
      * Evaluates a user-entered URL or search query:
-     * - If the user entered a search query (not a URL), checks that the query does not contain
-     *   Adult, Gambling, Gaming, or Social/Entertainment keywords, and formats a strict SafeSearch
-     *   Google Scholar / Safe DuckDuckGo / Wikipedia academic search URL.
-     * - If the user entered a URL, verifies the domain and path against the strict Study-Only policy.
+     * - If the user entered a search query, verifies it has no Adult, Gambling, Gaming, or
+     *   Distracting Entertainment keywords and routes it directly to Google Search with SafeSearch (`safe=active`).
+     * - If the user entered a URL, verifies the domain and path against the strict Study-Only filter.
      */
     fun evaluateInputOrUrl(rawInput: String): StudyUrlVerdict {
         val trimmed = rawInput.trim()
         if (trimmed.isEmpty()) {
-            return StudyUrlVerdict.Allowed(DEFAULT_HOME_URL, "en.wikipedia.org")
+            return StudyUrlVerdict.Allowed(DEFAULT_HOME_URL, "www.google.com")
         }
 
         val lowerInput = trimmed.lowercase(Locale.US)
@@ -326,9 +195,9 @@ object StudyBrowserFilter {
         if (matchedAdult != null) {
             return StudyUrlVerdict.Blocked(
                 originalInput = trimmed,
-                host = extractHostFast(trimmed).ifBlank { "Blocked Query" },
-                category = "Adult, Gambling & Restricted Content",
-                reason = "Adult sites, NSFW content, dating, and gambling ($matchedAdult) are permanently blocked in Focus Study Browser."
+                host = extractHostFast(trimmed).ifBlank { "Blocked Search" },
+                category = "Adult & Restricted Content Blocked",
+                reason = "Adult sites, NSFW content, dating, and gambling ($matchedAdult) are permanently blocked."
             )
         }
 
@@ -338,32 +207,24 @@ object StudyBrowserFilter {
             return StudyUrlVerdict.Blocked(
                 originalInput = trimmed,
                 host = extractHostFast(trimmed).ifBlank { "Gaming Blocked" },
-                category = "Gaming & Game Portals",
-                reason = "Gaming sites and game portals ($matchedGaming) are blocked during study."
+                category = "Gaming Blocked",
+                reason = "Gaming sites and game searches ($matchedGaming) are blocked during Focus Mode."
             )
         }
 
-        // 3. Determine if the input is a URL/domain or a study search query
+        // 3. Determine if the input is a URL/domain or a Google search query
         val looksLikeUrl = trimmed.startsWith("https://", ignoreCase = true) ||
             trimmed.startsWith("http://", ignoreCase = true) ||
             (!trimmed.contains(' ') && trimmed.contains('.') && !trimmed.endsWith('.'))
 
         if (!looksLikeUrl) {
-            // Check if the search query is trying to search for social media / movies / streaming distractions
-            val matchedSocial = findMatchingKeyword(
-                lowerInput,
-                setOf(
-                    "tiktok", "instagram", "netflix", "roblox", "fortnite", "porn", "xxx",
-                    "hentai", "onlyfans", "watch movies", "free movies", "anime stream",
-                    "unblocked games", "play games", "casino"
-                )
-            )
-            if (matchedSocial != null) {
+            val matchedDistraction = findMatchingKeyword(lowerInput, DISTRACTING_SEARCH_KEYWORDS)
+            if (matchedDistraction != null) {
                 return StudyUrlVerdict.Blocked(
                     originalInput = trimmed,
-                    host = "Search Filter",
+                    host = "Google Study Filter",
                     category = "Distracting Search Blocked",
-                    reason = "Searches for non-study entertainment or restricted topics ($matchedSocial) are blocked."
+                    reason = "Non-study entertainment searches ($matchedDistraction) are blocked during Focus Mode."
                 )
             }
             val encoded = try {
@@ -371,9 +232,8 @@ object StudyBrowserFilter {
             } catch (_: Exception) {
                 trimmed.replace(' ', '+')
             }
-            // Route study queries to Wikipedia Study Search for distraction-free encyclopedic answers
-            val wikiSearchUrl = "https://en.wikipedia.org/w/index.php?search=$encoded"
-            return StudyUrlVerdict.Allowed(wikiSearchUrl, "en.wikipedia.org")
+            val googleSearchUrl = "https://www.google.com/search?q=$encoded&safe=active"
+            return StudyUrlVerdict.Allowed(googleSearchUrl, "www.google.com")
         }
 
         val normalizedUrl = when {
@@ -386,12 +246,16 @@ object StudyBrowserFilter {
     }
 
     /**
-     * Evaluates a target URL during WebView navigation or sub-resource loading.
+     * Evaluates a target URL during WebView navigation.
      */
     fun evaluateNavigationUrl(url: String, isSubResource: Boolean = false): StudyUrlVerdict {
         val trimmed = url.trim()
-        if (trimmed.isEmpty() || trimmed == "about:blank") {
-            return StudyUrlVerdict.Allowed("about:blank", "about:blank")
+        if (trimmed.isEmpty() ||
+            trimmed == "about:blank" ||
+            trimmed.startsWith("data:", ignoreCase = true) ||
+            trimmed.startsWith("blob:", ignoreCase = true)
+        ) {
+            return StudyUrlVerdict.Allowed(trimmed.ifEmpty { "about:blank" }, "about:blank")
         }
 
         val uri = try {
@@ -401,7 +265,7 @@ object StudyBrowserFilter {
                 originalInput = trimmed,
                 host = "Invalid URL",
                 category = "Blocked URL",
-                reason = "Only secure HTTPS study websites are allowed."
+                reason = "Only valid HTTPS web pages are allowed."
             )
         }
 
@@ -410,163 +274,224 @@ object StudyBrowserFilter {
             return StudyUrlVerdict.Blocked(
                 originalInput = trimmed,
                 host = scheme,
-                category = "Unsupported Protocol",
-                reason = "External app deep links and non-HTTPS schemes are blocked inside Focus Study Browser."
+                category = "External App Link Blocked",
+                reason = "External app deep links are blocked during Focus Mode."
             )
         }
 
-        val rawHost = uri.host?.lowercase(Locale.US)?.removePrefix("www.")?.removePrefix("m.") ?: ""
+        // Enforce 100% HTTPS/TLS encrypted connections for all study pages
+        val httpsUrl = if (scheme == "http") {
+            "https://" + trimmed.substring(7)
+        } else {
+            trimmed
+        }
+
+        val fullHost = uri.host?.lowercase(Locale.US) ?: ""
+        val rawHost = fullHost.removePrefix("www.").removePrefix("m.")
         if (rawHost.isBlank()) {
             return StudyUrlVerdict.Blocked(
                 originalInput = trimmed,
                 host = "Unknown Host",
-                category = "Unverified Site",
-                reason = "Only verified academic, educational, and technical documentation domains are allowed."
+                category = "Invalid Website",
+                reason = "Unable to verify website hostname."
             )
         }
 
-        val fullLower = trimmed.lowercase(Locale.US)
+        // For sub-resources (CSS, JS, images, fonts, XHR), only block if the sub-resource host
+        // itself is an adult, gaming, or social/streaming domain. Never break page assets!
+        if (isSubResource) {
+            if (ADULT_AND_GAMBLING_TLDS.any { rawHost.endsWith(it) } ||
+                matchesDomainSet(rawHost, SOCIAL_AND_ENTERTAINMENT_DOMAINS) ||
+                findMatchingKeyword(rawHost, ADULT_AND_GAMBLING_KEYWORDS) != null ||
+                findMatchingKeyword(rawHost, GAMING_KEYWORDS) != null
+            ) {
+                return StudyUrlVerdict.Blocked(
+                    originalInput = trimmed,
+                    host = rawHost,
+                    category = "Blocked Embed",
+                    reason = "Distracting or restricted embedded content is blocked."
+                )
+            }
+            return StudyUrlVerdict.Allowed(trimmed, rawHost)
+        }
 
-        // 1. Block Adult / NSFW / Gambling domains & paths
-        val adultMatch = findMatchingKeyword(fullLower, ADULT_AND_GAMBLING_KEYWORDS)
+        // 1. Handle Google Search & Google redirect links (e.g. https://www.google.com/url?q=...)
+        if (isGoogleHost(rawHost)) {
+            val path = uri.path?.lowercase(Locale.US) ?: ""
+
+            // Unwrap Google redirect URLs (/url?q=... or /url?url=...) so we inspect the true destination site!
+            if (path == "/url" || path.startsWith("/url/")) {
+                val targetParam = uri.getQueryParameter("q") ?: uri.getQueryParameter("url")
+                if (!targetParam.isNullOrBlank() &&
+                    (targetParam.startsWith("http://", ignoreCase = true) ||
+                        targetParam.startsWith("https://", ignoreCase = true))
+                ) {
+                    return evaluateNavigationUrl(targetParam, isSubResource = false)
+                }
+            }
+
+            // Block Google Video (tbm=vid / udm=7) and Google Shopping (tbm=shop / udm=28) tabs
+            val tbm = uri.getQueryParameter("tbm")?.lowercase(Locale.US) ?: ""
+            val udm = uri.getQueryParameter("udm")?.lowercase(Locale.US) ?: ""
+            if (tbm == "vid" || tbm == "shop" || udm == "7" || udm == "28") {
+                return StudyUrlVerdict.Blocked(
+                    originalInput = trimmed,
+                    host = fullHost,
+                    category = "Video & Shopping Blocked",
+                    reason = "Google Video and Shopping tabs are disabled during Focus Mode."
+                )
+            }
+
+            // Inspect the Google Search query parameter `q=` so typing restricted searches inside the Google page is also blocked
+            val searchQuery = uri.getQueryParameter("q")?.lowercase(Locale.US) ?: ""
+            if (searchQuery.isNotBlank()) {
+                val adultInQuery = findMatchingKeyword(searchQuery, ADULT_AND_GAMBLING_KEYWORDS)
+                if (adultInQuery != null) {
+                    return StudyUrlVerdict.Blocked(
+                        originalInput = searchQuery,
+                        host = "Google Search Filter",
+                        category = "Adult Search Blocked",
+                        reason = "Searches for adult, NSFW, or gambling content ($adultInQuery) are strictly blocked."
+                    )
+                }
+                val gamingInQuery = findMatchingKeyword(searchQuery, GAMING_KEYWORDS)
+                if (gamingInQuery != null) {
+                    return StudyUrlVerdict.Blocked(
+                        originalInput = searchQuery,
+                        host = "Google Search Filter",
+                        category = "Gaming Search Blocked",
+                        reason = "Searches for gaming or online games ($gamingInQuery) are blocked during Focus Mode."
+                    )
+                }
+                val distractionInQuery = findMatchingKeyword(searchQuery, DISTRACTING_SEARCH_KEYWORDS)
+                if (distractionInQuery != null) {
+                    return StudyUrlVerdict.Blocked(
+                        originalInput = searchQuery,
+                        host = "Google Search Filter",
+                        category = "Distracting Search Blocked",
+                        reason = "Searches for social media, movies, or entertainment ($distractionInQuery) are blocked."
+                    )
+                }
+            }
+
+            // Enforce SafeSearch (`safe=active`) on Google Search pages
+            val safeParam = uri.getQueryParameter("safe")
+            val enforcedUrl = if ((path.isEmpty() || path == "/" || path.startsWith("/search")) && safeParam != "active") {
+                Uri.parse(httpsUrl).buildUpon().appendQueryParameter("safe", "active").build().toString()
+            } else {
+                httpsUrl
+            }
+            return StudyUrlVerdict.Allowed(enforcedUrl, fullHost.ifBlank { "www.google.com" })
+        }
+
+        val hostAndPathLower = (rawHost + (uri.path ?: "")).lowercase(Locale.US)
+
+        // 2. Block Adult / NSFW / Gambling TLDs, domains & paths
+        if (ADULT_AND_GAMBLING_TLDS.any { rawHost.endsWith(it) }) {
+            return StudyUrlVerdict.Blocked(
+                originalInput = trimmed,
+                host = rawHost,
+                category = "Adult & Restricted Site Blocked",
+                reason = "Adult, NSFW, dating, and gambling websites ($rawHost) are strictly blocked."
+            )
+        }
+        val adultMatch = findMatchingKeyword(hostAndPathLower, ADULT_AND_GAMBLING_KEYWORDS)
         if (adultMatch != null) {
             return StudyUrlVerdict.Blocked(
                 originalInput = trimmed,
                 host = rawHost,
-                category = "Adult & Restricted Content Blocked",
-                reason = "Adult, NSFW, dating, and gambling websites are strictly blocked."
+                category = "Adult & Restricted Site Blocked",
+                reason = "Adult, NSFW, dating, and gambling content ($rawHost) is strictly blocked."
             )
         }
 
-        // 2. Block Gaming domains & keywords
-        val gamingMatch = findMatchingKeyword(fullLower, GAMING_KEYWORDS)
+        // 3. Block Gaming domains & keywords
+        val gamingMatch = findMatchingKeyword(hostAndPathLower, GAMING_KEYWORDS)
         if (gamingMatch != null) {
             return StudyUrlVerdict.Blocked(
                 originalInput = trimmed,
                 host = rawHost,
                 category = "Gaming Site Blocked",
-                reason = "Gaming websites and online games ($rawHost) are blocked so you can stay focused."
+                reason = "Gaming websites and online games ($rawHost) are blocked during Focus Mode."
             )
         }
 
-        // 3. Block Social Media, Streaming, Video, Memes, Music & Shopping domains
+        // 4. Block Social Media, Video/Movie/Music Streaming, Chat, Memes, Sports & Shopping domains
         if (matchesDomainSet(rawHost, SOCIAL_AND_ENTERTAINMENT_DOMAINS)) {
             return StudyUrlVerdict.Blocked(
                 originalInput = trimmed,
                 host = rawHost,
-                category = "Social Media & Entertainment Blocked",
-                reason = "Social media, video streaming, and entertainment sites ($rawHost) are blocked in Study Browser."
+                category = "Distracting Site Blocked",
+                reason = "Social media, video streaming, shopping, and entertainment sites ($rawHost) are blocked during Focus Mode."
             )
         }
 
-        // 4. Allow sub-resource static assets (CSS/JS/Fonts/MathJax/Images) from trusted CDNs
-        if (isSubResource && matchesDomainSet(rawHost, ALLOWED_STATIC_ASSET_CDNS)) {
-            return StudyUrlVerdict.Allowed(trimmed, rawHost)
-        }
-
-        // 5. Allow any official university / academic / government domain (.edu, .ac.uk, .ac.in, .edu.au, .gov, etc.)
-        if (isAcademicOrUniversityTld(rawHost)) {
-            return StudyUrlVerdict.Allowed(trimmed, rawHost)
-        }
-
-        // 6. Google / DuckDuckGo: allow Google Scholar, Google Translate, Google Docs/Drive/Classroom,
-        //    or SafeSearch web search queries; block Google Games / YouTube / Shopping / Video tabs.
-        if (rawHost == "google.com" || rawHost.endsWith(".google.com")) {
-            val fullHost = uri.host?.lowercase(Locale.US) ?: rawHost
-            val allowedGoogleSubdomains = setOf(
-                "scholar.google.com",
-                "translate.google.com",
-                "docs.google.com",
-                "drive.google.com",
-                "classroom.google.com",
-                "books.google.com",
-                "patents.google.com",
-                "colab.research.google.com",
-                "developers.google.com",
-                "firebase.google.com",
-                "cloud.google.com",
-                "ai.google.dev"
+        // 5. Block other search engines so only Google Search (with enforced SafeSearch) is used
+        if (matchesDomainSet(
+                rawHost,
+                setOf(
+                    "bing.com", "yahoo.com", "duckduckgo.com", "yandex.com", "yandex.ru",
+                    "baidu.com", "ask.com", "aol.com", "ecosia.org", "brave.com", "qwant.com"
+                )
             )
-            if (allowedGoogleSubdomains.contains(fullHost)) {
-                return StudyUrlVerdict.Allowed(trimmed, fullHost)
-            }
-            if (fullHost == "google.com" || fullHost == "www.google.com" || fullHost == "m.google.com") {
-                val path = uri.path?.lowercase(Locale.US) ?: ""
-                val tbm = uri.getQueryParameter("tbm")?.lowercase(Locale.US) ?: ""
-                val udm = uri.getQueryParameter("udm")?.lowercase(Locale.US) ?: ""
-                // Block Google Video (tbm=vid / udm=7) and Google Shopping (tbm=shop / udm=28)
-                if (tbm == "vid" || tbm == "shop" || udm == "7" || udm == "28") {
-                    return StudyUrlVerdict.Blocked(
-                        originalInput = trimmed,
-                        host = fullHost,
-                        category = "Video & Shopping Tab Blocked",
-                        reason = "Video and Shopping search tabs are blocked in Focus Study Browser."
-                    )
-                }
-                if (path.isEmpty() || path == "/" || path.startsWith("/search") || path.startsWith("/url")) {
-                    // Enforce SafeSearch active on Google search URLs
-                    val safeParam = uri.getQueryParameter("safe")
-                    val enforcedUrl = if (path.startsWith("/search") && safeParam != "active") {
-                        uri.buildUpon().appendQueryParameter("safe", "active").build().toString()
-                    } else {
-                        trimmed
-                    }
-                    return StudyUrlVerdict.Allowed(enforcedUrl, fullHost)
-                }
-            }
-            if (isSubResource) {
-                return StudyUrlVerdict.Allowed(trimmed, fullHost)
-            }
-        }
-
-        // 7. Check curated Allowed Study Domains & trusted static CDNs
-        if (matchesDomainSet(rawHost, ALLOWED_STUDY_DOMAINS) ||
-            matchesDomainSet(rawHost, ALLOWED_STATIC_ASSET_CDNS)
         ) {
-            return StudyUrlVerdict.Allowed(trimmed, rawHost)
+            return StudyUrlVerdict.Blocked(
+                originalInput = trimmed,
+                host = rawHost,
+                category = "Only Google Search Allowed",
+                reason = "Focus Study Browser exclusively uses Google SafeSearch for study queries."
+            )
         }
 
-        // 8. Default strict allow-only policy: block any unverified / distracting website
-        return StudyUrlVerdict.Blocked(
-            originalInput = trimmed,
-            host = rawHost,
-            category = "Non-Study Website Blocked",
-            reason = "Focus Study Browser operates in strict Study-Only mode. \"$rawHost\" is not on the verified study & academic allowlist."
-        )
+        // 6. Passed all Adult, Gaming, Social, Streaming, Shopping & Distraction filters -> Allowed HTTPS study page
+        return StudyUrlVerdict.Allowed(httpsUrl, rawHost)
     }
 
-    private fun isAcademicOrUniversityTld(host: String): Boolean {
-        return host.endsWith(".edu") ||
-            host.contains(".edu.") ||
-            host.endsWith(".ac.uk") ||
-            host.endsWith(".ac.in") ||
-            host.endsWith(".ac.jp") ||
-            host.endsWith(".ac.kr") ||
-            host.endsWith(".ac.nz") ||
-            host.endsWith(".ac.za") ||
-            host.endsWith(".edu.au") ||
-            host.endsWith(".edu.sg") ||
-            host.endsWith(".edu.cn") ||
-            host.endsWith(".edu.hk") ||
-            host.endsWith(".edu.tw") ||
-            host.endsWith(".edu.my") ||
-            host.endsWith(".edu.ph") ||
-            host.endsWith(".edu.br") ||
-            host.endsWith(".edu.mx") ||
-            host.endsWith(".edu.co") ||
-            host.endsWith(".edu.ar") ||
-            host.endsWith(".edu.tr") ||
-            host.endsWith(".edu.pl") ||
-            host.endsWith(".edu.eg") ||
-            host.endsWith(".gov") ||
-            host.endsWith(".gov.uk") ||
-            host.endsWith(".gov.in")
+    /**
+     * Format a clean display string for the top search/address bar so Google Search URLs show
+     * the search query or clean domain instead of long tracking parameters.
+     */
+    fun formatCleanDisplayAddress(url: String): String {
+        val trimmed = url.trim()
+        if (trimmed.isEmpty() || trimmed == "about:blank") return ""
+        return try {
+            val uri = Uri.parse(trimmed)
+            val host = uri.host?.lowercase(Locale.US)?.removePrefix("www.") ?: ""
+            if (isGoogleHost(host)) {
+                val q = uri.getQueryParameter("q")
+                if (!q.isNullOrBlank()) {
+                    q
+                } else {
+                    ""
+                }
+            } else {
+                trimmed
+            }
+        } catch (_: Exception) {
+            trimmed
+        }
+    }
+
+    private fun isGoogleHost(rawHost: String): Boolean {
+        return rawHost == "google.com" ||
+            rawHost.endsWith(".google.com") ||
+            rawHost.startsWith("google.co.") ||
+            rawHost.contains(".google.co.") ||
+            rawHost.startsWith("google.com.") ||
+            rawHost.contains(".google.com.") ||
+            rawHost == "gstatic.com" ||
+            rawHost.endsWith(".gstatic.com") ||
+            rawHost == "googleapis.com" ||
+            rawHost.endsWith(".googleapis.com") ||
+            rawHost == "googleusercontent.com" ||
+            rawHost.endsWith(".googleusercontent.com")
     }
 
     private fun matchesDomainSet(host: String, domainSet: Set<String>): Boolean {
         if (domainSet.contains(host)) return true
         for (domain in domainSet) {
-            if (host == domain || host.endsWith(".$domain")) {
+            val cleanDomain = domain.lowercase(Locale.US)
+            if (host == cleanDomain || host.endsWith(".$cleanDomain")) {
                 return true
             }
         }
@@ -576,8 +501,7 @@ object StudyBrowserFilter {
     private fun findMatchingKeyword(lowerText: String, keywords: Set<String>): String? {
         for (kw in keywords) {
             val cleanKw = kw.lowercase(Locale.US)
-            if (cleanKw.length <= 3) {
-                // Match short tokens like "xxx" or "sex" on word/host boundaries
+            if (cleanKw.length <= 4 && !cleanKw.contains('.')) {
                 val regex = Regex("(^|[^a-z0-9])${Regex.escape(cleanKw)}([^a-z0-9]|$)")
                 if (regex.containsMatchIn(lowerText)) {
                     return cleanKw

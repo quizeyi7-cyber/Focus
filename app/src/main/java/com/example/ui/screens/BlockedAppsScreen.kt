@@ -336,12 +336,11 @@ fun BlockedAppsScreen(
                         }
                     }
 
-                    // Built-in Study Browser Active Banner (external browsers always blocked)
+                    // Built-in Google Study Browser Status Banner (external browsers always blocked)
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(16.dp))
-                            .clickable(onClick = onOpenStudyBrowser)
                             .testTag("shield_built_in_study_browser_banner"),
                         shape = RoundedCornerShape(16.dp),
                         color = palette.emeraldContainer.copy(alpha = 0.68f),
@@ -360,7 +359,7 @@ fun BlockedAppsScreen(
                             Spacer(modifier = Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Built-in Focus Study Browser Active",
+                                    text = "Google Study Browser Enabled in Focus Mode",
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold,
                                     color = palette.inkPrimary
@@ -371,12 +370,6 @@ fun BlockedAppsScreen(
                                     color = palette.inkSecondary
                                 )
                             }
-                            Text(
-                                text = "Open",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = palette.emerald
-                            )
                         }
                     }
 

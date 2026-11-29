@@ -70,13 +70,22 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `study browser filter blocks adult gaming and social sites and allows study domains`() {
-        // Adult & Porn sites must be strictly blocked
+    fun `study browser filter uses google search and blocks adult gaming and social sites`() {
+        // Search queries route to Google Search with SafeSearch enforced
+        val searchVerdict = StudyBrowserFilter.evaluateInputOrUrl("quantum mechanics lecture notes")
+        assertTrue(searchVerdict is StudyUrlVerdict.Allowed)
+        val searchAllowed = searchVerdict as StudyUrlVerdict.Allowed
+        assertEquals("www.google.com", searchAllowed.host)
+        assertTrue(searchAllowed.normalizedUrl.startsWith("https://www.google.com/search?q="))
+        assertTrue(searchAllowed.normalizedUrl.contains("safe=active"))
+
+        // Adult & Porn sites and queries must be strictly blocked
         assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://www.pornhub.com") is StudyUrlVerdict.Blocked)
         assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://xvideos.com/video") is StudyUrlVerdict.Blocked)
         assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://onlyfans.com") is StudyUrlVerdict.Blocked)
+        assertTrue(StudyBrowserFilter.evaluateInputOrUrl("free porn videos") is StudyUrlVerdict.Blocked)
 
-        // Gaming sites must be strictly blocked
+        // Gaming sites and queries must be strictly blocked
         assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://www.roblox.com") is StudyUrlVerdict.Blocked)
         assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://poki.com") is StudyUrlVerdict.Blocked)
         assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://store.steampowered.com") is StudyUrlVerdict.Blocked)
@@ -88,6 +97,13 @@ class ExampleRobolectricTest {
         assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://www.instagram.com") is StudyUrlVerdict.Blocked)
         assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://www.netflix.com") is StudyUrlVerdict.Blocked)
 
+        // Google redirect URLs pointing to blocked sites must be caught and blocked
+        assertTrue(
+            StudyBrowserFilter.evaluateNavigationUrl(
+                "https://www.google.com/url?q=https://www.youtube.com/watch?v=123"
+            ) is StudyUrlVerdict.Blocked
+        )
+
         // Study & academic sites must be allowed
         assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://en.wikipedia.org/wiki/Calculus") is StudyUrlVerdict.Allowed)
         assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://www.khanacademy.org/math") is StudyUrlVerdict.Allowed)
@@ -95,6 +111,14 @@ class ExampleRobolectricTest {
         assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://ocw.mit.edu") is StudyUrlVerdict.Allowed)
         assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://arxiv.org/abs/2301.00001") is StudyUrlVerdict.Allowed)
         assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://developer.mozilla.org/en-US/docs/Web") is StudyUrlVerdict.Allowed)
+
+        // Cleartext http:// navigation URLs must automatically upgrade to https://
+        val upgradedVerdict = StudyBrowserFilter.evaluateNavigationUrl("http://en.wikipedia.org/wiki/Physics")
+        assertTrue(upgradedVerdict is StudyUrlVerdict.Allowed)
+        assertEquals(
+            "https://en.wikipedia.org/wiki/Physics",
+            (upgradedVerdict as StudyUrlVerdict.Allowed).normalizedUrl
+        )
     }
 
     @Test

@@ -26,13 +26,11 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FactCheck
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.QueryStats
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.rounded.FactCheck
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.QueryStats
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
@@ -71,7 +69,6 @@ import com.example.ui.screens.FocusSanctuaryScreen
 import com.example.ui.screens.InsightsScreen
 import com.example.ui.screens.OnboardingScreen
 import com.example.ui.screens.SettingsScreen
-import com.example.ui.screens.StudyBrowserScreen
 import com.example.ui.screens.TasksScreen
 import com.example.ui.theme.FocusTheme
 import com.example.ui.theme.LocalFocusPalette
@@ -365,7 +362,6 @@ private fun FocusAppRoot(
             listOf(
                 Triple(MainTab.FOCUS, "Focus", Icons.Rounded.Home to Icons.Outlined.Home),
                 Triple(MainTab.TASKS, "Tasks", Icons.Rounded.FactCheck to Icons.Outlined.FactCheck),
-                Triple(MainTab.BROWSER, "Study Web", Icons.Rounded.Public to Icons.Outlined.Public),
                 Triple(MainTab.INSIGHTS, "Insights", Icons.Rounded.QueryStats to Icons.Outlined.QueryStats),
                 Triple(MainTab.APPS, "Shield", Icons.Rounded.Shield to Icons.Outlined.Shield),
                 Triple(MainTab.SETTINGS, "Settings", Icons.Rounded.Settings to Icons.Outlined.Settings)
@@ -451,7 +447,7 @@ private fun FocusAppRoot(
                                     )
                             )
                             val fontScale = LocalDensity.current.fontScale
-                            val navLabelFontSize = (10.5f / fontScale.coerceAtLeast(1f)).coerceIn(8.8f, 10.5f).sp
+                            val navLabelFontSize = (11.5f / fontScale.coerceAtLeast(1f)).coerceIn(9.2f, 11.5f).sp
                             NavigationBar(
                                 containerColor = palette.navBarSurface,
                                 tonalElevation = 0.dp
@@ -552,10 +548,6 @@ private fun FocusAppTabContent(
                 onFocusTask = viewModel::launchFocusForTask
             )
 
-            MainTab.BROWSER -> StudyBrowserScreen(
-                initialUrl = uiState.studyBrowserInitialUrl
-            )
-
             MainTab.INSIGHTS -> InsightsScreen(
                 sessions = recentSessions,
                 tasks = tasks,
@@ -573,8 +565,7 @@ private fun FocusAppTabContent(
                 onSearchQueryChange = viewModel::setAppSearchQuery,
                 onCategoryFilterChange = viewModel::setAppCategoryFilter,
                 onStatusFilterChange = viewModel::setAppStatusFilter,
-                onOpenSettingsTab = { viewModel.selectTab(MainTab.SETTINGS) },
-                onOpenStudyBrowser = { viewModel.openStudyBrowser() }
+                onOpenSettingsTab = { viewModel.selectTab(MainTab.SETTINGS) }
             )
 
             MainTab.SETTINGS -> SettingsScreen(

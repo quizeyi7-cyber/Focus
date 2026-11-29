@@ -228,19 +228,11 @@ object FocusOverlayController {
     }
 
     /**
-     * Terminates background/freeform processes for a blocked package so minimized pop-up windows
-     * cannot stay alive floating over Focus.
+     * Full-screen re-anchoring brings Focus to the foreground without requiring background process termination permissions.
      */
+    @Suppress("UNUSED_PARAMETER")
     fun killDisallowedBackgroundProcess(context: Context, pkg: String?) {
-        if (pkg.isNullOrBlank() || pkg == context.packageName || pkg == "android" || pkg == "com.android.systemui") {
-            return
-        }
-        if (FocusLockStore.isCallOrKeyboardPackage(pkg)) return
-        try {
-            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-            am?.killBackgroundProcesses(pkg)
-        } catch (_: Exception) {
-        }
+        // Handled cleanly via full-screen Focus activity re-anchoring
     }
 
     /**

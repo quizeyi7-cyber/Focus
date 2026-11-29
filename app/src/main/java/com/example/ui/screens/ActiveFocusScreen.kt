@@ -148,11 +148,11 @@ fun ActiveFocusScreen(
     val activeTaskList = remember(tasks) { tasks.filter { !it.isCompleted }.take(3) }
     val hasDialer = remember(context) { PermissionHelper.hasDialerApp(context) }
 
-    // Always include Study Browser + Phone (if device has dialer) + user-allowed study apps
+    // Always include Google Study Browser + Phone (if device has dialer) + user-allowed study apps
     val studyBrowserVirtualApp = remember {
         InstalledAppInfo(
             packageName = STUDY_BROWSER_SLOT_PKG,
-            label = "Study Web",
+            label = "Google Study",
             category = "Study",
             isAllowed = true
         )
@@ -695,7 +695,7 @@ private fun AllowedStudyBrowserGridTile(
         }
         Spacer(modifier = Modifier.height(5.dp))
         Text(
-            text = "Study Web",
+            text = "Google Study",
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.SemiBold,
             color = palette.inkPrimary,

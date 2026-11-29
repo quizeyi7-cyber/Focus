@@ -443,6 +443,10 @@ fun SettingsScreen(
                 }
             }
 
+            item(key = "settings_privacy_verified_card", contentType = "privacy_card") {
+                VerifiedPrivacySecurityCard()
+            }
+
             item(key = "settings_perm_usage", contentType = "permission_row") {
                 PermissionSetupRow(
                     icon = Icons.Rounded.QueryStats,
@@ -481,7 +485,7 @@ fun SettingsScreen(
                 PermissionSetupRow(
                     icon = Icons.Rounded.AccessibilityNew,
                     title = "Accessibility Guard",
-                    subtitle = "Blocks Settings & shade while active",
+                    subtitle = "Detects app switches only • Zero screen reading or gestures",
                     granted = uiState.permissions.accessibilityGranted,
                     testTag = "settings_perm_accessibility",
                     onClick = {

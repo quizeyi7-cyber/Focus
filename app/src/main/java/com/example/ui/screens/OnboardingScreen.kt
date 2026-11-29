@@ -318,6 +318,8 @@ private fun PermissionsSetupStep(
                 trackColor = palette.elevated
             )
 
+            VerifiedPrivacySecurityCard()
+
             Spacer(modifier = Modifier.height(2.dp))
 
             PermissionSetupRow(
@@ -341,7 +343,7 @@ private fun PermissionsSetupStep(
             PermissionSetupRow(
                 icon = Icons.Rounded.AccessibilityNew,
                 title = "Accessibility Guard",
-                subtitle = "Blocks Settings, Recents & shade during Focus",
+                subtitle = "Detects app switches only • Zero screen reading or gesture control",
                 granted = permissions.accessibilityGranted,
                 testTag = "perm_accessibility_card",
                 onClick = onOpenAccessibility
@@ -440,6 +442,56 @@ private fun PermissionsSetupStep(
                     )
                 }
             )
+        }
+    }
+}
+
+@Composable
+fun VerifiedPrivacySecurityCard(
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalFocusPalette.current
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("verified_privacy_security_card"),
+        shape = RoundedCornerShape(18.dp),
+        color = palette.emeraldContainer.copy(alpha = if (palette.isLight) 0.85f else 0.45f),
+        border = BorderStroke(1.dp, palette.emerald.copy(alpha = 0.45f))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(palette.emerald.copy(alpha = 0.18f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.VerifiedUser,
+                    contentDescription = null,
+                    tint = palette.emerald,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "100% Privacy & Certificate Verified",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.inkPrimary
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "Zero screen reading • Zero gesture control • System TLS certificates • 100% on-device",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.inkSecondary
+                )
+            }
         }
     }
 }

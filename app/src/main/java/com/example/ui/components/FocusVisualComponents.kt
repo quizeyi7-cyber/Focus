@@ -826,10 +826,6 @@ fun FocusGradientButton(
     Box(
         modifier = modifier
             .heightIn(min = 54.dp)
-            .iosSpringClick(enabled = enabled, pressedScale = 0.97f) {
-                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                onClick()
-            }
             .clip(shape)
             .background(brush)
             .border(
@@ -846,6 +842,10 @@ fun FocusGradientButton(
                 },
                 shape = shape
             )
+            .iosSpringClick(enabled = enabled, pressedScale = 0.97f) {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                onClick()
+            }
             .padding(horizontal = 20.dp, vertical = 14.dp),
         contentAlignment = Alignment.Center
     ) {
