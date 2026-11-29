@@ -10,6 +10,9 @@ on:
 permissions:
   contents: read
 
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+
 jobs:
   build:
     name: Build & Package Focus APK
@@ -19,30 +22,28 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@v4
 
+      - name: Make Gradle Wrapper Executable
+        run: chmod +x gradlew
+
       - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           java-version: '21'
           distribution: 'temurin'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          accept-android-sdk-licenses: true
-          packages: 'platform-tools'
-
-      - name: Install Android 36.1 SDK & Accept All Licenses
+      - name: Set up Android SDK & Install Android 36.1 Platform
         run: |
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
-          SDKMANAGER="$(command -v sdkmanager || find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1)"
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          SDKMANAGER="$(command -v sdkmanager || find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1)"
           if [ -n "$SDKMANAGER" ]; then
             yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
-            "$SDKMANAGER" --install "platforms;android-36" "build-tools;36.0.0"
+            "$SDKMANAGER" --install "platform-tools" "platforms;android-36" "build-tools;36.0.0"
             "$SDKMANAGER" --install "platforms;android-36.1" || true
             yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
           else
-            echo "Warning: sdkmanager not found under $ANDROID_HOME"
+            echo "Warning: sdkmanager not found under $SDK_ROOT"
           fi
 
       - name: Automate Keystore & Environment Restoration

@@ -450,6 +450,7 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
         // Offload ForegroundService, Home Launcher component enable & AlarmManager binder IPC off the main thread
         viewModelScope.launch(Dispatchers.IO) {
             PermissionHelper.setFocusHomeLauncherEnabled(appContext, enabled = true)
+            com.example.system.FocusGuardAccessibilityService.activeInstance?.activateForSession()
             FocusMonitorService.start(appContext)
             FocusWatchdogReceiver.scheduleNext(appContext)
         }
@@ -557,7 +558,8 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
 
-        FocusOverlayController.dismiss(appContext)
+        FocusOverlayController.forceRemoveAnchor(appContext)
+        com.example.system.FocusGuardAccessibilityService.activeInstance?.enterDormantMode()
 
         viewModelScope.launch(Dispatchers.IO) {
             FocusWatchdogReceiver.cancel(appContext)
@@ -770,6 +772,7 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
                 } else {
                     repository.lockStore.stopFocusSession()
                     FocusOverlayController.forceRemoveAnchor(appContext)
+                    com.example.system.FocusGuardAccessibilityService.activeInstance?.enterDormantMode()
                     if (wasActive && previousSession != null) {
                         val completedMin = (previousSession.totalDurationMs / 60_000L).toInt().coerceAtLeast(1)
                         _uiState.update {
@@ -804,7 +807,7 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
                             }
                             FocusWatchdogReceiver.cancel(appContext)
                             FocusMonitorService.turnOffDoNotDisturb(appContext)
-                            FocusMonitorService.stopIfInactive(appContext)
+                            FocusMonitorService.stop(appContext)
                         }
                     } else {
                         _uiState.update {
@@ -819,7 +822,7 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
                             PermissionHelper.setFocusHomeLauncherEnabled(appContext, enabled = false)
                             FocusWatchdogReceiver.cancel(appContext)
                             FocusMonitorService.turnOffDoNotDisturb(appContext)
-                            FocusMonitorService.stopIfInactive(appContext)
+                            FocusMonitorService.stop(appContext)
                         }
                     }
                     break

@@ -17,14 +17,25 @@ sealed class StudyUrlVerdict {
 /**
  * Fast, zero-lag Study-Only Web Filter powered exclusively by Google Search (with SafeSearch enforced):
  * 1. Default homepage and sole search engine is Google Search (`https://www.google.com/?safe=active`).
- * 2. Strictly blocks all Adult, Porn, NSFW, Erotic, Cam, Dating, and Gambling websites and search queries.
- * 3. Strictly blocks all Gaming, Online Games, Game Portals, Esports, and Game Store websites and search queries.
- * 4. Strictly blocks all Social Media, Video/Movie/Anime/Music Streaming, Shopping, Memes, Chat, and distracting websites.
- * 5. Allows Google Search (`safe=active`) and legitimate study, academic, educational, coding, science, and reference websites.
+ * 2. Strictly blocks all non-Google search engines (Bing, DuckDuckGo, Yahoo, Yandex, Baidu, Brave Search, etc.).
+ * 3. Strictly blocks all Adult, Porn, NSFW, Erotic, Cam, Dating, and Gambling websites and search queries.
+ * 4. Strictly blocks all Gaming, Online Games, Game Portals, Esports, and Game Store websites and search queries.
+ * 5. Strictly blocks all Social Media, Video/Movie/Anime/Music Streaming, Shopping, Memes, Chat, and distracting websites.
+ * 6. Allows Google Search (`safe=active`) and legitimate study, academic, educational, coding, science, and reference websites.
  */
 object StudyBrowserFilter {
 
     const val DEFAULT_HOME_URL = "https://www.google.com/?safe=active"
+
+    // Strictly blocked non-Google search engines (only Google Search is allowed)
+    private val NON_GOOGLE_SEARCH_ENGINES = setOf(
+        "bing.com", "yahoo.com", "search.yahoo.com", "duckduckgo.com", "ddg.gg",
+        "yandex.com", "yandex.ru", "baidu.com", "ask.com", "aol.com", "ecosia.org",
+        "brave.com", "search.brave.com", "qwant.com", "startpage.com", "searx.space",
+        "you.com", "perplexity.ai", "dogpile.com", "swisscows.com", "mojeek.com",
+        "kagi.com", "naver.com", "daum.net", "sogou.com", "so.com", "seznam.cz",
+        "rambler.ru", "mail.ru", "metacrawler.com", "webcrawler.com", "lycos.com"
+    )
 
     // Strictly blocked Adult, NSFW, Pornography, Gambling & Dating tokens (checked across host, path & query)
     private val ADULT_AND_GAMBLING_KEYWORDS = setOf(
@@ -56,7 +67,7 @@ object StudyBrowserFilter {
         "callofduty", "apexlegends", "dota2", "counter-strike", "csgo", "overwatch",
         "clashofclans", "clashroyale", "brawlstars", "supercell", "zynga", "king.com",
         "candycru", "agar.io", "slither.io", "krunker.io", "shellshock.io", "diep.io",
-        "paper-io", "1v1.lol", "now.gg", "geforcenow", "xboxcloud", "Boosteroid",
+        "paper-io", "1v1.lol", "now.gg", "geforcenow", "xboxcloud", "boosteroid",
         "ign.com", "gamespot", "kotaku", "polygon.com", "pcgamer", "eurogamer",
         "rockpapershotgun", "destructoid", "gamefaqs", "nexusmods", "curseforge",
         "aternos", "speedrun.com", "hltv.org", "liquipedia", "op.gg", "u.gg",
@@ -87,7 +98,7 @@ object StudyBrowserFilter {
         "imdb.com", "rottentomatoes.com", "metacritic.com", "letterboxd.com", "boxofficemojo.com",
         "espn.com", "espncricinfo.com", "cricbuzz.com", "bleacherreport.com", "goal.com",
         "skysports.com", "cbssports.com", "nbcsports.com", "nba.com", "nfl.com",
-        "mlb.com", "fifa.com", "uefa.com", "iplT20.com", "flashscore.com", "sofascore.com",
+        "mlb.com", "fifa.com", "uefa.com", "iplt20.com", "flashscore.com", "sofascore.com",
         "amazon.com", "amazon.in", "amazon.co.uk", "ebay.com", "aliexpress.com",
         "temu.com", "shein.com", "flipkart.com", "myntra.com", "ajio.com", "meesho.com",
         "walmart.com", "target.com", "bestbuy.com", "etsy.com", "wish.com", "lazada.com",
@@ -95,7 +106,7 @@ object StudyBrowserFilter {
         "whatsapp.com", "web.whatsapp.com", "telegram.org", "web.telegram.org",
         "signal.org", "wechat.com", "line.me", "viber.com", "kik.com", "omegle.com",
         "monkey.app", "chatroulette.com", "emeraldchat.com", "mastodon.social", "bsky.app",
-        "VK.com", "ok.ru", "weibo.com", "douyin.com", "xiaohongshu.com"
+        "vk.com", "ok.ru", "weibo.com", "douyin.com", "xiaohongshu.com"
     )
 
     // Blocked search phrases in Google Search queries
@@ -196,8 +207,8 @@ object StudyBrowserFilter {
             return StudyUrlVerdict.Blocked(
                 originalInput = trimmed,
                 host = extractHostFast(trimmed).ifBlank { "Blocked Search" },
-                category = "Adult & Restricted Content Blocked",
-                reason = "Adult sites, NSFW content, dating, and gambling ($matchedAdult) are permanently blocked."
+                category = "Adult Content Blocked",
+                reason = "Adult, NSFW, dating, and gambling content ($matchedAdult) is blocked."
             )
         }
 
@@ -222,7 +233,7 @@ object StudyBrowserFilter {
             if (matchedDistraction != null) {
                 return StudyUrlVerdict.Blocked(
                     originalInput = trimmed,
-                    host = "Google Study Filter",
+                    host = "Google Search",
                     category = "Distracting Search Blocked",
                     reason = "Non-study entertainment searches ($matchedDistraction) are blocked during Focus Mode."
                 )
@@ -275,7 +286,7 @@ object StudyBrowserFilter {
                 originalInput = trimmed,
                 host = scheme,
                 category = "External App Link Blocked",
-                reason = "External app deep links are blocked during Focus Mode."
+                reason = "External app links are disabled during Focus Mode."
             )
         }
 
@@ -297,19 +308,20 @@ object StudyBrowserFilter {
             )
         }
 
-        // For sub-resources (CSS, JS, images, fonts, XHR), only block if the sub-resource host
-        // itself is an adult, gaming, or social/streaming domain. Never break page assets!
+        // For sub-resources (CSS, JS, images, fonts, XHR, iframes), block if the sub-resource host
+        // is an adult, gaming, social/streaming, or non-Google search engine domain.
         if (isSubResource) {
             if (ADULT_AND_GAMBLING_TLDS.any { rawHost.endsWith(it) } ||
                 matchesDomainSet(rawHost, SOCIAL_AND_ENTERTAINMENT_DOMAINS) ||
+                matchesDomainSet(rawHost, NON_GOOGLE_SEARCH_ENGINES) ||
                 findMatchingKeyword(rawHost, ADULT_AND_GAMBLING_KEYWORDS) != null ||
                 findMatchingKeyword(rawHost, GAMING_KEYWORDS) != null
             ) {
                 return StudyUrlVerdict.Blocked(
                     originalInput = trimmed,
                     host = rawHost,
-                    category = "Blocked Embed",
-                    reason = "Distracting or restricted embedded content is blocked."
+                    category = "Blocked Content",
+                    reason = "Distracting or restricted content is blocked."
                 )
             }
             return StudyUrlVerdict.Allowed(trimmed, rawHost)
@@ -319,9 +331,12 @@ object StudyBrowserFilter {
         if (isGoogleHost(rawHost)) {
             val path = uri.path?.lowercase(Locale.US) ?: ""
 
-            // Unwrap Google redirect URLs (/url?q=... or /url?url=...) so we inspect the true destination site!
-            if (path == "/url" || path.startsWith("/url/")) {
-                val targetParam = uri.getQueryParameter("q") ?: uri.getQueryParameter("url")
+            // Unwrap Google redirect URLs (/url?q=..., /url?url=..., /imgres?imgurl=...) so we inspect the true destination site!
+            if (path == "/url" || path.startsWith("/url/") || path.startsWith("/imgres")) {
+                val targetParam = uri.getQueryParameter("q")
+                    ?: uri.getQueryParameter("url")
+                    ?: uri.getQueryParameter("imgrefurl")
+                    ?: uri.getQueryParameter("imgurl")
                 if (!targetParam.isNullOrBlank() &&
                     (targetParam.startsWith("http://", ignoreCase = true) ||
                         targetParam.startsWith("https://", ignoreCase = true))
@@ -349,16 +364,16 @@ object StudyBrowserFilter {
                 if (adultInQuery != null) {
                     return StudyUrlVerdict.Blocked(
                         originalInput = searchQuery,
-                        host = "Google Search Filter",
+                        host = "Google Search",
                         category = "Adult Search Blocked",
-                        reason = "Searches for adult, NSFW, or gambling content ($adultInQuery) are strictly blocked."
+                        reason = "Searches for adult, NSFW, or gambling content ($adultInQuery) are blocked."
                     )
                 }
                 val gamingInQuery = findMatchingKeyword(searchQuery, GAMING_KEYWORDS)
                 if (gamingInQuery != null) {
                     return StudyUrlVerdict.Blocked(
                         originalInput = searchQuery,
-                        host = "Google Search Filter",
+                        host = "Google Search",
                         category = "Gaming Search Blocked",
                         reason = "Searches for gaming or online games ($gamingInQuery) are blocked during Focus Mode."
                     )
@@ -367,7 +382,7 @@ object StudyBrowserFilter {
                 if (distractionInQuery != null) {
                     return StudyUrlVerdict.Blocked(
                         originalInput = searchQuery,
-                        host = "Google Search Filter",
+                        host = "Google Search",
                         category = "Distracting Search Blocked",
                         reason = "Searches for social media, movies, or entertainment ($distractionInQuery) are blocked."
                     )
@@ -391,8 +406,8 @@ object StudyBrowserFilter {
             return StudyUrlVerdict.Blocked(
                 originalInput = trimmed,
                 host = rawHost,
-                category = "Adult & Restricted Site Blocked",
-                reason = "Adult, NSFW, dating, and gambling websites ($rawHost) are strictly blocked."
+                category = "Adult Site Blocked",
+                reason = "Adult, NSFW, dating, and gambling websites ($rawHost) are blocked."
             )
         }
         val adultMatch = findMatchingKeyword(hostAndPathLower, ADULT_AND_GAMBLING_KEYWORDS)
@@ -400,8 +415,8 @@ object StudyBrowserFilter {
             return StudyUrlVerdict.Blocked(
                 originalInput = trimmed,
                 host = rawHost,
-                category = "Adult & Restricted Site Blocked",
-                reason = "Adult, NSFW, dating, and gambling content ($rawHost) is strictly blocked."
+                category = "Adult Site Blocked",
+                reason = "Adult, NSFW, dating, and gambling content ($rawHost) is blocked."
             )
         }
 
@@ -422,24 +437,17 @@ object StudyBrowserFilter {
                 originalInput = trimmed,
                 host = rawHost,
                 category = "Distracting Site Blocked",
-                reason = "Social media, video streaming, shopping, and entertainment sites ($rawHost) are blocked during Focus Mode."
+                reason = "Social media, video streaming, shopping, and entertainment sites ($rawHost) are blocked."
             )
         }
 
         // 5. Block other search engines so only Google Search (with enforced SafeSearch) is used
-        if (matchesDomainSet(
-                rawHost,
-                setOf(
-                    "bing.com", "yahoo.com", "duckduckgo.com", "yandex.com", "yandex.ru",
-                    "baidu.com", "ask.com", "aol.com", "ecosia.org", "brave.com", "qwant.com"
-                )
-            )
-        ) {
+        if (matchesDomainSet(rawHost, NON_GOOGLE_SEARCH_ENGINES)) {
             return StudyUrlVerdict.Blocked(
                 originalInput = trimmed,
                 host = rawHost,
                 category = "Only Google Search Allowed",
-                reason = "Focus Study Browser exclusively uses Google SafeSearch for study queries."
+                reason = "Only Google Search is enabled in Focus Mode."
             )
         }
 
@@ -448,8 +456,8 @@ object StudyBrowserFilter {
     }
 
     /**
-     * Format a clean display string for the top search/address bar so Google Search URLs show
-     * the search query or clean domain instead of long tracking parameters.
+     * Format a clean Chrome-style display string for the omnibox so Google Search URLs show
+     * the search query or clean URL instead of long tracking parameters.
      */
     fun formatCleanDisplayAddress(url: String): String {
         val trimmed = url.trim()

@@ -1,11 +1,7 @@
 package com.example.data
 
-import androidx.room.Entity
-import androidx.room.PrimaryKey
-
-@Entity(tableName = "study_tasks")
 data class StudyTask(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val id: Long = 0,
     val title: String,
     val subject: String = "General",
     val estimatedPomodoros: Int = 2,
@@ -15,9 +11,8 @@ data class StudyTask(
     val createdAt: Long = System.currentTimeMillis()
 )
 
-@Entity(tableName = "focus_session_logs")
 data class FocusSessionLog(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val id: Long = 0,
     val taskTitle: String,
     val plannedDurationMinutes: Int,
     val actualDurationMinutes: Int,
@@ -28,9 +23,8 @@ data class FocusSessionLog(
     val endedAt: Long
 )
 
-@Entity(tableName = "blocked_apps")
 data class BlockedAppEntity(
-    @PrimaryKey val packageName: String,
+    val packageName: String,
     val appName: String,
     val isBlocked: Boolean = true,
     val isWhitelistedForStudy: Boolean = false

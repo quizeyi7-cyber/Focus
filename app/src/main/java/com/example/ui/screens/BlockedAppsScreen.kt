@@ -336,43 +336,6 @@ fun BlockedAppsScreen(
                         }
                     }
 
-                    // Built-in Google Study Browser Status Banner (external browsers always blocked)
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .testTag("shield_built_in_study_browser_banner"),
-                        shape = RoundedCornerShape(16.dp),
-                        color = palette.emeraldContainer.copy(alpha = 0.68f),
-                        border = BorderStroke(1.dp, palette.emerald.copy(alpha = 0.45f))
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.CheckCircle,
-                                contentDescription = null,
-                                tint = palette.emerald,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Google Study Browser Enabled in Focus Mode",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = palette.inkPrimary
-                                )
-                                Text(
-                                    text = "Other browsers are blocked • Adult, gaming & social sites filtered",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = palette.inkSecondary
-                                )
-                            }
-                        }
-                    }
-
                     // 1-Tap Bulk Action Pill (disabled for Browser category since external browsers are permanently blocked)
                     if (uiState.selectedAppCategory != "All" &&
                         uiState.selectedAppCategory != "Browser" &&

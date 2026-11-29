@@ -133,9 +133,8 @@ class MainActivity : ComponentActivity() {
                     uiState = uiState,
                     viewModel = viewModel,
                     onExitWhenIdle = {
-                        if (!viewModel.repository.lockStore.isSessionActive()) {
-                            PermissionHelper.setFocusHomeLauncherEnabled(applicationContext, enabled = false)
-                            finishAndRemoveTask()
+                        if (!viewModel.repository.lockStore.isSessionActiveFast()) {
+                            autoCloseBackgroundResourcesAndTask(finishTask = true)
                         }
                     }
                 )
@@ -175,7 +174,7 @@ class MainActivity : ComponentActivity() {
                 context = applicationContext,
                 launchSystemHome = true
             )
-            finish()
+            autoCloseBackgroundResourcesAndTask(finishTask = true)
             return true
         }
         return false
@@ -244,10 +243,19 @@ class MainActivity : ComponentActivity() {
         super.onStop()
         val store = viewModel.repository.lockStore
         if (!store.isSessionActiveFast()) {
-            // Zero background footprint & ensure Do Not Disturb is OFF when Focus mode is OFF
-            FocusWatchdogReceiver.cancel(applicationContext)
-            FocusMonitorService.stopIfInactive(applicationContext)
+            val isOpeningPermissionSettings =
+                PermissionHelper.isReturningFromExternalNavigation(windowMs = 45_000L)
+            val shouldCloseFromBackground = !isChangingConfigurations && !isOpeningPermissionSettings
+            autoCloseBackgroundResourcesAndTask(finishTask = shouldCloseFromBackground)
         }
+    }
+
+    override fun onDestroy() {
+        val store = viewModel.repository.lockStore
+        if (!store.isSessionActiveFast() && !isChangingConfigurations) {
+            autoCloseBackgroundResourcesAndTask(finishTask = false)
+        }
+        super.onDestroy()
     }
 
     override fun onTrimMemory(level: Int) {
@@ -281,6 +289,33 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 }, 110L)
+            }
+        } else if (!PermissionHelper.isReturningFromExternalNavigation(windowMs = 45_000L)) {
+            // Focus has ended and user is leaving/closing the app -> auto-close from background
+            autoCloseBackgroundResourcesAndTask(finishTask = true)
+        }
+    }
+
+    /**
+     * Stops all background services, alarms, overlays, and dormant listeners when Focus is inactive,
+     * and optionally removes the activity task from the background / Recents.
+     */
+    private fun autoCloseBackgroundResourcesAndTask(finishTask: Boolean) {
+        val appCtx = applicationContext
+        PermissionHelper.setFocusHomeLauncherEnabled(appCtx, enabled = false)
+        FocusOverlayController.forceRemoveAnchor(appCtx)
+        FocusWatchdogReceiver.cancel(appCtx)
+        com.example.system.FocusGuardAccessibilityService.activeInstance?.enterDormantMode()
+        FocusMonitorService.stop(appCtx)
+        AppIconCache.trim()
+        if (finishTask) {
+            FocusMonitorService.closeBackgroundAppTasks(appCtx)
+            if (!isFinishing) {
+                try {
+                    finishAndRemoveTask()
+                } catch (_: Exception) {
+                    finish()
+                }
             }
         }
     }

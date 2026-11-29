@@ -200,6 +200,7 @@ object PermissionHelper {
     }
 
     private const val HOME_LAUNCHER_ALIAS_CLASS = "com.example.FocusHomeLauncherAlias"
+    private const val STUDY_BROWSER_ALIAS_CLASS = "com.example.FocusStudyBrowserAlias"
 
     fun isFocusHomeLauncherAliasEnabled(context: Context): Boolean {
         return try {
@@ -212,28 +213,31 @@ object PermissionHelper {
     }
 
     /**
-     * Dynamically enables Focus as a Home Launcher (`CATEGORY_HOME`) ONLY while Focus Mode is active,
-     * and disables the alias when Focus Mode ends so Android automatically reverts to the System Home Launcher.
+     * Dynamically enables Focus as a Home Launcher (`CATEGORY_HOME`) and Study Browser (`FocusStudyBrowserAlias`)
+     * ONLY while Focus Mode is active, and disables both aliases when Focus Mode ends so Android
+     * automatically reverts to the System Home Launcher and normal browser.
      */
     fun setFocusHomeLauncherEnabled(context: Context, enabled: Boolean) {
-        try {
-            val pm = context.packageManager
-            val component = ComponentName(context.packageName, HOME_LAUNCHER_ALIAS_CLASS)
-            val desiredState = if (enabled) {
-                PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-            } else {
-                PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+        val pm = context.packageManager
+        val desiredState = if (enabled) {
+            PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+        } else {
+            PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+        }
+        for (aliasClass in arrayOf(HOME_LAUNCHER_ALIAS_CLASS, STUDY_BROWSER_ALIAS_CLASS)) {
+            try {
+                val component = ComponentName(context.packageName, aliasClass)
+                val currentState = pm.getComponentEnabledSetting(component)
+                if (currentState != desiredState) {
+                    pm.setComponentEnabledSetting(
+                        component,
+                        desiredState,
+                        PackageManager.DONT_KILL_APP
+                    )
+                    cachedHomeLaunchersAtElapsedMs = 0L
+                }
+            } catch (_: Exception) {
             }
-            val currentState = pm.getComponentEnabledSetting(component)
-            if (currentState != desiredState) {
-                pm.setComponentEnabledSetting(
-                    component,
-                    desiredState,
-                    PackageManager.DONT_KILL_APP
-                )
-                cachedHomeLaunchersAtElapsedMs = 0L
-            }
-        } catch (_: Exception) {
         }
     }
 

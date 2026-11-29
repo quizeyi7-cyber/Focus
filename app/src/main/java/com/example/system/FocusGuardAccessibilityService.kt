@@ -69,14 +69,31 @@ class FocusGuardAccessibilityService : AccessibilityService() {
 
     private fun syncPowerMode() {
         val active = if (::lockStore.isInitialized) lockStore.isSessionActive() else false
-        sessionActiveCached = active
         if (active) {
-            FocusOverlayController.ensureBalExemptionAnchor(this)
+            activateForSession()
         } else {
-            cachedHasDisallowedFloatingWindow = false
-            FocusOverlayController.dismiss(this)
+            enterDormantMode()
         }
-        applyPowerAwareServiceInfo(active)
+    }
+
+    /**
+     * Immediately wakes Accessibility monitoring for an active Focus session.
+     */
+    fun activateForSession() {
+        sessionActiveCached = true
+        FocusOverlayController.ensureBalExemptionAnchor(this)
+        applyPowerAwareServiceInfo(active = true)
+    }
+
+    /**
+     * Immediately places the Accessibility service into dormant 0-event mode and removes
+     * any overlay anchor when Focus mode ends or the app closes.
+     */
+    fun enterDormantMode() {
+        sessionActiveCached = false
+        cachedHasDisallowedFloatingWindow = false
+        FocusOverlayController.forceRemoveAnchor(this)
+        applyPowerAwareServiceInfo(active = false)
     }
 
     companion object {

@@ -112,6 +112,12 @@ class ExampleRobolectricTest {
         assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://arxiv.org/abs/2301.00001") is StudyUrlVerdict.Allowed)
         assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://developer.mozilla.org/en-US/docs/Web") is StudyUrlVerdict.Allowed)
 
+        // Non-Google search engines must be blocked (only Google Search is allowed)
+        assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://www.bing.com") is StudyUrlVerdict.Blocked)
+        assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://duckduckgo.com") is StudyUrlVerdict.Blocked)
+        assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://search.yahoo.com") is StudyUrlVerdict.Blocked)
+        assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://search.brave.com") is StudyUrlVerdict.Blocked)
+
         // Cleartext http:// navigation URLs must automatically upgrade to https://
         val upgradedVerdict = StudyBrowserFilter.evaluateNavigationUrl("http://en.wikipedia.org/wiki/Physics")
         assertTrue(upgradedVerdict is StudyUrlVerdict.Allowed)

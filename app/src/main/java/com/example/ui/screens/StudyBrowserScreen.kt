@@ -8,6 +8,7 @@ import android.webkit.CookieManager
 import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -46,9 +47,9 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -67,7 +68,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
@@ -84,14 +84,15 @@ import com.example.system.StudyBrowserFilter
 import com.example.system.StudyUrlVerdict
 import com.example.ui.components.FocusGradientButton
 import com.example.ui.components.GlassObsidianCard
-import com.example.ui.components.iosSpringClick
 import com.example.ui.theme.LocalFocusPalette
+import java.io.ByteArrayInputStream
 
 /**
- * Simple, Fast, Zero-Clutter Focus Study Browser:
- * - Powered exclusively by Google Search with SafeSearch (`safe=active`) enforced.
+ * Clean, Chrome-Style Focus Study Browser:
+ * - Single-row Chrome omnibox toolbar with Back, Forward, Google Home, and Pill Address/Search bar.
+ * - Exclusively uses Google Search (`https://www.google.com/?safe=active`).
  * - Available only during active Focus Mode.
- * - Blocks all Adult, Porn, NSFW, Gambling, Gaming, Social Media, Video Streaming, and Shopping sites.
+ * - Blocks all Adult, Porn, NSFW, Gambling, Gaming, Social Media, Video Streaming, Shopping, and non-Google search engines.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -188,278 +189,239 @@ fun StudyBrowserScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = if (isLargeScreen) 920.dp else 720.dp)
+                .widthIn(max = if (isLargeScreen) 960.dp else 720.dp)
         ) {
-            // Simple, Responsive Google Study Toolbar
+            // Single-Row Chrome-Style Omnibox Top Bar
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 color = palette.surface.copy(alpha = 0.98f),
-                border = BorderStroke(1.dp, palette.border.copy(alpha = 0.55f))
+                border = BorderStroke(1.dp, palette.border.copy(alpha = 0.45f))
             ) {
-                Column(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                        .heightIn(min = 54.dp)
+                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    // Exit Browser -> Return to Focus Timer
+                    if (onCloseOverlay != null) {
+                        IconButton(
+                            onClick = onCloseOverlay,
+                            modifier = Modifier
+                                .size(40.dp)
+                                .testTag("close_study_browser_overlay_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Back to Focus Timer",
+                                tint = palette.inkPrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+
+                    // Google Home Button
+                    IconButton(
+                        onClick = { loadGoogleHome() },
+                        modifier = Modifier
+                            .size(40.dp)
+                            .testTag("study_browser_home_button")
                     ) {
-                        // Return to Active Focus Timer Button
-                        if (onCloseOverlay != null) {
-                            Surface(
-                                modifier = Modifier
-                                    .height(42.dp)
-                                    .clip(RoundedCornerShape(13.dp))
-                                    .iosSpringClick(onClick = onCloseOverlay)
-                                    .testTag("close_study_browser_overlay_button"),
-                                shape = RoundedCornerShape(13.dp),
-                                color = palette.emeraldContainer.copy(alpha = 0.78f),
-                                border = BorderStroke(1.dp, palette.emerald.copy(alpha = 0.45f))
+                        Icon(
+                            imageVector = Icons.Rounded.Home,
+                            contentDescription = "Google Home",
+                            tint = palette.inkPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    // Chrome-Style Pill Omnibox (Search Google or type URL)
+                    val isShowingUrl = addressInput.startsWith("https://", ignoreCase = true)
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(42.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(palette.elevated)
+                            .border(
+                                width = 1.dp,
+                                color = if (isEditingAddress) palette.accent else palette.border.copy(alpha = 0.65f),
+                                shape = RoundedCornerShape(999.dp)
+                            )
+                            .padding(start = 12.dp, end = 6.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (isShowingUrl && !isEditingAddress) {
+                                    Icons.Rounded.Lock
+                                } else {
+                                    Icons.Rounded.Search
+                                },
+                                contentDescription = null,
+                                tint = if (isShowingUrl && !isEditingAddress) palette.emerald else palette.inkSecondary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Box(
+                                modifier = Modifier.weight(1f),
+                                contentAlignment = Alignment.CenterStart
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 11.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                if (addressInput.isEmpty()) {
+                                    Text(
+                                        text = "Search Google or type URL",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontSize = 14.sp,
+                                        color = palette.inkSubtle,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                BasicTextField(
+                                    value = addressInput,
+                                    onValueChange = { addressInput = it },
+                                    singleLine = true,
+                                    textStyle = TextStyle(
+                                        color = palette.inkPrimary,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Normal
+                                    ),
+                                    cursorBrush = SolidColor(palette.accent),
+                                    keyboardOptions = KeyboardOptions(
+                                        keyboardType = KeyboardType.Uri,
+                                        imeAction = ImeAction.Search
+                                    ),
+                                    keyboardActions = KeyboardActions(
+                                        onSearch = { navigateToInput(addressInput) },
+                                        onGo = { navigateToInput(addressInput) },
+                                        onDone = { navigateToInput(addressInput) }
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .onFocusChanged { isEditingAddress = it.isFocused }
+                                        .testTag("study_browser_url_input")
+                                )
+                            }
+
+                            if (isEditingAddress && addressInput.isNotEmpty()) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .clip(CircleShape)
+                                        .clickable { addressInput = "" },
+                                    contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                        contentDescription = "Back to Focus Timer",
-                                        tint = palette.emerald,
-                                        modifier = Modifier.size(17.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = "Focus",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = palette.inkPrimary,
-                                        maxLines = 1
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Clear input",
+                                        tint = palette.inkSecondary,
+                                        modifier = Modifier.size(16.dp)
                                     )
                                 }
                             }
-                        }
 
-                        // Google Study Search / URL Bar
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 42.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(palette.elevated)
-                                .border(
-                                    width = 1.dp,
-                                    color = if (isEditingAddress) palette.emerald else palette.border.copy(alpha = 0.75f),
-                                    shape = RoundedCornerShape(14.dp)
-                                )
-                                .padding(horizontal = 11.dp, vertical = 6.dp),
-                            contentAlignment = Alignment.CenterStart
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Search,
-                                    contentDescription = "Google Study Search",
-                                    tint = palette.emerald,
-                                    modifier = Modifier.size(17.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Box(modifier = Modifier.weight(1f)) {
-                                    if (addressInput.isEmpty()) {
-                                        Text(
-                                            text = "Search Google for study...",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = palette.inkSubtle,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    BasicTextField(
-                                        value = addressInput,
-                                        onValueChange = { addressInput = it },
-                                        singleLine = true,
-                                        textStyle = TextStyle(
-                                            color = palette.inkPrimary,
-                                            fontSize = 13.5.sp,
-                                            fontWeight = FontWeight.Medium
-                                        ),
-                                        cursorBrush = SolidColor(palette.emerald),
-                                        keyboardOptions = KeyboardOptions(
-                                            keyboardType = KeyboardType.Text,
-                                            imeAction = ImeAction.Search
-                                        ),
-                                        keyboardActions = KeyboardActions(
-                                            onSearch = { navigateToInput(addressInput) },
-                                            onGo = { navigateToInput(addressInput) },
-                                            onDone = { navigateToInput(addressInput) }
-                                        ),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .onFocusChanged { isEditingAddress = it.isFocused }
-                                            .testTag("study_browser_url_input")
-                                    )
-                                }
-                                if (addressInput.isNotEmpty()) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(26.dp)
-                                            .clip(CircleShape)
-                                            .clickable { addressInput = "" },
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Close,
-                                            contentDescription = "Clear search",
-                                            tint = palette.inkSecondary,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        // Search / Go Action Button
-                        Surface(
-                            modifier = Modifier
-                                .height(42.dp)
-                                .clip(RoundedCornerShape(13.dp))
-                                .iosSpringClick {
-                                    if (addressInput.isNotBlank()) {
-                                        navigateToInput(addressInput)
-                                    } else {
-                                        loadGoogleHome()
-                                    }
-                                }
-                                .testTag("study_browser_go_refresh_button"),
-                            shape = RoundedCornerShape(13.dp),
-                            color = palette.accent,
-                            border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.65f))
-                        ) {
+                            // Go / Search button inside Omnibox
                             Box(
-                                modifier = Modifier.padding(horizontal = 12.dp),
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .clickable {
+                                        if (addressInput.isNotBlank()) {
+                                            navigateToInput(addressInput)
+                                        } else {
+                                            loadGoogleHome()
+                                        }
+                                    }
+                                    .testTag("study_browser_go_refresh_button"),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Search,
                                     contentDescription = "Search Google",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(19.dp)
+                                    tint = palette.accent,
+                                    modifier = Modifier.size(17.dp)
                                 )
                             }
                         }
                     }
 
-                    // Compact Browser Controls Row: Back | Forward | Google Home | Reload | Study Shield Pill
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                    // Page Back
+                    IconButton(
+                        onClick = {
+                            if (blockedVerdict != null) {
+                                blockedVerdict = null
+                            } else if (webViewRef?.canGoBack() == true) {
+                                webViewRef?.goBack()
+                            }
+                        },
+                        enabled = canGoBack || blockedVerdict != null,
+                        modifier = Modifier
+                            .size(38.dp)
+                            .testTag("study_browser_back_button")
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            IconButton(
-                                onClick = {
-                                    if (blockedVerdict != null) {
-                                        blockedVerdict = null
-                                    } else if (webViewRef?.canGoBack() == true) {
-                                        webViewRef?.goBack()
-                                    }
-                                },
-                                enabled = canGoBack || blockedVerdict != null,
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .testTag("study_browser_back_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                    contentDescription = "Page Back",
-                                    tint = if (canGoBack || blockedVerdict != null) palette.inkPrimary else palette.inkSubtle.copy(alpha = 0.45f),
-                                    modifier = Modifier.size(19.dp)
-                                )
-                            }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back",
+                            tint = if (canGoBack || blockedVerdict != null) {
+                                palette.inkPrimary
+                            } else {
+                                palette.inkSubtle.copy(alpha = 0.40f)
+                            },
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
 
-                            IconButton(
-                                onClick = {
-                                    if (webViewRef?.canGoForward() == true) {
-                                        blockedVerdict = null
-                                        webViewRef?.goForward()
-                                    }
-                                },
-                                enabled = canGoForward,
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .testTag("study_browser_forward_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                                    contentDescription = "Page Forward",
-                                    tint = if (canGoForward) palette.inkPrimary else palette.inkSubtle.copy(alpha = 0.45f),
-                                    modifier = Modifier.size(19.dp)
-                                )
+                    // Page Forward
+                    IconButton(
+                        onClick = {
+                            if (webViewRef?.canGoForward() == true) {
+                                blockedVerdict = null
+                                webViewRef?.goForward()
                             }
+                        },
+                        enabled = canGoForward,
+                        modifier = Modifier
+                            .size(38.dp)
+                            .testTag("study_browser_forward_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                            contentDescription = "Forward",
+                            tint = if (canGoForward) {
+                                palette.inkPrimary
+                            } else {
+                                palette.inkSubtle.copy(alpha = 0.40f)
+                            },
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
 
-                            IconButton(
-                                onClick = { loadGoogleHome() },
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .testTag("study_browser_home_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Home,
-                                    contentDescription = "Google Search Home",
-                                    tint = palette.emerald,
-                                    modifier = Modifier.size(19.dp)
-                                )
-                            }
-
-                            IconButton(
-                                onClick = {
-                                    blockedVerdict = null
-                                    webViewRef?.reload()
-                                },
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .testTag("study_browser_reload_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Refresh,
-                                    contentDescription = "Reload Page",
-                                    tint = palette.inkPrimary,
-                                    modifier = Modifier.size(19.dp)
-                                )
-                            }
-                        }
-
-                        // Subtle Study Shield Active Indicator
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(end = 4.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Shield,
-                                contentDescription = null,
-                                tint = palette.emerald,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = "Google SafeStudy • Adult & Games Blocked",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = palette.inkSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                    // Reload Page
+                    IconButton(
+                        onClick = {
+                            blockedVerdict = null
+                            webViewRef?.reload()
+                        },
+                        modifier = Modifier
+                            .size(38.dp)
+                            .testTag("study_browser_reload_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "Reload",
+                            tint = palette.inkPrimary,
+                            modifier = Modifier.size(19.dp)
+                        )
                     }
                 }
             }
 
-            // Thin Loading Progress Indicator
+            // Thin Chrome-Style Progress Bar
             AnimatedVisibility(
                 visible = blockedVerdict == null && loadProgress in 1..99,
                 enter = fadeIn(),
@@ -469,13 +431,13 @@ fun StudyBrowserScreen(
                     progress = { (loadProgress / 100f).coerceIn(0.05f, 1f) },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(2.5.dp),
-                    color = palette.emerald,
+                        .height(2.dp),
+                    color = palette.accent,
                     trackColor = palette.elevated
                 )
             }
 
-            // Main WebView Viewport + Blocked Shield Overlay
+            // Main WebView Viewport + Minimal Blocked Overlay
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -533,9 +495,35 @@ fun StudyBrowserScreen(
                                     blockedVerdict = StudyUrlVerdict.Blocked(
                                         originalInput = failedUrl,
                                         host = failedUrl.ifBlank { "Untrusted Certificate" },
-                                        category = "Untrusted SSL Certificate Blocked",
-                                        reason = "This site's SSL/TLS security certificate is invalid or untrusted. Connection blocked to protect your security."
+                                        category = "Untrusted SSL Certificate",
+                                        reason = "This site's security certificate is not trusted."
                                     )
+                                }
+
+                                override fun shouldInterceptRequest(
+                                    view: WebView?,
+                                    request: WebResourceRequest?
+                                ): WebResourceResponse? {
+                                    val reqUrl = request?.url?.toString() ?: return null
+                                    val isMain = request.isForMainFrame
+                                    val verdict = StudyBrowserFilter.evaluateNavigationUrl(
+                                        url = reqUrl,
+                                        isSubResource = !isMain
+                                    )
+                                    if (verdict is StudyUrlVerdict.Blocked) {
+                                        if (isMain) {
+                                            view?.post {
+                                                view.stopLoading()
+                                                blockedVerdict = verdict
+                                            }
+                                        }
+                                        return WebResourceResponse(
+                                            "text/plain",
+                                            "UTF-8",
+                                            ByteArrayInputStream(ByteArray(0))
+                                        )
+                                    }
+                                    return null
                                 }
 
                                 override fun shouldOverrideUrlLoading(
@@ -603,6 +591,11 @@ fun StudyBrowserScreen(
                                 override fun onPageFinished(view: WebView?, url: String?) {
                                     canGoBack = view?.canGoBack() == true
                                     canGoForward = view?.canGoForward() == true
+                                    // Ensure target="_blank" and window.open links open smoothly inside the same tab
+                                    view?.evaluateJavascript(
+                                        "(function(){try{var a=document.querySelectorAll('a[target=\"_blank\"]');for(var i=0;i<a.length;i++){a[i].removeAttribute('target');}window.open=function(u){if(u){window.location.href=u;}return null;};}catch(e){}})();",
+                                        null
+                                    )
                                 }
                             }
 
@@ -627,7 +620,6 @@ fun StudyBrowserScreen(
                     }
                 )
 
-                // Clean Blocked Shield Screen when Adult, Gaming, Social Media, or Distracting Site is Blocked
                 val activeBlocked = blockedVerdict
                 if (activeBlocked != null) {
                     StudySiteBlockedOverlay(
@@ -657,31 +649,31 @@ private fun StudySiteBlockedOverlay(
         GlassObsidianCard(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 460.dp)
+                .widthIn(max = 420.dp)
                 .testTag("study_site_blocked_card"),
-            cornerRadius = 26.dp,
-            accentBorderColor = palette.coral.copy(alpha = 0.55f)
+            cornerRadius = 24.dp,
+            accentBorderColor = palette.coral.copy(alpha = 0.50f)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(56.dp)
+                        .size(52.dp)
                         .clip(CircleShape)
                         .background(palette.coralContainer.copy(alpha = 0.78f))
-                        .border(1.dp, palette.coral.copy(alpha = 0.55f), CircleShape),
+                        .border(1.dp, palette.coral.copy(alpha = 0.50f), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Block,
                         contentDescription = null,
                         tint = palette.coral,
-                        modifier = Modifier.size(28.dp)
+                        modifier = Modifier.size(26.dp)
                     )
                 }
 
@@ -693,21 +685,14 @@ private fun StudySiteBlockedOverlay(
                     textAlign = TextAlign.Center
                 )
 
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = palette.elevated,
-                    border = BorderStroke(1.dp, palette.coral.copy(alpha = 0.35f))
-                ) {
-                    Text(
-                        text = blocked.host,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = palette.coral,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                    )
-                }
+                Text(
+                    text = blocked.host,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = palette.coral,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
 
                 Text(
                     text = blocked.reason,
@@ -719,12 +704,12 @@ private fun StudySiteBlockedOverlay(
                 Spacer(modifier = Modifier.height(4.dp))
 
                 FocusGradientButton(
-                    text = "Back to Google Search",
+                    text = "Back to Google",
                     onClick = onBackToGoogleSearch,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("blocked_site_return_hub_button"),
-                    accentGradient = listOf(palette.emerald, palette.accent)
+                    accentGradient = listOf(palette.accent, palette.emerald)
                 )
             }
         }

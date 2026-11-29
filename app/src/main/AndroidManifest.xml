@@ -96,12 +96,12 @@
             </intent-filter>
         </activity-alias>
 
-        <!-- Built-in Focus Study Browser Alias: allows Focus to act as the Default Study Browser
-             and intercept https/http web links with strict study-only domain & content filtering -->
+        <!-- Built-in Focus Study Browser Alias: enabled ONLY during active Focus Mode
+             and automatically disabled when Focus ends -->
         <activity-alias
             android:name=".FocusStudyBrowserAlias"
             android:directBootAware="true"
-            android:enabled="true"
+            android:enabled="false"
             android:exported="true"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
