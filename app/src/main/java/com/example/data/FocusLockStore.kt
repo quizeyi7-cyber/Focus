@@ -176,7 +176,12 @@ class FocusLockStore(context: Context) {
      * immediately see every toggle with O(1) lookups and zero stale reads.
      */
     fun setAllowedPackages(packages: Set<String>) {
-        val copy = HashSet(packages)
+        val copy = HashSet<String>(packages.size)
+        for (pkg in packages) {
+            if (!com.example.system.StudyBrowserFilter.isExternalBrowserPackage(pkg)) {
+                copy.add(pkg)
+            }
+        }
         cachedAllowedPackages = copy
         prefs.edit()
             .putStringSet(KEY_WHITELISTED_PACKAGES, copy)
@@ -186,7 +191,11 @@ class FocusLockStore(context: Context) {
     fun getAllowedPackages(): Set<String> {
         cachedAllowedPackages?.let { return it }
         val stored = prefs.getStringSet(KEY_WHITELISTED_PACKAGES, null)
-        val copy = if (stored != null) HashSet(stored) else emptySet()
+        val copy = if (stored != null) {
+            stored.filterTo(HashSet()) { !com.example.system.StudyBrowserFilter.isExternalBrowserPackage(it) }
+        } else {
+            emptySet()
+        }
         cachedAllowedPackages = copy
         return copy
     }
@@ -194,6 +203,9 @@ class FocusLockStore(context: Context) {
     fun isPackageAllowed(packageName: String): Boolean {
         if (packageName.isBlank()) return false
         if (com.example.system.PermissionHelper.isExternalHomeLauncher(appContext, packageName)) {
+            return false
+        }
+        if (com.example.system.StudyBrowserFilter.isExternalBrowserPackage(packageName)) {
             return false
         }
         return getAllowedPackages().contains(packageName)
@@ -484,6 +496,9 @@ class FocusLockStore(context: Context) {
         if (!isSessionActive()) return false
         if (packageName.isBlank() || packageName == ownPackageName) return false
         if (com.example.system.PermissionHelper.isExternalHomeLauncher(appContext, packageName)) {
+            return true
+        }
+        if (com.example.system.StudyBrowserFilter.isExternalBrowserPackage(packageName)) {
             return true
         }
         if (isCallOrKeyboardPackage(packageName)) return false

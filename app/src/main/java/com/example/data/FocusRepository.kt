@@ -87,8 +87,9 @@ class FocusRepository(private val context: Context) {
      * allowed = false -> app blocked during Focus (default for all apps)
      */
     suspend fun setAppAllowed(app: InstalledAppInfo, allowed: Boolean) = withContext(Dispatchers.IO) {
+        val effectiveAllowed = if (app.isExternalBrowser) false else allowed
         val currentAllowed = lockStore.getAllowedPackages().toMutableSet()
-        if (allowed) {
+        if (effectiveAllowed) {
             currentAllowed.add(app.packageName)
         } else {
             currentAllowed.remove(app.packageName)
@@ -98,8 +99,8 @@ class FocusRepository(private val context: Context) {
             BlockedAppEntity(
                 packageName = app.packageName,
                 appName = app.label,
-                isBlocked = !allowed,
-                isWhitelistedForStudy = allowed
+                isBlocked = !effectiveAllowed,
+                isWhitelistedForStudy = effectiveAllowed
             )
         )
     }
@@ -110,12 +111,13 @@ class FocusRepository(private val context: Context) {
             if (matching.isEmpty()) return@withContext
             val currentAllowed = lockStore.getAllowedPackages().toMutableSet()
             val entities = matching.map { app ->
-                if (allowed) currentAllowed.add(app.packageName) else currentAllowed.remove(app.packageName)
+                val effectiveAllowed = if (app.isExternalBrowser) false else allowed
+                if (effectiveAllowed) currentAllowed.add(app.packageName) else currentAllowed.remove(app.packageName)
                 BlockedAppEntity(
                     packageName = app.packageName,
                     appName = app.label,
-                    isBlocked = !allowed,
-                    isWhitelistedForStudy = allowed
+                    isBlocked = !effectiveAllowed,
+                    isWhitelistedForStudy = effectiveAllowed
                 )
             }
             lockStore.setAllowedPackages(currentAllowed)

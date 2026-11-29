@@ -5,10 +5,10 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.data.FocusLockStore
 import com.example.system.FocusOverlayController
 import com.example.system.PermissionHelper
+import com.example.system.StudyBrowserFilter
+import com.example.system.StudyUrlVerdict
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -27,13 +27,20 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `focus lock store starts and clears session with monotonic remaining time`() {
+    fun `focus lock store starts and clears session and blocks external browsers`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val store = FocusLockStore(context)
         store.stopFocusSession()
         assertFalse(store.isSessionActive())
 
-        store.setAllowedPackages(setOf("com.example.calculator"))
+        store.setAllowedPackages(
+            setOf(
+                "com.example.calculator",
+                "com.android.chrome",
+                "org.mozilla.firefox",
+                "com.sec.android.app.sbrowser"
+            )
+        )
         val started = store.startFocusSession(
             durationMs = 25 * 60 * 1000L,
             taskId = 1L,
@@ -52,9 +59,42 @@ class ExampleRobolectricTest {
         assertTrue(store.shouldBlockPackage("com.example.distraction", context.packageName))
         assertFalse(store.shouldBlockPackage("com.example.calculator", context.packageName))
 
+        // External browser packages must always be blocked even if passed to setAllowedPackages
+        assertTrue(store.shouldBlockPackage("com.android.chrome", context.packageName))
+        assertTrue(store.shouldBlockPackage("org.mozilla.firefox", context.packageName))
+        assertTrue(store.shouldBlockPackage("com.sec.android.app.sbrowser", context.packageName))
+
         store.stopFocusSession()
         assertFalse(store.isSessionActive())
         assertFalse(store.getActiveSessionSnapshot().isActive)
+    }
+
+    @Test
+    fun `study browser filter blocks adult gaming and social sites and allows study domains`() {
+        // Adult & Porn sites must be strictly blocked
+        assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://www.pornhub.com") is StudyUrlVerdict.Blocked)
+        assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://xvideos.com/video") is StudyUrlVerdict.Blocked)
+        assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://onlyfans.com") is StudyUrlVerdict.Blocked)
+
+        // Gaming sites must be strictly blocked
+        assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://www.roblox.com") is StudyUrlVerdict.Blocked)
+        assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://poki.com") is StudyUrlVerdict.Blocked)
+        assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://store.steampowered.com") is StudyUrlVerdict.Blocked)
+        assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://twitch.tv") is StudyUrlVerdict.Blocked)
+
+        // Social media & streaming sites must be strictly blocked
+        assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://www.youtube.com") is StudyUrlVerdict.Blocked)
+        assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://www.tiktok.com") is StudyUrlVerdict.Blocked)
+        assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://www.instagram.com") is StudyUrlVerdict.Blocked)
+        assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://www.netflix.com") is StudyUrlVerdict.Blocked)
+
+        // Study & academic sites must be allowed
+        assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://en.wikipedia.org/wiki/Calculus") is StudyUrlVerdict.Allowed)
+        assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://www.khanacademy.org/math") is StudyUrlVerdict.Allowed)
+        assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://scholar.google.com/scholar?q=quantum+mechanics") is StudyUrlVerdict.Allowed)
+        assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://ocw.mit.edu") is StudyUrlVerdict.Allowed)
+        assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://arxiv.org/abs/2301.00001") is StudyUrlVerdict.Allowed)
+        assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://developer.mozilla.org/en-US/docs/Web") is StudyUrlVerdict.Allowed)
     }
 
     @Test

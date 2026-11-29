@@ -97,7 +97,8 @@ fun BlockedAppsScreen(
     onSearchQueryChange: (String) -> Unit,
     onCategoryFilterChange: (String) -> Unit,
     onStatusFilterChange: (AppStatusFilter) -> Unit,
-    onOpenSettingsTab: () -> Unit
+    onOpenSettingsTab: () -> Unit,
+    onOpenStudyBrowser: () -> Unit = {}
 ) {
     val palette = LocalFocusPalette.current
     val context = LocalContext.current
@@ -335,8 +336,55 @@ fun BlockedAppsScreen(
                         }
                     }
 
-                    // 1-Tap Bulk Action Pill
-                    if (uiState.selectedAppCategory != "All" && filteredApps.isNotEmpty()) {
+                    // Built-in Study Browser Active Banner (external browsers always blocked)
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable(onClick = onOpenStudyBrowser)
+                            .testTag("shield_built_in_study_browser_banner"),
+                        shape = RoundedCornerShape(16.dp),
+                        color = palette.emeraldContainer.copy(alpha = 0.68f),
+                        border = BorderStroke(1.dp, palette.emerald.copy(alpha = 0.45f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = null,
+                                tint = palette.emerald,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Built-in Focus Study Browser Active",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = palette.inkPrimary
+                                )
+                                Text(
+                                    text = "Other browsers are blocked • Adult, gaming & social sites filtered",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = palette.inkSecondary
+                                )
+                            }
+                            Text(
+                                text = "Open",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.emerald
+                            )
+                        }
+                    }
+
+                    // 1-Tap Bulk Action Pill (disabled for Browser category since external browsers are permanently blocked)
+                    if (uiState.selectedAppCategory != "All" &&
+                        uiState.selectedAppCategory != "Browser" &&
+                        filteredApps.isNotEmpty()
+                    ) {
                         val allAllowedInCat = filteredApps.all { it.isAllowed }
                         Surface(
                             modifier = Modifier
@@ -377,7 +425,7 @@ fun BlockedAppsScreen(
                                 )
                             }
                         }
-                    } else if (uiState.allowedAppsCount > 0) {
+                    } else if (uiState.allowedAppsCount > 0 && uiState.selectedAppCategory != "Browser") {
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -695,10 +743,14 @@ private fun InstalledAppAllowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = if (app.isAllowed) "Allowed" else "Blocked",
+                        text = when {
+                            app.isExternalBrowser -> "Blocked (Use Study Web)"
+                            app.isAllowed -> "Allowed"
+                            else -> "Blocked"
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
-                        color = if (app.isAllowed) palette.emerald else palette.coral,
+                        color = if (app.isAllowed && !app.isExternalBrowser) palette.emerald else palette.coral,
                         maxLines = 1
                     )
                     Text(
@@ -713,11 +765,38 @@ private fun InstalledAppAllowRow(
 
             Spacer(modifier = Modifier.width(8.dp))
 
-            Switch(
-                checked = app.isAllowed,
-                onCheckedChange = { onToggleAllowed() },
-                colors = switchColors
-            )
+            if (app.isExternalBrowser) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = palette.coralContainer.copy(alpha = 0.78f),
+                    border = BorderStroke(1.dp, palette.coral.copy(alpha = 0.45f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Block,
+                            contentDescription = "External Browser Blocked",
+                            tint = palette.coral,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "Locked",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.coral
+                        )
+                    }
+                }
+            } else {
+                Switch(
+                    checked = app.isAllowed,
+                    onCheckedChange = { onToggleAllowed() },
+                    colors = switchColors
+                )
+            }
         }
     }
 }

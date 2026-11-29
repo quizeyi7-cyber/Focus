@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.drawable.toBitmap
 import com.example.system.PermissionHelper
+import com.example.system.StudyBrowserFilter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -26,6 +27,9 @@ data class InstalledAppInfo(
 
     val isFocusVirtualApp: Boolean
         get() = packageName == LauncherPreferencesDataStore.FOCUS_HUB_VIRTUAL_PACKAGE
+
+    val isExternalBrowser: Boolean
+        get() = category == "Browser" || StudyBrowserFilter.isExternalBrowserPackage(packageName, label)
 
     val searchKey: String = "${label.lowercase()} ${packageName.lowercase()}"
 }
@@ -122,11 +126,14 @@ class InstalledAppsProvider(private val context: Context) {
     fun getCachedAppsSnapshot(allowedPackages: Set<String>): List<InstalledAppInfo> {
         val memory = inMemoryAppsSnapshot
         if (memory.isNotEmpty()) {
-            return memory.map { it.copy(isAllowed = allowedPackages.contains(it.packageName)) }
-                .sortedWith(
-                    compareByDescending<InstalledAppInfo> { it.isAllowed }
-                        .thenBy(String.CASE_INSENSITIVE_ORDER) { it.label }
-                )
+            return memory.map {
+                val isExtBrowser = it.category == "Browser" ||
+                    StudyBrowserFilter.isExternalBrowserPackage(it.packageName, it.label)
+                it.copy(isAllowed = !isExtBrowser && allowedPackages.contains(it.packageName))
+            }.sortedWith(
+                compareByDescending<InstalledAppInfo> { it.isAllowed }
+                    .thenBy(String.CASE_INSENSITIVE_ORDER) { it.label }
+            )
         }
         val raw = try {
             cachePrefs.getString(KEY_CACHED_APPS_LINES, null)
@@ -144,12 +151,14 @@ class InstalledAppsProvider(private val context: Context) {
                 val category = parts[2]
                 if (pkg.isNotBlank() && label.isNotBlank()) {
                     labelAndCategoryCache.putIfAbsent(pkg, label to category)
+                    val isExtBrowser = category == "Browser" ||
+                        StudyBrowserFilter.isExternalBrowserPackage(pkg, label)
                     parsed.add(
                         InstalledAppInfo(
                             packageName = pkg,
                             label = label,
-                            category = category,
-                            isAllowed = allowedPackages.contains(pkg)
+                            category = if (isExtBrowser) "Browser" else category,
+                            isAllowed = !isExtBrowser && allowedPackages.contains(pkg)
                         )
                     )
                 }
@@ -211,12 +220,14 @@ class InstalledAppsProvider(private val context: Context) {
                 labelAndCategoryCache[pkg] = label to category
             }
 
+            val isExtBrowser = category == "Browser" ||
+                StudyBrowserFilter.isExternalBrowserPackage(pkg, label)
             result.add(
                 InstalledAppInfo(
                     packageName = pkg,
                     label = label,
-                    category = category,
-                    isAllowed = allowedPackages.contains(pkg)
+                    category = if (isExtBrowser) "Browser" else category,
+                    isAllowed = !isExtBrowser && allowedPackages.contains(pkg)
                 )
             )
         }
@@ -273,8 +284,8 @@ class InstalledAppsProvider(private val context: Context) {
                 "genshin", "freefire", "codm", "candycrush", "ea.", "gameloft", "unity"
             ).any { lower.contains(it) } -> "Games"
 
-            listOf(
-                "chrome", "browser", "firefox", "opera", "edge", "brave"
+            StudyBrowserFilter.isExternalBrowserPackage(pkg, label) || listOf(
+                "chrome", "browser", "firefox", "opera", "edge", "brave", "vivaldi", "duckduckgo"
             ).any { lower.contains(it) } -> "Browser"
 
             listOf(

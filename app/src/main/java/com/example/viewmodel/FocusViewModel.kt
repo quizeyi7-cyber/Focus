@@ -31,6 +31,7 @@ import java.security.SecureRandom
 
 enum class MainTab {
     FOCUS,
+    BROWSER,
     TASKS,
     INSIGHTS,
     APPS,
@@ -88,7 +89,11 @@ data class FocusUiState(
     // Re-enroll face modal (only available when NOT locked)
     val isReEnrollFaceOpen: Boolean = false,
 
-    // Allow-Only App Shield (ALL apps blocked by default; only manually enabled apps allowed)
+    // In-Built Focus Study Browser (available in main tab & during active Strict Focus Mode)
+    val isActiveFocusBrowserOpen: Boolean = false,
+    val studyBrowserInitialUrl: String? = null,
+
+    // Allow-Only App Shield (ALL apps blocked by default; external browsers permanently blocked)
     val installedApps: List<InstalledAppInfo> = emptyList(),
     val isLoadingApps: Boolean = false,
     val appSearchQuery: String = "",
@@ -188,18 +193,18 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
             startActiveSessionTicker()
         }
 
-        // Background startup pipeline:
-        // 1. Verify actual permissions off the main thread.
-        // 2. Immediately populate cached app list snapshot (<1ms) so Shield counts are ready.
-        // 3. Prewarm icons in background and only emit freshApps if the package list changed.
+        // Background startup pipeline (zero main-thread lag on app open):
+        // 1. Immediately populate cached app list snapshot (<1ms) so Shield counts are ready.
+        // 2. Verify actual permissions off the main thread.
+        // 3. Defer full PackageManager scan & icon prewarm until after the initial UI interaction settles.
         viewModelScope.launch(Dispatchers.IO) {
+            val allowedPkgs = store.getAllowedPackages()
+            val cachedApps = repository.appsProvider.getCachedAppsSnapshot(allowedPkgs)
             val verifiedPerms = PermissionHelper.checkAll(appContext)
             if (verifiedPerms.allRequiredGranted && !store.isOnboardingComplete) {
                 store.isOnboardingComplete = true
             }
             val effectiveOnboarded = store.isOnboardingComplete || verifiedPerms.allRequiredGranted
-            val allowedPkgs = store.getAllowedPackages()
-            val cachedApps = repository.appsProvider.getCachedAppsSnapshot(allowedPkgs)
 
             _uiState.update { state ->
                 state.copy(
@@ -221,11 +226,8 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
                 FocusMonitorService.stopIfInactive(appContext)
             }
 
-            if (cachedApps.isNotEmpty()) {
-                repository.appsProvider.prewarmIcons(cachedApps, limit = 30)
-            }
-
-            delay(320L)
+            // Let initial startup animation complete at locked 60/120fps before scanning PackageManager
+            delay(450L)
             val freshApps = repository.appsProvider.loadShieldApps(store.getAllowedPackages())
             if (freshApps != cachedApps) {
                 _uiState.update { state ->
@@ -237,7 +239,7 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
             } else if (_uiState.value.isLoadingApps) {
                 _uiState.update { it.copy(isLoadingApps = false) }
             }
-            repository.appsProvider.prewarmIcons(freshApps, limit = 36)
+            repository.appsProvider.prewarmIcons(freshApps, limit = 18)
         }
     }
 
@@ -249,10 +251,16 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
     private var permissionRefreshJob: Job? = null
 
     fun onActivityResumedRefresh() {
-        refreshPermissions()
+        val now = SystemClock.elapsedRealtime()
+        val returningFromSettings = PermissionHelper.isReturningFromExternalNavigation(windowMs = 45_000L)
+        PermissionHelper.clearExternalNavigationFlag()
+        if (!returningFromSettings && now - lastPermissionRefreshElapsedMs < 1_800L) {
+            return
+        }
+        refreshPermissions(includeDelayedRetries = returningFromSettings)
     }
 
-    fun refreshPermissions() {
+    fun refreshPermissions(includeDelayedRetries: Boolean = true) {
         lastPermissionRefreshElapsedMs = SystemClock.elapsedRealtime()
         permissionRefreshJob?.cancel()
         permissionRefreshJob = viewModelScope.launch(Dispatchers.Default) {
@@ -287,11 +295,11 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             syncPermissionAndSessionState()
-            // Re-verify after 320ms and 850ms to catch asynchronous Android AppOps / Settings.canDrawOverlays updates
-            delay(320L)
-            syncPermissionAndSessionState()
-            delay(530L)
-            syncPermissionAndSessionState()
+            if (includeDelayedRetries) {
+                // Re-verify after 350ms when returning from external Settings to catch asynchronous AppOps updates
+                delay(350L)
+                syncPermissionAndSessionState()
+            }
         }
     }
 
@@ -647,7 +655,7 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleAppAllowed(app: InstalledAppInfo) {
         if (_uiState.value.activeSession?.isActive == true) return
-        if (app.isFocusVirtualApp) return
+        if (app.isFocusVirtualApp || app.isExternalBrowser) return
         val nextAllowed = !app.isAllowed
         _uiState.update { state ->
             state.copy(
@@ -663,17 +671,44 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setCategoryAllowed(category: String, allowed: Boolean) {
         if (_uiState.value.activeSession?.isActive == true) return
+        if (category == "Browser") return
         val currentApps = _uiState.value.installedApps
         _uiState.update { state ->
             state.copy(
                 installedApps = state.installedApps.map {
-                    if (it.category == category) it.copy(isAllowed = allowed) else it
+                    if (it.category == category && !it.isExternalBrowser) {
+                        it.copy(isAllowed = allowed)
+                    } else {
+                        it
+                    }
                 }
             )
         }
         viewModelScope.launch(Dispatchers.IO) {
             repository.setCategoryAllowed(currentApps, category, allowed)
         }
+    }
+
+    fun openStudyBrowser(initialUrl: String? = null) {
+        if (_uiState.value.activeSession?.isActive == true) {
+            _uiState.update {
+                it.copy(
+                    isActiveFocusBrowserOpen = true,
+                    studyBrowserInitialUrl = initialUrl
+                )
+            }
+        } else {
+            _uiState.update {
+                it.copy(
+                    selectedTab = MainTab.BROWSER,
+                    studyBrowserInitialUrl = initialUrl
+                )
+            }
+        }
+    }
+
+    fun closeActiveFocusBrowser() {
+        _uiState.update { it.copy(isActiveFocusBrowserOpen = false) }
     }
 
     fun blockAllApps() {
@@ -745,6 +780,7 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
                                 activeSession = null,
                                 pomodoroPhase = null,
                                 isEmergencyUnlockOpen = false,
+                                isActiveFocusBrowserOpen = false,
                                 showCompletionBanner = true,
                                 lastCompletedMinutes = completedMin
                             )
@@ -778,7 +814,8 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
                             it.copy(
                                 activeSession = null,
                                 pomodoroPhase = null,
-                                isEmergencyUnlockOpen = false
+                                isEmergencyUnlockOpen = false,
+                                isActiveFocusBrowserOpen = false
                             )
                         }
                         viewModelScope.launch(Dispatchers.IO) {

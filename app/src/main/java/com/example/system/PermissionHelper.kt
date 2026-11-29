@@ -292,6 +292,49 @@ object PermissionHelper {
         return Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 
+    fun isDefaultBrowserApp(context: Context): Boolean {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val roleManager = context.getSystemService(RoleManager::class.java)
+                if (roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_BROWSER)) {
+                    return roleManager.isRoleHeld(RoleManager.ROLE_BROWSER)
+                }
+            }
+            val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://en.wikipedia.org"))
+            val resolveInfo = context.packageManager.resolveActivity(
+                browserIntent,
+                PackageManager.MATCH_DEFAULT_ONLY
+            )
+            resolveInfo?.activityInfo?.packageName == context.packageName
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun requestDefaultBrowserIntent(context: Context): Intent {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                val roleManager = context.getSystemService(RoleManager::class.java)
+                if (roleManager != null &&
+                    roleManager.isRoleAvailable(RoleManager.ROLE_BROWSER) &&
+                    !roleManager.isRoleHeld(RoleManager.ROLE_BROWSER)
+                ) {
+                    return roleManager.createRequestRoleIntent(RoleManager.ROLE_BROWSER)
+                }
+            } catch (_: Exception) {
+            }
+        }
+        return defaultAppsSettingsIntent()
+    }
+
+    fun defaultAppsSettingsIntent(): Intent {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        } else {
+            Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    }
+
     fun launchAppPackage(context: Context, packageName: String): Boolean {
         return try {
             val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName)

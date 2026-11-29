@@ -28,13 +28,18 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.FaceRetouchingNatural
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Park
 import androidx.compose.material.icons.rounded.PhoneInTalk
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Icon
@@ -42,9 +47,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -84,20 +92,47 @@ fun ActiveFocusScreen(
     tasks: List<StudyTask>,
     allowedApps: List<InstalledAppInfo>,
     onToggleTaskComplete: (StudyTask) -> Unit,
+    isStudyBrowserOpen: Boolean = false,
+    studyBrowserInitialUrl: String? = null,
+    onOpenStudyBrowser: () -> Unit = {},
+    onCloseStudyBrowser: () -> Unit = {},
     onOpenEmergencyUnlock: () -> Unit = {},
     totalHealthyTrees: Int = 0,
     totalFocusHoursText: String = "0.0h",
     dailyStreakDays: Int = 1
 ) {
     // Strictly prevent exiting active focus lock with system Back gesture/button
-    BackHandler(enabled = true) {
+    BackHandler(enabled = !isStudyBrowserOpen) {
         // Locked until Focus timer completes
+    }
+
+    if (isStudyBrowserOpen) {
+        StudyBrowserScreen(
+            initialUrl = studyBrowserInitialUrl,
+            isFullscreenOverlay = true,
+            onCloseOverlay = onCloseStudyBrowser
+        )
+        return
     }
 
     val palette = LocalFocusPalette.current
     val context = LocalContext.current
     val fontScale = LocalDensity.current.fontScale
     val isBreak = pomodoroPhase?.isBreak == true
+
+    // Ensure Focus Home Launcher alias is enabled while active and track default home status
+    var isDefaultHome by remember {
+        mutableStateOf(PermissionHelper.isDefaultHomeLauncher(context))
+    }
+    LaunchedEffect(session.isActive) {
+        PermissionHelper.setFocusHomeLauncherEnabled(context, enabled = true)
+        isDefaultHome = PermissionHelper.isDefaultHomeLauncher(context)
+    }
+    val homeRoleLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        isDefaultHome = PermissionHelper.isDefaultHomeLauncher(context)
+    }
 
     val totalMs = session.totalDurationMs.coerceAtLeast(1L)
     val elapsedMs = (totalMs - session.remainingMs).coerceAtLeast(0L)
@@ -112,12 +147,24 @@ fun ActiveFocusScreen(
     val currentStage = treeStageForElapsedFraction(elapsedFraction)
     val activeTaskList = remember(tasks) { tasks.filter { !it.isCompleted }.take(3) }
     val hasDialer = remember(context) { PermissionHelper.hasDialerApp(context) }
-    val allAllowedSlots = remember(hasDialer, allowedApps) {
+
+    // Always include Study Browser + Phone (if device has dialer) + user-allowed study apps
+    val studyBrowserVirtualApp = remember {
+        InstalledAppInfo(
+            packageName = STUDY_BROWSER_SLOT_PKG,
+            label = "Study Web",
+            category = "Study",
+            isAllowed = true
+        )
+    }
+    val allAllowedSlots = remember(hasDialer, allowedApps, studyBrowserVirtualApp) {
+        val slots = ArrayList<InstalledAppInfo?>(allowedApps.size + 2)
+        slots.add(studyBrowserVirtualApp)
         if (hasDialer) {
-            listOf<InstalledAppInfo?>(null) + allowedApps
-        } else {
-            allowedApps.map { it as InstalledAppInfo? }
+            slots.add(null)
         }
+        slots.addAll(allowedApps.filter { !it.isExternalBrowser })
+        slots
     }
 
     FocusAtmosphereBackground(isLockedMode = true) {
@@ -433,27 +480,84 @@ fun ActiveFocusScreen(
                                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                                             ) {
                                                 rowItems.forEach { appOrPhone ->
-                                                    if (appOrPhone == null) {
-                                                        AllowedPhoneHomeGridTile(
-                                                            onClick = { PermissionHelper.launchDialer(context) },
-                                                            modifier = Modifier.weight(1f)
-                                                        )
-                                                    } else {
-                                                        AllowedAppHomeGridTile(
-                                                            app = appOrPhone,
-                                                            onClick = {
-                                                                PermissionHelper.launchAppPackage(
-                                                                    context,
-                                                                    appOrPhone.packageName
-                                                                )
-                                                            },
-                                                            modifier = Modifier.weight(1f)
-                                                        )
+                                                    when {
+                                                        appOrPhone == null -> {
+                                                            AllowedPhoneHomeGridTile(
+                                                                onClick = { PermissionHelper.launchDialer(context) },
+                                                                modifier = Modifier.weight(1f)
+                                                            )
+                                                        }
+                                                        appOrPhone.packageName == STUDY_BROWSER_SLOT_PKG -> {
+                                                            AllowedStudyBrowserGridTile(
+                                                                onClick = onOpenStudyBrowser,
+                                                                modifier = Modifier.weight(1f)
+                                                            )
+                                                        }
+                                                        else -> {
+                                                            AllowedAppHomeGridTile(
+                                                                app = appOrPhone,
+                                                                onClick = {
+                                                                    PermissionHelper.launchAppPackage(
+                                                                        context,
+                                                                        appOrPhone.packageName
+                                                                    )
+                                                                },
+                                                                modifier = Modifier.weight(1f)
+                                                            )
+                                                        }
                                                     }
                                                 }
                                                 repeat((gridColumns - rowItems.size).coerceAtLeast(0)) {
                                                     Spacer(modifier = Modifier.weight(1f))
                                                 }
+                                            }
+                                        }
+                                    }
+
+                                    // 1-Tap Default Focus Home Launcher Activation Pill (if not yet set as default Home)
+                                    if (!isDefaultHome) {
+                                        Surface(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .iosSpringClick {
+                                                    PermissionHelper.markExternalNavigation()
+                                                    try {
+                                                        homeRoleLauncher.launch(
+                                                            PermissionHelper.requestDefaultHomeLauncherIntent(context)
+                                                        )
+                                                    } catch (_: Exception) {
+                                                        PermissionHelper.launchSafe(
+                                                            context,
+                                                            PermissionHelper.homeSettingsIntent()
+                                                        )
+                                                    }
+                                                }
+                                                .testTag("active_set_focus_home_launcher_button"),
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = palette.emeraldContainer.copy(alpha = 0.72f),
+                                            border = BorderStroke(1.dp, palette.emerald.copy(alpha = 0.45f))
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Home,
+                                                    contentDescription = null,
+                                                    tint = palette.emerald,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(
+                                                    text = "Set as Focus Home Launcher (Auto-Restores on Finish)",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = palette.inkPrimary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
                                             }
                                         }
                                     }
@@ -555,8 +659,52 @@ fun ActiveFocusScreen(
     }
 }
 
+private const val STUDY_BROWSER_SLOT_PKG = "focus.internal.study.browser"
 private val HomeGridTileOuterShape = RoundedCornerShape(14.dp)
 private val HomeGridIconSquircleShape = RoundedCornerShape(percent = 28)
+
+@Composable
+private fun AllowedStudyBrowserGridTile(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalFocusPalette.current
+
+    Column(
+        modifier = modifier
+            .clip(HomeGridTileOuterShape)
+            .iosSpringClick(onClick = onClick)
+            .padding(vertical = 4.dp)
+            .testTag("active_study_browser_shortcut"),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            modifier = Modifier
+                .size(54.dp)
+                .clip(HomeGridIconSquircleShape)
+                .background(palette.accent.copy(alpha = 0.22f))
+                .border(1.dp, palette.accent.copy(alpha = 0.65f), HomeGridIconSquircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Public,
+                contentDescription = "Open Focus Study Browser",
+                tint = palette.accent,
+                modifier = Modifier.size(26.dp)
+            )
+        }
+        Spacer(modifier = Modifier.height(5.dp))
+        Text(
+            text = "Study Web",
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = palette.inkPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
+        )
+    }
+}
 
 @Composable
 private fun AllowedPhoneHomeGridTile(
