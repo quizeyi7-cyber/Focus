@@ -109,10 +109,6 @@ fun SettingsScreen(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { onRefreshPermissions() }
 
-    val homeRoleLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { onRefreshPermissions() }
-
     BoxWithConstraints(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
@@ -360,14 +356,6 @@ fun SettingsScreen(
                                 .clip(homeLauncherShape)
                                 .background(palette.elevated)
                                 .border(1.dp, palette.border, homeLauncherShape)
-                                .iosSpringClick {
-                                    PermissionHelper.markExternalNavigation()
-                                    try {
-                                        homeRoleLauncher.launch(PermissionHelper.requestDefaultHomeLauncherIntent(context))
-                                    } catch (_: Exception) {
-                                        PermissionHelper.launchSafe(context, PermissionHelper.homeSettingsIntent())
-                                    }
-                                }
                                 .testTag("settings_focus_home_launcher_row")
                         ) {
                             Row(

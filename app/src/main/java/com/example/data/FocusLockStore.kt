@@ -366,13 +366,12 @@ class FocusLockStore(context: Context) {
 
             val nowWall = System.currentTimeMillis()
             val nowElapsed = SystemClock.elapsedRealtime()
-            val wallRemaining = (state.endWallMs - nowWall).coerceAtLeast(0L)
 
             val remainingMs = if (nowElapsed >= state.lastElapsedMs && state.lastElapsedMs > 0L) {
                 val delta = nowElapsed - state.lastElapsedMs
                 val newAccumulated = (state.accumulatedMs + delta).coerceAtMost(state.totalDurationMs)
                 val monotonicRemaining = (state.totalDurationMs - newAccumulated).coerceAtLeast(0L)
-                val resolvedRemaining = maxOf(wallRemaining, monotonicRemaining).coerceAtMost(state.totalDurationMs)
+                val resolvedRemaining = monotonicRemaining.coerceIn(0L, state.totalDurationMs)
                 if (resolvedRemaining <= 0L) {
                     cachedSessionState = state.copy(
                         isActive = false,

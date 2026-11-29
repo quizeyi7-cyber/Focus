@@ -1025,7 +1025,9 @@ private fun buildDailyFocusPoints(
             set(Calendar.MILLISECOND, 0)
         }
         val dayStart = dayCal.timeInMillis
-        val dayEnd = dayStart + 86_400_000L
+        val dayEnd = (dayCal.clone() as Calendar).apply {
+            add(Calendar.DAY_OF_YEAR, 1)
+        }.timeInMillis
 
         val daySessions = sessions.filter { it.startedAt in dayStart until dayEnd }
         val loggedMinutes = daySessions.sumOf { it.actualDurationMinutes }
@@ -1074,7 +1076,9 @@ private fun computeFocusStreakDays(
             set(Calendar.MILLISECOND, 0)
         }
         val dayStart = dayCal.timeInMillis
-        val dayEnd = dayStart + 86_400_000L
+        val dayEnd = (dayCal.clone() as Calendar).apply {
+            add(Calendar.DAY_OF_YEAR, 1)
+        }.timeInMillis
         val mins = sessions
             .filter { it.startedAt in dayStart until dayEnd }
             .sumOf { it.actualDurationMinutes }

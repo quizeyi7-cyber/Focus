@@ -420,6 +420,7 @@ fun FocusSanctuaryScreen(
                                     DurationStepperUnit(
                                         value = uiState.selectedMinutes,
                                         maxValue = 59,
+                                        minValue = if (uiState.selectedHours == 0) 1 else 0,
                                         label = "Minutes",
                                         onValueCommit = onSetMinutes,
                                         onDecrement = { onStepMinutes(-1) },
@@ -454,6 +455,7 @@ fun FocusSanctuaryScreen(
                                     DurationStepperUnit(
                                         value = uiState.selectedMinutes,
                                         maxValue = 59,
+                                        minValue = if (uiState.selectedHours == 0) 1 else 0,
                                         label = "Minutes",
                                         onValueCommit = onSetMinutes,
                                         onDecrement = { onStepMinutes(-1) },

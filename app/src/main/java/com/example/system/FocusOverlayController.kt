@@ -279,6 +279,9 @@ object FocusOverlayController {
         hasMainActivityWindowFocus = hasFocus
         val appContext = context.applicationContext
         if (hasFocus) {
+            isMainActivityResumed = true
+            lastInterceptedPkg = null
+            cancelPendingRetries()
             removeAnchorImmediate(appContext)
         } else if (FocusLockStore(appContext).isSessionActiveFast()) {
             ensureBalExemptionAnchor(appContext)

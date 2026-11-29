@@ -407,6 +407,7 @@ fun DurationStepperUnit(
     decrementTag: String,
     incrementTag: String,
     inputTag: String,
+    minValue: Int = 0,
     decrementEnabled: Boolean = true,
     incrementEnabled: Boolean = true,
     modifier: Modifier = Modifier
@@ -563,8 +564,10 @@ fun DurationStepperUnit(
                                     selection = TextRange(digits.length)
                                 )
                                 if (digits.isNotEmpty()) {
-                                    val parsed = (digits.toIntOrNull() ?: 0).coerceIn(0, maxValue)
-                                    onValueCommit(parsed)
+                                    val parsed = (digits.toIntOrNull() ?: 0).coerceAtMost(maxValue)
+                                    if (parsed >= minValue) {
+                                        onValueCommit(parsed)
+                                    }
                                 }
                             },
                             singleLine = true,
@@ -582,7 +585,7 @@ fun DurationStepperUnit(
                             ),
                             keyboardActions = KeyboardActions(
                                 onDone = {
-                                    val parsed = (textFieldValue.text.toIntOrNull() ?: 0).coerceIn(0, maxValue)
+                                    val parsed = (textFieldValue.text.toIntOrNull() ?: minValue).coerceIn(minValue, maxValue)
                                     onValueCommit(parsed)
                                     val formatted = String.format(Locale.US, "%02d", parsed)
                                     textFieldValue = TextFieldValue(formatted, TextRange(formatted.length))
@@ -610,7 +613,7 @@ fun DurationStepperUnit(
                                         )
                                     } else if (!nowFocused && isFocused) {
                                         replaceOnFirstType = false
-                                        val parsed = (textFieldValue.text.toIntOrNull() ?: 0).coerceIn(0, maxValue)
+                                        val parsed = (textFieldValue.text.toIntOrNull() ?: minValue).coerceIn(minValue, maxValue)
                                         onValueCommit(parsed)
                                         val formatted = String.format(Locale.US, "%02d", parsed)
                                         textFieldValue = TextFieldValue(formatted, TextRange(formatted.length))

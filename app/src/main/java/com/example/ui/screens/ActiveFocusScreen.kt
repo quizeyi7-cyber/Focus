@@ -323,6 +323,15 @@ fun ActiveFocusScreen(
                                 }
 
                                 // 5-Stage Tree Evolution Timeline (Seed → Sprout → Sapling → Young → Grown)
+                                val currentStageBrush = remember(palette) {
+                                    Brush.horizontalGradient(listOf(palette.accent, palette.emerald, palette.gold))
+                                }
+                                val reachedStageBrush = remember(palette) {
+                                    Brush.horizontalGradient(listOf(palette.accentDeep, palette.accent))
+                                }
+                                val upcomingStageBrush = remember(palette) {
+                                    Brush.horizontalGradient(listOf(palette.elevated, palette.elevated))
+                                }
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -343,15 +352,9 @@ fun ActiveFocusScreen(
                                                     .clip(RoundedCornerShape(99.dp))
                                                     .background(
                                                         when {
-                                                            isCurrent -> Brush.horizontalGradient(
-                                                                listOf(palette.accent, palette.emerald, palette.gold)
-                                                            )
-                                                            isReached -> Brush.horizontalGradient(
-                                                                listOf(palette.accentDeep, palette.accent)
-                                                            )
-                                                            else -> Brush.horizontalGradient(
-                                                                listOf(palette.elevated, palette.elevated)
-                                                            )
+                                                            isCurrent -> currentStageBrush
+                                                            isReached -> reachedStageBrush
+                                                            else -> upcomingStageBrush
                                                         }
                                                     )
                                             )

@@ -191,7 +191,6 @@ class FocusGuardAccessibilityService : AccessibilityService() {
 
         // 5. Block Recents / Overview / Split-Screen / Multi-Window / Freeform Task Switchers
         if (isRecentsOrTaskSwitcher(pkg, className)) {
-            FocusOverlayController.isMainActivityResumed = false
             dismissFloatingAndPopUpWindows(pkg)
             FocusOverlayController.interceptDisallowedApp(
                 context = this,
@@ -203,7 +202,7 @@ class FocusGuardAccessibilityService : AccessibilityService() {
 
         // 6. SystemUI checks: Notification Shade, Quick Settings, Chat Bubbles, PiP & Multi-Window Controls
         if (pkg == "com.android.systemui") {
-            if (isNotificationShadeOrQuickSettings(className)) {
+            if (isNotificationShadeOrQuickSettings(className, type)) {
                 dismissNotificationShadeSafe()
                 return
             }
@@ -248,7 +247,6 @@ class FocusGuardAccessibilityService : AccessibilityService() {
                 type == AccessibilityEvent.TYPE_VIEW_CLICKED ||
                 !FocusOverlayController.isMainActivitySoloAndFocused()
             ) {
-                FocusOverlayController.isMainActivityResumed = false
                 FocusOverlayController.interceptDisallowedApp(
                     context = this,
                     blockedPackage = pkg
@@ -263,18 +261,11 @@ class FocusGuardAccessibilityService : AccessibilityService() {
         }
 
         // 10. Disallowed Third-Party / Built-in App Event!
-        //     CRITICAL FIX FOR POP-UP WINDOWS:
-        //     Do NOT ignore TYPE_WINDOW_CONTENT_CHANGED, TYPE_VIEW_CLICKED, or TYPE_VIEW_FOCUSED
-        //     from a disallowed package when MainActivity is resumed! If a disallowed package is
-        //     emitting UI events while MainActivity is resumed, that app is running in a Pop-up /
-        //     Freeform Floating Window or Split-Screen on top of MainActivity!
+        //     If a disallowed package emits UI events while MainActivity is resumed, that app is running
+        //     in a Pop-up / Freeform Floating Window or Split-Screen on top of MainActivity.
         if (lockStore.shouldBlockPackage(pkg, packageName)) {
             val isFloatingOverFocus = FocusOverlayController.isMainActivityResumed ||
                 type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-
-            if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-                FocusOverlayController.isMainActivityResumed = false
-            }
 
             if (isFloatingOverFocus) {
                 cachedHasDisallowedFloatingWindow = true
@@ -427,7 +418,8 @@ class FocusGuardAccessibilityService : AccessibilityService() {
                 continue
             }
 
-            val isFloatingBounds = winW < (screenW * 0.94f).toInt() || winH < (screenH * 0.88f).toInt()
+            val isFloatingBounds = winW < (screenW * 0.92f).toInt() || winH < (screenH * 0.82f).toInt()
+            val isSplitOrFreeformFocusBounds = winW < (screenW * 0.78f).toInt() || winH < (screenH * 0.72f).toInt()
 
             val rootNode = try {
                 win.root
@@ -438,7 +430,7 @@ class FocusGuardAccessibilityService : AccessibilityService() {
 
             if (winPkg == packageName) {
                 focusWindowVisible = true
-                if (isFloatingBounds && winType == AccessibilityWindowInfo.TYPE_APPLICATION) {
+                if (isSplitOrFreeformFocusBounds && winType == AccessibilityWindowInfo.TYPE_APPLICATION) {
                     // Focus itself was forced into Split-Screen or Freeform Pop-up View!
                     focusWindowIsPartialBounds = true
                     detectedFloatingBounds = Rect(rect)
@@ -499,14 +491,13 @@ class FocusGuardAccessibilityService : AccessibilityService() {
                 continue
             }
 
-            // 3. External Home Launcher visible alongside or over Focus
+            // 3. External Home Launcher visible during active Focus Mode
             if (PermissionHelper.isExternalHomeLauncher(this, winPkg)) {
-                if (focusWindowVisible || isFloatingBounds) {
-                    disallowedPkgFound = winPkg
+                disallowedPkgFound = winPkg
+                if (isFloatingBounds || focusWindowVisible) {
                     detectedFloatingBounds = Rect(rect)
-                    break
                 }
-                continue
+                break
             }
 
             // 4. Settings / PackageInstaller visible
@@ -710,18 +701,22 @@ class FocusGuardAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun isNotificationShadeOrQuickSettings(className: String): Boolean {
+    private fun isNotificationShadeOrQuickSettings(className: String, eventType: Int): Boolean {
         if (className.contains("volume") || className.contains("call") || className.contains("phone")) {
             return false
         }
-        return className.contains("notificationshade") ||
+        if (className.contains("notificationshade") ||
             className.contains("shadewindow") ||
-            className.contains("statusbar") ||
             className.contains("quicksettings") ||
             className.contains("qspanel") ||
             className.contains("qsfragment") ||
             className.contains("controlcenter") ||
             className.contains("notificationpanel")
+        ) {
+            return true
+        }
+        return eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+            className.contains("statusbar")
     }
 
     private fun isSystemUiFloatingOrMultiWindowSurface(className: String): Boolean {
