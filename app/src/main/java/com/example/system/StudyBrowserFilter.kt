@@ -49,12 +49,13 @@ object StudyBrowserFilter {
         "translate.goog", "translate.googleusercontent.com", "webcache.googleusercontent.com",
         "croxyproxy.com", "croxyproxy.rocks", "croxy.network", "proxysite.com",
         "hide.me", "hidemyass.com", "kproxy.com", "blockaway.net", "plainproxies.com",
-        "4everproxy.com", "vpnbook.com", "filterbypass.me", " proxium.com", "proxium.com",
+        "4everproxy.com", "vpnbook.com", "filterbypass.me", "proxium.com",
         "whoer.net", "hidester.com", "megaproxy.com", "zend2.com", "rammerhead.org",
         "holyubofficial.net", "ultraviolet.network", "nebula.services", "interstellar.network",
+        "shuttleproxy.com", "dogeub.com", " Kazwire.com", "kazwire.com", "metallic.eu.org",
         "12ft.io", "archive.ph", "archive.is", "archive.today", "archive.md", "archive.vn",
         "bit.ly", "tinyurl.com", "t.co", "cutt.ly", "rb.gy", "shorturl.at",
-        "is.gd", "v.gd", "ow.ly", "tiny.cc", "buff.ly", "rebrand.ly", "bl.ink"
+        "is.gd", "v.gd", "ow.ly", "tiny.cc", "buff.ly", "rebrand.ly", "bl.ink", "lnkd.in"
     )
 
     // 3. DNS Zone: Adult, Pornography, NSFW, Cam, Dating & Gambling Domains + TLDs
@@ -83,7 +84,10 @@ object StudyBrowserFilter {
         "pokerstars.com", "stake.com", "roobet.com", "bovada.lv", "betfair.com",
         "888casino.com", "williamhill.com", "ladbrokes.com", "bwin.com", "unibet.com",
         "betmgm.com", "caesars.com", "wynnbet.com", "pointsbet.com", "betrivers.com",
-        "polybet.com", "polymarket.com", "kalshi.com", "playboy.com", "penthouse.com"
+        "polybet.com", "polymarket.com", "kalshi.com", "playboy.com", "penthouse.com",
+        "dream11.com", "mpl.live", "my11circle.com", "winzo.games", "rummycircle.com",
+        "jungleerummy.com", "adda52.com", "parimatch.com", "melbet.com", "22bet.com",
+        "mostbet.com", "4rabet.com", "dafabet.com", "betano.com", "sportybet.com"
     )
 
     private val ADULT_AND_GAMBLING_KEYWORDS = setOf(
@@ -97,7 +101,8 @@ object StudyBrowserFilter {
         "tinder", "bumble", "hinge", "badoo", "grindr", "okcupid", "plentyoffish",
         "casino", "bet365", "1xbet", "betway", "draftkings", "fanduel", "pokerstars",
         "slotmachine", "roulette", "blackjack", "gambling", "sportsbook", "stake.com",
-        "roobet", "bovada", "betfair", "888casino", "stripclub", "playboy", "penthouse"
+        "roobet", "bovada", "betfair", "888casino", "stripclub", "playboy", "penthouse",
+        "dream11", "rummycircle", "parimatch", "dafabet"
     )
 
     // 4. DNS Zone: Gaming, Game Portals, Cloud Gaming, Unblocked Games & Esports Domains + Keywords
@@ -106,7 +111,10 @@ object StudyBrowserFilter {
         "coolmathgames.com", "miniclip.com", "y8.com", "friv.com", "kongregate.com",
         "armorgames.com", "newgrounds.com", "addictinggames.com", "agame.com", "kizi.com",
         "lagged.com", "gamedistribution.com", "gamepix.com", "silvergames.com", "kbhgames.com",
-        "twoplayergames.org", "playhop.com", "itch.io", "gamejolt.com",
+        "twoplayergames.org", "playhop.com", "itch.io", "gamejolt.com", "gameflare.com",
+        "iogames.space", "unblockedgames66ez.com", "unblockedgames76.com", "unblockedgameswtf.com",
+        "classroom6x.gitlab.io", "tyronesunblockedgames.com", "hoodamath.com", "abcya.com",
+        "funbrain.com", "pbskids.org/games", "arkadium.com", "msn.com/en-us/play",
         "steampowered.com", "steamcommunity.com", "steamstatic.com", "steamdb.info",
         "epicgames.com", "unrealengine.com", "gog.com", "humblebundle.com", "greenmangaming.com",
         "battle.net", "blizzard.com", "riotgames.com", "leagueoflegends.com", "valorant.com",
@@ -149,64 +157,88 @@ object StudyBrowserFilter {
     private val DNS_SOCIAL_AND_ENTERTAINMENT_DOMAINS = setOf(
         // Video & Short-Video Platforms + CDNs
         "youtube.com", "youtu.be", "youtube-nocookie.com", "ytimg.com", "googlevideo.com",
-        "tiktok.com", "tiktokv.com", "tiktokcdn.com", "musical.ly",
+        "tiktok.com", "tiktokv.com", "tiktokcdn.com", "musical.ly", "byteoversea.com",
         "instagram.com", "cdninstagram.com", "ig.me",
-        "facebook.com", "fb.com", "fb.watch", "fbcdn.net", "messenger.com",
+        "facebook.com", "fb.com", "fb.watch", "fbcdn.net", "messenger.com", "fbsbx.com",
         "twitter.com", "x.com", "twimg.com", "threads.net",
         "snapchat.com", "sc-cdn.net", "pinterest.com", "pinimg.com", "pin.it",
         "reddit.com", "old.reddit.com", "redd.it", "redditmedia.com", "redditstatic.com",
-        "tumblr.com", "quora.com", "4chan.org", "4channel.org", "8kun.top",
-        "discord.com", "discord.gg", "discordapp.com", "discordapp.net",
-        "twitch.tv", "ttvnw.net", "jtvnw.net", "kick.com",
+        "tumblr.com", "quora.com", "4chan.org", "4channel.org", "8kun.top", "kiwiFarms.net", "kiwifarms.net",
+        "discord.com", "discord.gg", "discordapp.com", "discordapp.net", "discord.media",
+        "twitch.tv", "ttvnw.net", "jtvnw.net", "kick.com", "trovo.live", "dlive.tv",
+        "linkedin.com", "licdn.com", "bereal.com", "lemon8-app.com", "likee.video",
+        "mojapp.in", "sharechat.com", "joshapp.in", "chingari.io", "triller.co",
         // Movies, TV & Anime Streaming + Torrents
         "netflix.com", "nflxvideo.net", "nflxext.com", "primevideo.com", "disneyplus.com",
+        "hotstar.com", "jiocinema.com", "sonyliv.com", "zee5.com", "voot.com", "mxplayer.in",
         "hulu.com", "hbomax.com", "max.com", "peacocktv.com", "paramountplus.com",
         "tv.apple.com", "crunchyroll.com", "funimation.com", "hidive.com",
+        "plex.tv", "pluto.tv", "tubitv.com", "roku.com", "crackle.com",
         "9anime.to", "hianime.to", "aniwave.to", "zoro.to", "gogoanime.hu", "gogoanime3.co",
-        "animepahe.ru", "nyaa.si", "kissasian.lu", "dramacool.pa",
+        "animepahe.ru", "nyaa.si", "kissasian.lu", "dramacool.pa", "anix.to", "aniwatch.to",
         "fmovies.to", "123movies.com", "soap2day.to", "putlocker.pe", "hurawatch.cc",
         "sflix.to", "myflixer.to", "lookmovie2.to", "yts.mx", "thepiratebay.org",
-        "1337x.to", "rarbg.to", "torrentgalaxy.to",
+        "1337x.to", "rarbg.to", "torrentgalaxy.to", "vegamovies.to", "bolly4u.org",
         "mangadex.org", "mangakakalot.com", "manganato.com", "webtoons.com", "tapas.io",
+        "asuratoon.com", "flamescans.org", "reaperscans.com", "myanimelist.net", "anilist.co",
         "vimeo.com", "dailymotion.com", "bilibili.com", "bilibili.tv", "rumble.com", "odysee.com",
+        "bitchute.com", "metacafe.com", "veoh.com", "nicovideo.jp",
         // Music & Audio Streaming
         "spotify.com", "open.spotify.com", "scdn.co", "soundcloud.com", "sndcdn.com",
         "pandora.com", "deezer.com", "music.apple.com", "music.youtube.com", "tidal.com",
         "gaana.com", "jiosaavn.com", "wynk.in", "hungama.com", "last.fm", "genius.com",
+        "audiomack.com", "bandcamp.com", "iheart.com", "tunein.com", "shazam.com",
         // Memes, Gossip & Pop Culture
         "9gag.com", "imgur.com", "giphy.com", "tenor.com", "knowyourmeme.com",
+        "ifunny.co", "memedroid.com", "cheezburger.com", "thechive.com",
         "buzzfeed.com", "boredpanda.com", "theonion.com", "tmz.com", "perezhilton.com",
         "eonline.com", "people.com", "usmagazine.com", "cosmopolitan.com", "gq.com",
-        "vogue.com", "vanityfair.com", "rollingstone.com", "pitchfork.com",
+        "vogue.com", "vanityfair.com", "rollingstone.com", "pitchfork.com", "billboard.com",
+        "variety.com", "hollywoodreporter.com", "deadline.com", "screenrant.com", "cbr.com",
+        "collider.com", "mashable.com", "upworthy.com", "ladbible.com", "unilad.com",
+        "pinkvilla.com", "bollywoodhungama.com", "filmfare.com", "justjared.com",
         "imdb.com", "rottentomatoes.com", "metacritic.com", "letterboxd.com", "boxofficemojo.com",
+        "fandom.com", "tvtropes.org", "wattpad.com", "archiveofourown.org", "fanfiction.net",
         // Sports & Live Scores
         "espn.com", "espncricinfo.com", "cricbuzz.com", "bleacherreport.com", "goal.com",
         "skysports.com", "cbssports.com", "nbcsports.com", "nba.com", "nfl.com",
         "mlb.com", "nhl.com", "fifa.com", "uefa.com", "iplt20.com", "flashscore.com",
         "sofascore.com", "livescore.com", "onefootball.com", "transfermarkt.com",
+        "sportskeeda.com", "theathletic.com", "motorsport.com", "formula1.com", "ufc.com",
+        "wwe.com", "tennis.com", "pgatour.com",
         // E-Commerce & Shopping
         "amazon.com", "amazon.in", "amazon.co.uk", "amazon.de", "amazon.ca", "amzn.to",
         "ebay.com", "aliexpress.com", "alibaba.com", "temu.com", "shein.com",
         "flipkart.com", "myntra.com", "ajio.com", "meesho.com", "nykaa.com",
+        "snapdeal.com", "tatacliq.com", "jiomart.com", "bigbasket.com", "blinkit.com",
+        "zepto.com", "swiggy.com", "zomato.com", "ubereats.com", "doordash.com",
         "walmart.com", "target.com", "bestbuy.com", "etsy.com", "wish.com",
         "lazada.com", "shopee.com", "mercadolibre.com", "craigslist.org", "ikea.com",
+        "wayfair.com", "newegg.com", "stockx.com", "goat.com", "depop.com", "poshmark.com",
         // Instant Messaging & Social Chat
         "whatsapp.com", "web.whatsapp.com", "telegram.org", "web.telegram.org", "t.me",
         "signal.org", "wechat.com", "line.me", "viber.com", "kik.com", "omegle.com",
         "monkey.app", "chatroulette.com", "emeraldchat.com", "mastodon.social", "bsky.app",
-        "vk.com", "ok.ru", "weibo.com", "douyin.com", "xiaohongshu.com",
+        "vk.com", "ok.ru", "weibo.com", "douyin.com", "xiaohongshu.com", "kakaocorp.com",
+        "zalo.me", " guilded.gg", "guilded.gg", "groupme.com", "clubhouse.com",
         // Distracting Ad / Pop-up DNS Networks
         "doubleclick.net", "googlesyndication.com", "googleadservices.com",
         "adnxs.com", "taboola.com", "outbrain.com", "popads.net", "popcash.net",
         "propellerads.com", "exoclick.com", "juicyads.com", "trafficjunky.com"
     )
 
-    // Blocked search phrases in Google Search queries
+    // Blocked search phrases in Google Search queries & omnibox inputs
     private val DISTRACTING_SEARCH_KEYWORDS = setOf(
-        "tiktok", "instagram", "facebook", "snapchat", "netflix", "crunchyroll",
+        "tiktok", "instagram", "facebook", "snapchat", "pinterest", "reddit",
+        "discord", "twitch", "twitter", "threads.net", "whatsapp web", "telegram web",
+        "netflix", "primevideo", "disneyplus", "hotstar", "jiocinema", "crunchyroll",
         "watch movies", "free movies", "full movie", "movie download", "anime stream",
-        "watch anime", "read manga", "unblocked games", "free online games", "play games",
+        "watch anime", "read manga", "webtoons", "wattpad", "fanfiction",
+        "unblocked games", "free online games", "play games", "io games",
         "roblox", "fortnite", "valorant", "minecraft download", "poki games",
+        "spotify web", "soundcloud", "9gag", "buzzfeed", "tmz", "celebrity gossip",
+        "live cricket score", "cricbuzz", "ipl live", "football live stream",
+        "amazon shopping", "flipkart", "myntra", "temu", "shein",
         "porn", "xxx", "hentai", "onlyfans", "xvideos", "pornhub", "xnxx", "nude",
         "sex video", "camgirl", "casino", "betting", "gambling"
     )
@@ -620,6 +652,20 @@ object StudyBrowserFilter {
      */
     fun shouldAllowSubresourceRequest(url: String): Boolean {
         return evaluateNavigationUrl(url) is StudyUrlVerdict.Allowed
+    }
+
+    /**
+     * Validates whether a file download URL is permitted under the Focus DNS & Content Shield.
+     * Allows downloading any study resource (PDFs, lecture slides, documents, datasets, images, archives)
+     * from non-blocked domains while blocking downloads from adult, gaming, social, or proxy sites.
+     */
+    fun isSafeDownloadUrl(url: String): Boolean {
+        val trimmed = url.trim()
+        if (trimmed.isEmpty()) return false
+        if (trimmed.startsWith("blob:", ignoreCase = true) || trimmed.startsWith("data:", ignoreCase = true)) {
+            return true
+        }
+        return evaluateNavigationUrl(trimmed, isSubResource = true) is StudyUrlVerdict.Allowed
     }
 
     /**

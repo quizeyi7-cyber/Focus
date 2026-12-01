@@ -42,6 +42,8 @@ import com.example.data.FocusLockStore
  */
 object FocusOverlayController {
 
+    const val EXTRA_OPEN_STUDY_BROWSER = "com.example.extra.OPEN_STUDY_BROWSER"
+
     private val mainHandler = Handler(Looper.getMainLooper())
 
     @Volatile
@@ -226,7 +228,15 @@ object FocusOverlayController {
                 blockedPackage == lastInterceptedPkg &&
                 (now - lastBringToFrontMs) < 260L
 
-        if (!samePackageRecently && (now - lastBringToFrontMs) >= throttleMs) {
+        val shouldOpenStudyBrowser =
+            !blockedPackage.isNullOrBlank() &&
+                StudyBrowserFilter.isExternalBrowserPackage(blockedPackage)
+
+        if (shouldOpenStudyBrowser) {
+            pendingOpenStudyBrowserRequest = true
+        }
+
+        if (!samePackageRecently && (now - lastBringToFrontMs) >= throttleMs || shouldOpenStudyBrowser) {
             lastBringToFrontMs = now
             lastInterceptedPkg = blockedPackage
 
@@ -237,16 +247,32 @@ object FocusOverlayController {
             performBackAction?.invoke()
             performHomeAction?.invoke()
 
-            if (!isMainActivityResumed || !hasMainActivityWindowFocus || floatingDetected) {
-                bringFocusToFront(appContext, forceFullscreen = floatingDetected)
+            if (!isMainActivityResumed || !hasMainActivityWindowFocus || floatingDetected || shouldOpenStudyBrowser) {
+                bringFocusToFront(
+                    context = appContext,
+                    forceFullscreen = floatingDetected,
+                    openStudyBrowser = shouldOpenStudyBrowser
+                )
                 scheduleBringToFrontRetry(
                     context = appContext,
                     forceFullscreen = floatingDetected,
-                    blockedPackage = blockedPackage
+                    blockedPackage = blockedPackage,
+                    openStudyBrowser = shouldOpenStudyBrowser
                 )
             }
         }
         return true
+    }
+
+    @Volatile
+    private var pendingOpenStudyBrowserRequest: Boolean = false
+
+    fun consumePendingOpenStudyBrowserRequest(): Boolean {
+        if (pendingOpenStudyBrowserRequest) {
+            pendingOpenStudyBrowserRequest = false
+            return true
+        }
+        return false
     }
 
     /**
@@ -422,7 +448,8 @@ object FocusOverlayController {
     private fun scheduleBringToFrontRetry(
         context: Context,
         forceFullscreen: Boolean = false,
-        blockedPackage: String? = null
+        blockedPackage: String? = null,
+        openStudyBrowser: Boolean = false
     ) {
         val appContext = context.applicationContext
         cancelPendingRetries()
@@ -450,7 +477,11 @@ object FocusOverlayController {
                 if (!blockedPackage.isNullOrBlank()) {
                     killDisallowedBackgroundProcess(appContext, blockedPackage)
                 }
-                bringFocusToFront(appContext, forceFullscreen = forceFullscreen)
+                bringFocusToFront(
+                    context = appContext,
+                    forceFullscreen = forceFullscreen,
+                    openStudyBrowser = openStudyBrowser
+                )
                 step++
                 if (step < retryDelays.size && !isMainActivitySoloAndFocused()) {
                     mainHandler.postDelayed(this, retryDelays[step])
@@ -463,8 +494,12 @@ object FocusOverlayController {
         mainHandler.postDelayed(runnable, retryDelays[0])
     }
 
-    fun bringFocusToFront(context: Context, forceFullscreen: Boolean = false) {
-        if (!forceFullscreen && isMainActivitySoloAndFocused()) return
+    fun bringFocusToFront(
+        context: Context,
+        forceFullscreen: Boolean = false,
+        openStudyBrowser: Boolean = false
+    ) {
+        if (!forceFullscreen && !openStudyBrowser && isMainActivitySoloAndFocused()) return
         val appContext = context.applicationContext
 
         val launchIntent = Intent(appContext, MainActivity::class.java).apply {
@@ -472,6 +507,9 @@ object FocusOverlayController {
             addCategory(Intent.CATEGORY_LAUNCHER)
             if (forceFullscreen && PermissionHelper.isDefaultHomeLauncher(appContext)) {
                 addCategory(Intent.CATEGORY_HOME)
+            }
+            if (openStudyBrowser) {
+                putExtra(EXTRA_OPEN_STUDY_BROWSER, true)
             }
             addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or

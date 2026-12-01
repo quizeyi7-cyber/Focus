@@ -118,13 +118,14 @@ fun ActiveFocusScreen(
     val fontScale = LocalDensity.current.fontScale
     val isBreak = pomodoroPhase?.isBreak == true
 
-    // Ensure Focus Home Launcher alias is enabled while active and track default home status
-    var isDefaultHome by remember {
-        mutableStateOf(PermissionHelper.isDefaultHomeLauncher(context))
-    }
+    // Ensure Focus Home Launcher alias is enabled while active and track default home status off the main thread
+    var isDefaultHome by remember { mutableStateOf(true) }
     LaunchedEffect(session.isActive) {
-        PermissionHelper.setFocusHomeLauncherEnabled(context, enabled = true)
-        isDefaultHome = PermissionHelper.isDefaultHomeLauncher(context)
+        val defaultHomeStatus = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            PermissionHelper.setFocusHomeLauncherEnabled(context, enabled = true)
+            PermissionHelper.isDefaultHomeLauncher(context)
+        }
+        isDefaultHome = defaultHomeStatus
     }
     val homeRoleLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()

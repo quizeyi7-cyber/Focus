@@ -149,6 +149,7 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
     private val _uiState = MutableStateFlow(FocusUiState())
     val uiState: StateFlow<FocusUiState> = _uiState.asStateFlow()
     private var lastPermissionRefreshElapsedMs: Long = 0L
+    private var hasScannedFreshAppsInSession: Boolean = false
 
     init {
         val store = repository.lockStore
@@ -159,8 +160,9 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
         }
         val initialTheme = FocusAppTheme.fromId(store.selectedThemeId)
         val isOnboarded = store.isOnboardingComplete
+        val initialCachedApps = repository.appsProvider.getCachedAppsSnapshot(store.getAllowedPackages())
 
-        // Optimistic initial permission state so the very first UI frame renders in <2ms
+        // Optimistic initial permission & cached apps state so the first frame renders in <2ms
         // with zero main-thread system binder calls or disk waits.
         val fastInitialPerms = StrictPermissionStatus(
             cameraGranted = true,
@@ -185,20 +187,19 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
             pomodoroPhase = initialActive?.let { computePomodoroPhase(it) },
             lockInsideFocusApp = store.lockInsideFocusApp,
             suppressNotifications = store.suppressNotifications,
-            isLoadingApps = true
+            installedApps = initialCachedApps,
+            isLoadingApps = initialCachedApps.isEmpty()
         )
 
         if (initialActive != null) {
             startActiveSessionTicker()
         }
 
-        // Background startup pipeline (zero main-thread lag on app open):
-        // 1. Immediately populate cached app list snapshot (<1ms) so Shield counts are ready.
-        // 2. Verify actual permissions off the main thread.
-        // 3. Defer full PackageManager scan & icon prewarm until after the initial UI interaction settles.
+        // Background startup pipeline (zero main-thread lag & zero post-open frame drops):
+        // 1. Verify actual permissions off the main thread.
+        // 2. If cachedApps is already populated from disk, skip heavy PackageManager & Bitmap icon decoding on app open
+        //    (deferring full scan until the user opens the Shield tab).
         viewModelScope.launch(Dispatchers.IO) {
-            val allowedPkgs = store.getAllowedPackages()
-            val cachedApps = repository.appsProvider.getCachedAppsSnapshot(allowedPkgs)
             val verifiedPerms = PermissionHelper.checkAll(appContext)
             if (verifiedPerms.allRequiredGranted && !store.isOnboardingComplete) {
                 store.isOnboardingComplete = true
@@ -206,14 +207,16 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
             val effectiveOnboarded = store.isOnboardingComplete || verifiedPerms.allRequiredGranted
 
             _uiState.update { state ->
-                state.copy(
-                    isOnboardingComplete = effectiveOnboarded,
-                    hasOwnerFaceEnrolled = true,
-                    permissions = verifiedPerms,
-                    onboardingStep = 0,
-                    installedApps = if (cachedApps.isNotEmpty()) cachedApps else state.installedApps,
-                    isLoadingApps = cachedApps.isEmpty()
-                )
+                if (state.isOnboardingComplete == effectiveOnboarded && state.permissions == verifiedPerms) {
+                    state
+                } else {
+                    state.copy(
+                        isOnboardingComplete = effectiveOnboarded,
+                        hasOwnerFaceEnrolled = true,
+                        permissions = verifiedPerms,
+                        onboardingStep = 0
+                    )
+                }
             }
 
             if (initialActive != null) {
@@ -225,20 +228,17 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
                 FocusMonitorService.stopIfInactive(appContext)
             }
 
-            // Let initial startup animation complete at locked 60/120fps before scanning PackageManager
-            delay(450L)
-            val freshApps = repository.appsProvider.loadShieldApps(store.getAllowedPackages())
-            if (freshApps != cachedApps) {
+            // Only scan PackageManager on startup if there was no cached app snapshot yet
+            if (initialCachedApps.isEmpty()) {
+                val freshApps = repository.appsProvider.loadShieldApps(store.getAllowedPackages())
+                hasScannedFreshAppsInSession = true
                 _uiState.update { state ->
                     state.copy(
                         installedApps = freshApps,
                         isLoadingApps = false
                     )
                 }
-            } else if (_uiState.value.isLoadingApps) {
-                _uiState.update { it.copy(isLoadingApps = false) }
             }
-            repository.appsProvider.prewarmIcons(freshApps, limit = 18)
         }
     }
 
@@ -339,10 +339,7 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
     fun selectTab(tab: MainTab) {
         if (_uiState.value.activeSession?.isActive == true) return
         _uiState.update { it.copy(selectedTab = tab) }
-        if ((tab == MainTab.APPS || tab == MainTab.FOCUS) &&
-            _uiState.value.installedApps.isEmpty() &&
-            !_uiState.value.isLoadingApps
-        ) {
+        if (tab == MainTab.APPS && (!hasScannedFreshAppsInSession || _uiState.value.installedApps.isEmpty())) {
             loadAllApps()
         }
     }
@@ -633,6 +630,7 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
     // --- Allow-Only Shield Apps Loader ---
 
     fun loadAllApps() {
+        hasScannedFreshAppsInSession = true
         viewModelScope.launch(Dispatchers.IO) {
             val allowed = repository.lockStore.getAllowedPackages()
             if (_uiState.value.installedApps.isEmpty()) {
@@ -645,10 +643,14 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
             }
             val shieldApps = repository.appsProvider.loadShieldApps(allowed)
             _uiState.update { state ->
-                state.copy(
-                    installedApps = shieldApps,
-                    isLoadingApps = false
-                )
+                if (state.installedApps == shieldApps && !state.isLoadingApps) {
+                    state
+                } else {
+                    state.copy(
+                        installedApps = shieldApps,
+                        isLoadingApps = false
+                    )
+                }
             }
             repository.appsProvider.prewarmIcons(shieldApps)
         }
@@ -691,12 +693,21 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openStudyBrowser(initialUrl: String? = null) {
-        if (_uiState.value.activeSession?.isActive == true || repository.lockStore.isSessionActiveFast()) {
-            _uiState.update {
-                it.copy(
+        val store = repository.lockStore
+        val isActive = _uiState.value.activeSession?.isActive == true || store.isSessionActiveFast()
+        if (isActive) {
+            val activeSnapshot = _uiState.value.activeSession?.takeIf { it.isActive }
+                ?: store.getActiveSessionSnapshot().takeIf { it.isActive }
+            _uiState.update { state ->
+                state.copy(
+                    activeSession = activeSnapshot ?: state.activeSession,
+                    pomodoroPhase = activeSnapshot?.let { computePomodoroPhase(it) } ?: state.pomodoroPhase,
                     isActiveFocusBrowserOpen = true,
-                    studyBrowserInitialUrl = initialUrl
+                    studyBrowserInitialUrl = initialUrl ?: state.studyBrowserInitialUrl
                 )
+            }
+            if (activeSnapshot != null) {
+                startActiveSessionTicker()
             }
         }
     }

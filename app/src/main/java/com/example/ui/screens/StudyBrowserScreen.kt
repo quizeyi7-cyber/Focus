@@ -1,17 +1,26 @@
 package com.example.ui.screens
 
 import android.annotation.SuppressLint
+import android.app.DownloadManager
+import android.content.Context
 import android.graphics.Bitmap
+import android.net.Uri
 import android.net.http.SslError
+import android.os.Environment
+import android.print.PrintAttributes
+import android.print.PrintManager
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.SslErrorHandler
+import android.webkit.URLUtil
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -36,6 +45,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -44,12 +55,22 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.ZoomIn
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -61,6 +82,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -68,7 +90,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
@@ -84,15 +108,141 @@ import com.example.system.StudyBrowserFilter
 import com.example.system.StudyUrlVerdict
 import com.example.ui.components.FocusGradientButton
 import com.example.ui.components.GlassObsidianCard
+import com.example.ui.components.iosSpringClick
+import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalFocusPalette
+import kotlinx.coroutines.delay
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.ByteArrayInputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+data class StudyBrowserHistoryEntry(
+    val title: String,
+    val url: String,
+    val timestampMs: Long
+)
+
+private class StudyBrowserTab(
+    val id: Int,
+    initialUrl: String = StudyBrowserFilter.DEFAULT_HOME_URL
+) {
+    var title by mutableStateOf("Google Study")
+    var currentUrl by mutableStateOf(initialUrl)
+    var displayAddress by mutableStateOf(StudyBrowserFilter.formatCleanDisplayAddress(initialUrl))
+    var loadProgress by mutableIntStateOf(100)
+    var canGoBack by mutableStateOf(false)
+    var canGoForward by mutableStateOf(false)
+    var textZoomPercent by mutableIntStateOf(100)
+    var blockedVerdict by mutableStateOf<StudyUrlVerdict.Blocked?>(null)
+    var webView: WebView? = null
+}
+
+private object StudyBrowserHistoryStore {
+    private const val PREFS_NAME = "focus_study_browser_prefs"
+    private const val KEY_HISTORY_JSON = "history_entries_v1"
+    private const val MAX_ENTRIES = 80
+
+    fun loadHistory(context: Context): List<StudyBrowserHistoryEntry> {
+        return try {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val raw = prefs.getString(KEY_HISTORY_JSON, null) ?: return emptyList()
+            val arr = JSONArray(raw)
+            val list = ArrayList<StudyBrowserHistoryEntry>(arr.length())
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val url = obj.optString("url")
+                if (url.isNotBlank()) {
+                    list.add(
+                        StudyBrowserHistoryEntry(
+                            title = obj.optString("title").ifBlank { url },
+                            url = url,
+                            timestampMs = obj.optLong("ts", System.currentTimeMillis())
+                        )
+                    )
+                }
+            }
+            list
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun recordVisit(
+        context: Context,
+        currentList: MutableList<StudyBrowserHistoryEntry>,
+        title: String,
+        url: String
+    ) {
+        val cleanUrl = url.trim()
+        if (cleanUrl.isEmpty() || cleanUrl == "about:blank") return
+        val cleanTitle = title.trim().ifBlank {
+            StudyBrowserFilter.formatCleanDisplayAddress(cleanUrl).ifBlank { "Google Study" }
+        }
+        // Avoid duplicate consecutive entries
+        if (currentList.firstOrNull()?.url == cleanUrl) {
+            if (currentList.first().title != cleanTitle) {
+                currentList[0] = currentList[0].copy(title = cleanTitle)
+                saveHistory(context, currentList)
+            }
+            return
+        }
+        currentList.removeAll { it.url == cleanUrl }
+        currentList.add(
+            0,
+            StudyBrowserHistoryEntry(
+                title = cleanTitle,
+                url = cleanUrl,
+                timestampMs = System.currentTimeMillis()
+            )
+        )
+        while (currentList.size > MAX_ENTRIES) {
+            currentList.removeAt(currentList.lastIndex)
+        }
+        saveHistory(context, currentList)
+    }
+
+    fun clearHistory(context: Context, currentList: MutableList<StudyBrowserHistoryEntry>) {
+        currentList.clear()
+        try {
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .remove(KEY_HISTORY_JSON)
+                .apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun saveHistory(context: Context, list: List<StudyBrowserHistoryEntry>) {
+        try {
+            val arr = JSONArray()
+            for (entry in list) {
+                val obj = JSONObject()
+                obj.put("title", entry.title)
+                obj.put("url", entry.url)
+                obj.put("ts", entry.timestampMs)
+                arr.put(obj)
+            }
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_HISTORY_JSON, arr.toString())
+                .apply()
+        } catch (_: Exception) {
+        }
+    }
+}
 
 /**
- * Clean, Chrome-Style Focus Study Browser:
- * - Single-row Chrome omnibox toolbar with Back, Forward, Google Home, and Pill Address/Search bar.
- * - Exclusively uses Google Search (`https://www.google.com/?safe=active`).
- * - Available only during active Focus Mode.
- * - Blocks all Adult, Porn, NSFW, Gambling, Gaming, Social Media, Video Streaming, Shopping, and non-Google search engines.
+ * Clean, Minimal, Chrome-Style Focus Study Browser:
+ * - Single-row Chrome Omnibox toolbar: Close (`X`), Back, Pill Omnibox (`Search Google or type URL`),
+ *   Chrome Tab Counter Badge (`[1]`), and 3-Dot Chrome Menu (`⋮`).
+ * - Multi-Tab Engine: Instant tab switching, `+ New Tab`, close tabs, and automatic `window.open` / `target="_blank"` handling.
+ * - Browsing History: Automatic history tracking of allowed study pages with 1-tap revisit & Clear History.
+ * - Zooming: Full pinch-to-zoom + Chrome `⋮` menu Zoom bar (`-` | `100%` | `+`).
+ * - Print / Save as PDF: Native Android `PrintManager` integration to save any study webpage or research article as a PDF.
+ * - Safe Study Downloader: Downloads any allowed study file (PDF, slides, docs, datasets, images, archives) via Android `DownloadManager` while blocking downloads from any distracting/blocked domain.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -101,57 +251,454 @@ fun StudyBrowserScreen(
     isFullscreenOverlay: Boolean = true,
     onCloseOverlay: (() -> Unit)? = null
 ) {
+    val context = LocalContext.current
     val palette = LocalFocusPalette.current
     val focusManager = LocalFocusManager.current
 
-    var webViewRef by remember { mutableStateOf<WebView?>(null) }
-    var addressInput by remember { mutableStateOf("") }
-    var isEditingAddress by remember { mutableStateOf(false) }
-    var loadProgress by remember { mutableIntStateOf(100) }
-    var canGoBack by remember { mutableStateOf(false) }
-    var canGoForward by remember { mutableStateOf(false) }
-    var blockedVerdict by remember { mutableStateOf<StudyUrlVerdict.Blocked?>(null) }
-
-    fun loadGoogleHome() {
-        focusManager.clearFocus()
-        blockedVerdict = null
-        addressInput = ""
-        webViewRef?.loadUrl(StudyBrowserFilter.DEFAULT_HOME_URL)
+    val startTargetUrl = remember(initialUrl) {
+        initialUrl?.takeIf { it.isNotBlank() } ?: StudyBrowserFilter.DEFAULT_HOME_URL
     }
 
-    fun navigateToInput(rawInput: String) {
+    var nextTabId by remember { mutableIntStateOf(2) }
+    val tabs = remember {
+        mutableStateListOf(StudyBrowserTab(id = 1, initialUrl = startTargetUrl))
+    }
+    var activeTabId by remember { mutableIntStateOf(1) }
+    val activeTab = tabs.firstOrNull { it.id == activeTabId } ?: tabs.first()
+
+    var addressInput by remember(activeTab.id) { mutableStateOf(activeTab.displayAddress) }
+    var isEditingAddress by remember { mutableStateOf(false) }
+
+    var isOverflowMenuOpen by remember { mutableStateOf(false) }
+    var isTabSwitcherOpen by remember { mutableStateOf(false) }
+    var isHistorySheetOpen by remember { mutableStateOf(false) }
+    var statusBannerMessage by remember { mutableStateOf<String?>(null) }
+
+    val historyEntries = remember {
+        mutableStateListOf<StudyBrowserHistoryEntry>().apply {
+            addAll(StudyBrowserHistoryStore.loadHistory(context))
+        }
+    }
+
+    // Keep omnibox text synchronized with the active tab when the user is not typing
+    LaunchedEffect(activeTab.id, activeTab.displayAddress, isEditingAddress) {
+        if (!isEditingAddress) {
+            addressInput = activeTab.displayAddress
+        }
+    }
+
+    // Auto-hide non-blocking status banner after 2.8 seconds
+    LaunchedEffect(statusBannerMessage) {
+        if (statusBannerMessage != null) {
+            delay(2_800L)
+            statusBannerMessage = null
+        }
+    }
+
+    fun showStatusMessage(msg: String) {
+        statusBannerMessage = msg
+    }
+
+    fun enqueueSafeDownload(
+        url: String,
+        userAgent: String?,
+        contentDisposition: String?,
+        mimeType: String?
+    ) {
+        if (!StudyBrowserFilter.isSafeDownloadUrl(url)) {
+            showStatusMessage("Download blocked by Focus DNS Shield")
+            return
+        }
+        val trimmed = url.trim()
+        if (!trimmed.startsWith("http://", ignoreCase = true) &&
+            !trimmed.startsWith("https://", ignoreCase = true)
+        ) {
+            showStatusMessage("Use Print / Save PDF in menu to save this page")
+            return
+        }
+        try {
+            val fileName = URLUtil.guessFileName(trimmed, contentDisposition, mimeType)
+                .ifBlank { "study_file_${System.currentTimeMillis()}" }
+            val request = DownloadManager.Request(Uri.parse(trimmed)).apply {
+                setTitle(fileName)
+                setDescription("Focus Study Browser download")
+                setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                setAllowedOverMetered(true)
+                setAllowedOverRoaming(true)
+                if (!mimeType.isNullOrBlank()) {
+                    setMimeType(mimeType)
+                }
+                if (!userAgent.isNullOrBlank()) {
+                    addRequestHeader("User-Agent", userAgent)
+                }
+                val cookie = try {
+                    CookieManager.getInstance().getCookie(trimmed)
+                } catch (_: Exception) {
+                    null
+                }
+                if (!cookie.isNullOrBlank()) {
+                    addRequestHeader("Cookie", cookie)
+                }
+                setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
+            }
+            val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
+            if (dm != null) {
+                dm.enqueue(request)
+                showStatusMessage("Downloading $fileName...")
+            } else {
+                showStatusMessage("Download Manager unavailable on this device")
+            }
+        } catch (_: Exception) {
+            showStatusMessage("Could not start download for this link")
+        }
+    }
+
+    fun printOrSaveCurrentPageAsPdf(tab: StudyBrowserTab) {
+        val webView = tab.webView
+        if (webView == null) {
+            showStatusMessage("Page is not ready to print yet")
+            return
+        }
+        try {
+            val printManager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager
+            if (printManager != null) {
+                val cleanTitle = tab.title
+                    .replace(Regex("[^a-zA-Z0-9._\\- ]"), "")
+                    .trim()
+                    .ifBlank { "Focus_Study_Notes" }
+                val jobName = "Focus_${cleanTitle.take(40)}"
+                val printAdapter = webView.createPrintDocumentAdapter(jobName)
+                printManager.print(
+                    jobName,
+                    printAdapter,
+                    PrintAttributes.Builder().build()
+                )
+            } else {
+                showStatusMessage("Print / Save PDF service unavailable")
+            }
+        } catch (_: Exception) {
+            showStatusMessage("Unable to open Print / PDF dialog")
+        }
+    }
+
+    fun updateTabZoom(tab: StudyBrowserTab, newZoom: Int) {
+        val clamped = newZoom.coerceIn(50, 200)
+        tab.textZoomPercent = clamped
+        tab.webView?.settings?.textZoom = clamped
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    fun getOrCreateTabWebView(tab: StudyBrowserTab): WebView {
+        tab.webView?.let { return it }
+
+        return WebView(context).apply {
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            isFocusable = true
+            isFocusableInTouchMode = true
+            settings.apply {
+                javaScriptEnabled = true
+                domStorageEnabled = true
+                databaseEnabled = true
+                loadsImagesAutomatically = true
+                mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                safeBrowsingEnabled = true
+                setSupportZoom(true)
+                builtInZoomControls = true
+                displayZoomControls = false
+                textZoom = tab.textZoomPercent
+                useWideViewPort = true
+                loadWithOverviewMode = true
+                mediaPlaybackRequiresUserGesture = true
+                setSupportMultipleWindows(true)
+                javaScriptCanOpenWindowsAutomatically = false
+                allowFileAccess = false
+                allowContentAccess = false
+                cacheMode = WebSettings.LOAD_DEFAULT
+            }
+
+            val cookieManager = CookieManager.getInstance()
+            cookieManager.setAcceptCookie(true)
+            cookieManager.setAcceptThirdPartyCookies(this, false)
+
+            setDownloadListener { url, userAgent, contentDisposition, mimetype, _ ->
+                if (!url.isNullOrBlank()) {
+                    enqueueSafeDownload(url, userAgent, contentDisposition, mimetype)
+                }
+            }
+
+            webChromeClient = object : WebChromeClient() {
+                override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                    tab.loadProgress = newProgress
+                }
+
+                override fun onReceivedTitle(view: WebView?, title: String?) {
+                    if (!title.isNullOrBlank() && title != "about:blank") {
+                        tab.title = title
+                        val current = view?.url ?: tab.currentUrl
+                        if (current.startsWith("https://", ignoreCase = true)) {
+                            StudyBrowserHistoryStore.recordVisit(
+                                context = context,
+                                currentList = historyEntries,
+                                title = title,
+                                url = current
+                            )
+                        }
+                    }
+                }
+
+                override fun onCreateWindow(
+                    view: WebView?,
+                    isDialog: Boolean,
+                    isUserGesture: Boolean,
+                    resultMsg: android.os.Message?
+                ): Boolean {
+                    if (!isUserGesture) return false
+                    val hitTargetUrl = view?.hitTestResult?.extra
+                    if (!hitTargetUrl.isNullOrBlank()) {
+                        when (val verdict = StudyBrowserFilter.evaluateNavigationUrl(hitTargetUrl, isSubResource = false)) {
+                            is StudyUrlVerdict.Allowed -> {
+                                val newId = nextTabId++
+                                val newTab = StudyBrowserTab(id = newId, initialUrl = verdict.normalizedUrl)
+                                tabs.add(newTab)
+                                activeTabId = newId
+                            }
+                            is StudyUrlVerdict.Blocked -> {
+                                tab.blockedVerdict = verdict
+                            }
+                        }
+                        return false
+                    }
+                    return false
+                }
+            }
+
+            webViewClient = object : WebViewClient() {
+                override fun onReceivedSslError(
+                    view: WebView?,
+                    handler: SslErrorHandler?,
+                    error: SslError?
+                ) {
+                    handler?.cancel()
+                    val failedUrl = error?.url ?: ""
+                    tab.blockedVerdict = StudyUrlVerdict.Blocked(
+                        originalInput = failedUrl,
+                        host = failedUrl.ifBlank { "Untrusted Certificate" },
+                        category = "Untrusted SSL Certificate",
+                        reason = "This site's security certificate is not trusted."
+                    )
+                }
+
+                override fun shouldInterceptRequest(
+                    view: WebView?,
+                    request: WebResourceRequest?
+                ): WebResourceResponse? {
+                    val reqUrl = request?.url?.toString() ?: return null
+                    val isMain = request.isForMainFrame
+                    val verdict = StudyBrowserFilter.evaluateNavigationUrl(
+                        url = reqUrl,
+                        isSubResource = !isMain
+                    )
+                    if (verdict is StudyUrlVerdict.Blocked) {
+                        if (isMain) {
+                            view?.post {
+                                view.stopLoading()
+                                tab.blockedVerdict = verdict
+                            }
+                        }
+                        return WebResourceResponse(
+                            "text/plain",
+                            "UTF-8",
+                            403,
+                            "Blocked by Focus DNS Shield",
+                            mapOf("Cache-Control" to "no-store"),
+                            ByteArrayInputStream(ByteArray(0))
+                        )
+                    }
+                    return null
+                }
+
+                override fun shouldOverrideUrlLoading(
+                    view: WebView?,
+                    request: WebResourceRequest?
+                ): Boolean {
+                    val targetUrl = request?.url?.toString() ?: return true
+                    val isMain = request.isForMainFrame
+                    return when (
+                        val verdict = StudyBrowserFilter.evaluateNavigationUrl(
+                            url = targetUrl,
+                            isSubResource = !isMain
+                        )
+                    ) {
+                        is StudyUrlVerdict.Allowed -> {
+                            if (isMain) {
+                                tab.blockedVerdict = null
+                                tab.currentUrl = verdict.normalizedUrl
+                                tab.displayAddress = StudyBrowserFilter.formatCleanDisplayAddress(verdict.normalizedUrl)
+                                if (verdict.normalizedUrl != targetUrl) {
+                                    view?.loadUrl(verdict.normalizedUrl)
+                                    return true
+                                }
+                            }
+                            false
+                        }
+                        is StudyUrlVerdict.Blocked -> {
+                            if (isMain) {
+                                tab.blockedVerdict = verdict
+                            }
+                            true
+                        }
+                    }
+                }
+
+                override fun onPageStarted(
+                    view: WebView?,
+                    url: String?,
+                    favicon: Bitmap?
+                ) {
+                    if (!url.isNullOrBlank() && url != "about:blank") {
+                        when (
+                            val verdict = StudyBrowserFilter.evaluateNavigationUrl(
+                                url = url,
+                                isSubResource = false
+                            )
+                        ) {
+                            is StudyUrlVerdict.Blocked -> {
+                                view?.stopLoading()
+                                tab.blockedVerdict = verdict
+                                return
+                            }
+                            is StudyUrlVerdict.Allowed -> {
+                                tab.currentUrl = verdict.normalizedUrl
+                                tab.displayAddress = StudyBrowserFilter.formatCleanDisplayAddress(verdict.normalizedUrl)
+                            }
+                        }
+                    }
+                    tab.canGoBack = view?.canGoBack() == true
+                    tab.canGoForward = view?.canGoForward() == true
+                }
+
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    tab.canGoBack = view?.canGoBack() == true
+                    tab.canGoForward = view?.canGoForward() == true
+                    val pageTitle = view?.title?.takeIf { it.isNotBlank() && it != "about:blank" }
+                    if (pageTitle != null) {
+                        tab.title = pageTitle
+                    }
+                    if (!url.isNullOrBlank() && url.startsWith("https://", ignoreCase = true)) {
+                        StudyBrowserHistoryStore.recordVisit(
+                            context = context,
+                            currentList = historyEntries,
+                            title = tab.title,
+                            url = url
+                        )
+                    }
+                    view?.evaluateJavascript(
+                        "(function(){try{var a=document.querySelectorAll('a[target=\"_blank\"]');for(var i=0;i<a.length;i++){a[i].removeAttribute('target');}window.open=function(u){if(u){window.location.href=u;}return null;};}catch(e){}})();",
+                        null
+                    )
+                }
+            }
+
+            tab.webView = this
+
+            when (val verdict = StudyBrowserFilter.evaluateInputOrUrl(tab.currentUrl)) {
+                is StudyUrlVerdict.Allowed -> {
+                    tab.currentUrl = verdict.normalizedUrl
+                    tab.displayAddress = StudyBrowserFilter.formatCleanDisplayAddress(verdict.normalizedUrl)
+                    loadUrl(verdict.normalizedUrl)
+                }
+                is StudyUrlVerdict.Blocked -> {
+                    tab.blockedVerdict = verdict
+                }
+            }
+        }
+    }
+
+    fun loadGoogleHome(tab: StudyBrowserTab = activeTab) {
+        focusManager.clearFocus()
+        tab.blockedVerdict = null
+        tab.currentUrl = StudyBrowserFilter.DEFAULT_HOME_URL
+        tab.displayAddress = ""
+        addressInput = ""
+        getOrCreateTabWebView(tab).loadUrl(StudyBrowserFilter.DEFAULT_HOME_URL)
+    }
+
+    fun navigateToInput(rawInput: String, tab: StudyBrowserTab = activeTab) {
         focusManager.clearFocus()
         when (val verdict = StudyBrowserFilter.evaluateInputOrUrl(rawInput)) {
             is StudyUrlVerdict.Allowed -> {
-                blockedVerdict = null
-                addressInput = StudyBrowserFilter.formatCleanDisplayAddress(verdict.normalizedUrl)
-                webViewRef?.loadUrl(verdict.normalizedUrl)
+                tab.blockedVerdict = null
+                tab.currentUrl = verdict.normalizedUrl
+                tab.displayAddress = StudyBrowserFilter.formatCleanDisplayAddress(verdict.normalizedUrl)
+                addressInput = tab.displayAddress
+                getOrCreateTabWebView(tab).loadUrl(verdict.normalizedUrl)
             }
             is StudyUrlVerdict.Blocked -> {
-                blockedVerdict = verdict
-                webViewRef?.stopLoading()
+                tab.blockedVerdict = verdict
+                tab.webView?.stopLoading()
+            }
+        }
+    }
+
+    fun openNewTab(targetUrl: String = StudyBrowserFilter.DEFAULT_HOME_URL) {
+        val newId = nextTabId++
+        val newTab = StudyBrowserTab(id = newId, initialUrl = targetUrl)
+        tabs.add(newTab)
+        activeTabId = newId
+        isTabSwitcherOpen = false
+        isOverflowMenuOpen = false
+    }
+
+    fun closeTab(tab: StudyBrowserTab) {
+        try {
+            tab.webView?.stopLoading()
+            (tab.webView?.parent as? ViewGroup)?.removeView(tab.webView)
+            tab.webView?.destroy()
+        } catch (_: Exception) {
+        }
+        tab.webView = null
+        if (tabs.size <= 1) {
+            val freshId = nextTabId++
+            val freshTab = StudyBrowserTab(id = freshId, initialUrl = StudyBrowserFilter.DEFAULT_HOME_URL)
+            tabs.clear()
+            tabs.add(freshTab)
+            activeTabId = freshId
+            isTabSwitcherOpen = false
+        } else {
+            val idx = tabs.indexOfFirst { it.id == tab.id }
+            tabs.remove(tab)
+            if (activeTabId == tab.id) {
+                val nextIdx = idx.coerceAtMost(tabs.lastIndex).coerceAtLeast(0)
+                activeTabId = tabs[nextIdx].id
             }
         }
     }
 
     LaunchedEffect(initialUrl) {
-        if (!initialUrl.isNullOrBlank() && webViewRef != null) {
-            navigateToInput(initialUrl)
+        if (!initialUrl.isNullOrBlank() && activeTab.webView != null && initialUrl != activeTab.currentUrl) {
+            navigateToInput(initialUrl, activeTab)
         }
     }
 
     BackHandler(enabled = true) {
         when {
-            blockedVerdict != null -> {
-                blockedVerdict = null
-                if (webViewRef?.canGoBack() == true) {
-                    webViewRef?.goBack()
+            isHistorySheetOpen -> isHistorySheetOpen = false
+            isTabSwitcherOpen -> isTabSwitcherOpen = false
+            isOverflowMenuOpen -> isOverflowMenuOpen = false
+            activeTab.blockedVerdict != null -> {
+                activeTab.blockedVerdict = null
+                if (activeTab.webView?.canGoBack() == true) {
+                    activeTab.webView?.goBack()
                 } else {
-                    loadGoogleHome()
+                    loadGoogleHome(activeTab)
                 }
             }
-            webViewRef?.canGoBack() == true -> {
-                webViewRef?.goBack()
+            activeTab.webView?.canGoBack() == true -> {
+                activeTab.webView?.goBack()
             }
             onCloseOverlay != null -> {
                 onCloseOverlay()
@@ -161,12 +708,15 @@ fun StudyBrowserScreen(
 
     DisposableEffect(Unit) {
         onDispose {
-            try {
-                webViewRef?.stopLoading()
-                webViewRef?.destroy()
-            } catch (_: Exception) {
+            tabs.forEach { tab ->
+                try {
+                    tab.webView?.stopLoading()
+                    (tab.webView?.parent as? ViewGroup)?.removeView(tab.webView)
+                    tab.webView?.destroy()
+                } catch (_: Exception) {
+                }
+                tab.webView = null
             }
-            webViewRef = null
         }
     }
 
@@ -191,7 +741,7 @@ fun StudyBrowserScreen(
                 .fillMaxSize()
                 .widthIn(max = if (isLargeScreen) 960.dp else 720.dp)
         ) {
-            // Single-Row Chrome-Style Omnibox Top Bar
+            // Single-Row Minimal Chrome Top Toolbar
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 color = palette.surface.copy(alpha = 0.98f),
@@ -205,12 +755,12 @@ fun StudyBrowserScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    // Exit Browser -> Return to Focus Timer
+                    // Close Browser -> Return to Focus Timer
                     if (onCloseOverlay != null) {
                         IconButton(
                             onClick = onCloseOverlay,
                             modifier = Modifier
-                                .size(40.dp)
+                                .size(38.dp)
                                 .testTag("close_study_browser_overlay_button")
                         ) {
                             Icon(
@@ -222,18 +772,29 @@ fun StudyBrowserScreen(
                         }
                     }
 
-                    // Google Home Button
+                    // Page Back
                     IconButton(
-                        onClick = { loadGoogleHome() },
+                        onClick = {
+                            if (activeTab.blockedVerdict != null) {
+                                activeTab.blockedVerdict = null
+                            } else if (activeTab.webView?.canGoBack() == true) {
+                                activeTab.webView?.goBack()
+                            }
+                        },
+                        enabled = activeTab.canGoBack || activeTab.blockedVerdict != null,
                         modifier = Modifier
-                            .size(40.dp)
-                            .testTag("study_browser_home_button")
+                            .size(38.dp)
+                            .testTag("study_browser_back_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Home,
-                            contentDescription = "Google Home",
-                            tint = palette.inkPrimary,
-                            modifier = Modifier.size(20.dp)
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back",
+                            tint = if (activeTab.canGoBack || activeTab.blockedVerdict != null) {
+                                palette.inkPrimary
+                            } else {
+                                palette.inkSubtle.copy(alpha = 0.40f)
+                            },
+                            modifier = Modifier.size(19.dp)
                         )
                     }
 
@@ -265,7 +826,7 @@ fun StudyBrowserScreen(
                                 },
                                 contentDescription = null,
                                 tint = if (isShowingUrl && !isEditingAddress) palette.emerald else palette.inkSecondary,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(15.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Box(
@@ -276,7 +837,7 @@ fun StudyBrowserScreen(
                                     Text(
                                         text = "Search Google or type URL",
                                         style = MaterialTheme.typography.bodyMedium,
-                                        fontSize = 14.sp,
+                                        fontSize = 13.5.sp,
                                         color = palette.inkSubtle,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -288,7 +849,7 @@ fun StudyBrowserScreen(
                                     singleLine = true,
                                     textStyle = TextStyle(
                                         color = palette.inkPrimary,
-                                        fontSize = 14.sp,
+                                        fontSize = 13.5.sp,
                                         fontWeight = FontWeight.Normal
                                     ),
                                     cursorBrush = SolidColor(palette.accent),
@@ -311,7 +872,7 @@ fun StudyBrowserScreen(
                             if (isEditingAddress && addressInput.isNotEmpty()) {
                                 Box(
                                     modifier = Modifier
-                                        .size(30.dp)
+                                        .size(28.dp)
                                         .clip(CircleShape)
                                         .clickable { addressInput = "" },
                                     contentAlignment = Alignment.Center
@@ -320,19 +881,22 @@ fun StudyBrowserScreen(
                                         imageVector = Icons.Rounded.Close,
                                         contentDescription = "Clear input",
                                         tint = palette.inkSecondary,
-                                        modifier = Modifier.size(16.dp)
+                                        modifier = Modifier.size(15.dp)
                                     )
                                 }
                             }
 
-                            // Go / Search button inside Omnibox
+                            // Go / Reload icon inside Omnibox
                             Box(
                                 modifier = Modifier
-                                    .size(32.dp)
+                                    .size(30.dp)
                                     .clip(CircleShape)
                                     .clickable {
-                                        if (addressInput.isNotBlank()) {
+                                        if (isEditingAddress && addressInput.isNotBlank()) {
                                             navigateToInput(addressInput)
+                                        } else if (!isEditingAddress && activeTab.currentUrl.isNotBlank()) {
+                                            activeTab.blockedVerdict = null
+                                            activeTab.webView?.reload()
                                         } else {
                                             loadGoogleHome()
                                         }
@@ -341,94 +905,288 @@ fun StudyBrowserScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Search,
-                                    contentDescription = "Search Google",
+                                    imageVector = if (isEditingAddress) Icons.Rounded.Search else Icons.Rounded.Refresh,
+                                    contentDescription = if (isEditingAddress) "Search Google" else "Reload page",
                                     tint = palette.accent,
-                                    modifier = Modifier.size(17.dp)
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
                         }
                     }
 
-                    // Page Back
-                    IconButton(
-                        onClick = {
-                            if (blockedVerdict != null) {
-                                blockedVerdict = null
-                            } else if (webViewRef?.canGoBack() == true) {
-                                webViewRef?.goBack()
-                            }
-                        },
-                        enabled = canGoBack || blockedVerdict != null,
+                    // Chrome-Style Tab Counter Badge [N]
+                    Box(
                         modifier = Modifier
                             .size(38.dp)
-                            .testTag("study_browser_back_button")
+                            .clip(CircleShape)
+                            .iosSpringClick {
+                                focusManager.clearFocus()
+                                isTabSwitcherOpen = !isTabSwitcherOpen
+                                isHistorySheetOpen = false
+                            }
+                            .testTag("study_browser_tabs_button"),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Back",
-                            tint = if (canGoBack || blockedVerdict != null) {
-                                palette.inkPrimary
-                            } else {
-                                palette.inkSubtle.copy(alpha = 0.40f)
-                            },
-                            modifier = Modifier.size(19.dp)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(21.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .border(1.8.dp, palette.inkPrimary, RoundedCornerShape(6.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = tabs.size.coerceAtMost(99).toString(),
+                                fontFamily = JetBrainsMonoFamily,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = palette.inkPrimary,
+                                maxLines = 1
+                            )
+                        }
                     }
 
-                    // Page Forward
-                    IconButton(
-                        onClick = {
-                            if (webViewRef?.canGoForward() == true) {
-                                blockedVerdict = null
-                                webViewRef?.goForward()
-                            }
-                        },
-                        enabled = canGoForward,
-                        modifier = Modifier
-                            .size(38.dp)
-                            .testTag("study_browser_forward_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                            contentDescription = "Forward",
-                            tint = if (canGoForward) {
-                                palette.inkPrimary
-                            } else {
-                                palette.inkSubtle.copy(alpha = 0.40f)
+                    // Chrome 3-Dot Overflow Menu (⋮)
+                    Box {
+                        IconButton(
+                            onClick = {
+                                focusManager.clearFocus()
+                                isOverflowMenuOpen = true
                             },
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
+                            modifier = Modifier
+                                .size(38.dp)
+                                .testTag("study_browser_menu_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MoreVert,
+                                contentDescription = "Browser Menu",
+                                tint = palette.inkPrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
 
-                    // Reload Page
-                    IconButton(
-                        onClick = {
-                            blockedVerdict = null
-                            webViewRef?.reload()
-                        },
-                        modifier = Modifier
-                            .size(38.dp)
-                            .testTag("study_browser_reload_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = "Reload",
-                            tint = palette.inkPrimary,
-                            modifier = Modifier.size(19.dp)
-                        )
+                        DropdownMenu(
+                            expanded = isOverflowMenuOpen,
+                            onDismissRequest = { isOverflowMenuOpen = false },
+                            modifier = Modifier
+                                .width(256.dp)
+                                .background(palette.elevated)
+                        ) {
+                            // Top Chrome Quick Action Strip: Forward, Reload, Home, Download
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                IconButton(
+                                    onClick = {
+                                        isOverflowMenuOpen = false
+                                        if (activeTab.webView?.canGoForward() == true) {
+                                            activeTab.blockedVerdict = null
+                                            activeTab.webView?.goForward()
+                                        }
+                                    },
+                                    enabled = activeTab.canGoForward,
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .testTag("study_browser_forward_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                                        contentDescription = "Forward",
+                                        tint = if (activeTab.canGoForward) palette.inkPrimary else palette.inkSubtle.copy(alpha = 0.4f)
+                                    )
+                                }
+
+                                IconButton(
+                                    onClick = {
+                                        isOverflowMenuOpen = false
+                                        activeTab.blockedVerdict = null
+                                        activeTab.webView?.reload()
+                                    },
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .testTag("study_browser_reload_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Refresh,
+                                        contentDescription = "Reload",
+                                        tint = palette.inkPrimary
+                                    )
+                                }
+
+                                IconButton(
+                                    onClick = {
+                                        isOverflowMenuOpen = false
+                                        loadGoogleHome(activeTab)
+                                    },
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .testTag("study_browser_home_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Home,
+                                        contentDescription = "Google Home",
+                                        tint = palette.inkPrimary
+                                    )
+                                }
+
+                                IconButton(
+                                    onClick = {
+                                        isOverflowMenuOpen = false
+                                        val targetUrl = activeTab.webView?.url ?: activeTab.currentUrl
+                                        enqueueSafeDownload(
+                                            url = targetUrl,
+                                            userAgent = activeTab.webView?.settings?.userAgentString,
+                                            contentDisposition = null,
+                                            mimeType = null
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .testTag("study_browser_download_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Download,
+                                        contentDescription = "Download Page or File",
+                                        tint = palette.emerald
+                                    )
+                                }
+                            }
+
+                            HorizontalDivider(color = palette.border.copy(alpha = 0.45f))
+
+                            // New Tab
+                            ChromeMenuRow(
+                                icon = Icons.Rounded.Add,
+                                label = "New tab",
+                                testTag = "study_browser_new_tab_menu_item",
+                                onClick = {
+                                    isOverflowMenuOpen = false
+                                    openNewTab(StudyBrowserFilter.DEFAULT_HOME_URL)
+                                }
+                            )
+
+                            // History
+                            ChromeMenuRow(
+                                icon = Icons.Rounded.History,
+                                label = "History",
+                                badgeText = historyEntries.size.takeIf { it > 0 }?.toString(),
+                                testTag = "study_browser_history_menu_item",
+                                onClick = {
+                                    isOverflowMenuOpen = false
+                                    isHistorySheetOpen = true
+                                    isTabSwitcherOpen = false
+                                }
+                            )
+
+                            // Print / Save as PDF
+                            ChromeMenuRow(
+                                icon = Icons.Rounded.Print,
+                                label = "Print / Save as PDF",
+                                testTag = "study_browser_print_pdf_button",
+                                onClick = {
+                                    isOverflowMenuOpen = false
+                                    printOrSaveCurrentPageAsPdf(activeTab)
+                                }
+                            )
+
+                            HorizontalDivider(color = palette.border.copy(alpha = 0.45f))
+
+                            // Inline Chrome Zoom Row (- | 100% | +)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ZoomIn,
+                                        contentDescription = null,
+                                        tint = palette.inkSecondary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = "Zoom",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = palette.inkPrimary,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(32.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(palette.surface)
+                                            .border(1.dp, palette.border, RoundedCornerShape(8.dp))
+                                            .clickable { updateTabZoom(activeTab, activeTab.textZoomPercent - 15) }
+                                            .testTag("study_browser_zoom_out_button"),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Remove,
+                                            contentDescription = "Zoom Out",
+                                            tint = palette.inkPrimary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+
+                                    Text(
+                                        text = "${activeTab.textZoomPercent}%",
+                                        fontFamily = JetBrainsMonoFamily,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = palette.accent,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .clickable { updateTabZoom(activeTab, 100) }
+                                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                                            .testTag("study_browser_zoom_reset_button")
+                                    )
+
+                                    Box(
+                                        modifier = Modifier
+                                            .size(32.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(palette.surface)
+                                            .border(1.dp, palette.border, RoundedCornerShape(8.dp))
+                                            .clickable { updateTabZoom(activeTab, activeTab.textZoomPercent + 15) }
+                                            .testTag("study_browser_zoom_in_button"),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Add,
+                                            contentDescription = "Zoom In",
+                                            tint = palette.inkPrimary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
 
-            // Thin Chrome-Style Progress Bar
+            // Thin Chrome Progress Bar
             AnimatedVisibility(
-                visible = blockedVerdict == null && loadProgress in 1..99,
+                visible = activeTab.blockedVerdict == null && activeTab.loadProgress in 1..99,
                 enter = fadeIn(),
                 exit = fadeOut()
             ) {
                 LinearProgressIndicator(
-                    progress = { (loadProgress / 100f).coerceIn(0.05f, 1f) },
+                    progress = { (activeTab.loadProgress / 100f).coerceIn(0.05f, 1f) },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(2.dp),
@@ -437,7 +1195,7 @@ fun StudyBrowserScreen(
                 )
             }
 
-            // Main WebView Viewport + Minimal Blocked Overlay
+            // Main WebView Viewport + Overlays (Blocked Site, Tab Switcher, History, Status Banner)
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -448,190 +1206,425 @@ fun StudyBrowserScreen(
                         .fillMaxSize()
                         .testTag("study_browser_webview"),
                     factory = { ctx ->
-                        WebView(ctx).apply {
+                        FrameLayout(ctx).apply {
                             layoutParams = ViewGroup.LayoutParams(
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                                 ViewGroup.LayoutParams.MATCH_PARENT
                             )
-                            setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
-                            isFocusable = true
-                            isFocusableInTouchMode = true
-                            settings.apply {
-                                javaScriptEnabled = true
-                                domStorageEnabled = true
-                                databaseEnabled = true
-                                loadsImagesAutomatically = true
-                                mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                                safeBrowsingEnabled = true
-                                setSupportZoom(true)
-                                builtInZoomControls = true
-                                displayZoomControls = false
-                                useWideViewPort = true
-                                loadWithOverviewMode = true
-                                mediaPlaybackRequiresUserGesture = true
-                                setSupportMultipleWindows(false)
-                                javaScriptCanOpenWindowsAutomatically = false
-                                allowFileAccess = false
-                                allowContentAccess = false
-                                cacheMode = WebSettings.LOAD_DEFAULT
-                            }
-
-                            val cookieManager = CookieManager.getInstance()
-                            cookieManager.setAcceptCookie(true)
-                            cookieManager.setAcceptThirdPartyCookies(this, false)
-
-                            webChromeClient = object : WebChromeClient() {
-                                override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                                    loadProgress = newProgress
-                                }
-                            }
-
-                            webViewClient = object : WebViewClient() {
-                                override fun onReceivedSslError(
-                                    view: WebView?,
-                                    handler: SslErrorHandler?,
-                                    error: SslError?
-                                ) {
-                                    // Strictly reject untrusted, expired, or self-signed SSL/TLS certificates
-                                    handler?.cancel()
-                                    val failedUrl = error?.url ?: ""
-                                    blockedVerdict = StudyUrlVerdict.Blocked(
-                                        originalInput = failedUrl,
-                                        host = failedUrl.ifBlank { "Untrusted Certificate" },
-                                        category = "Untrusted SSL Certificate",
-                                        reason = "This site's security certificate is not trusted."
-                                    )
-                                }
-
-                                override fun shouldInterceptRequest(
-                                    view: WebView?,
-                                    request: WebResourceRequest?
-                                ): WebResourceResponse? {
-                                    val reqUrl = request?.url?.toString() ?: return null
-                                    val isMain = request.isForMainFrame
-                                    val verdict = StudyBrowserFilter.evaluateNavigationUrl(
-                                        url = reqUrl,
-                                        isSubResource = !isMain
-                                    )
-                                    if (verdict is StudyUrlVerdict.Blocked) {
-                                        if (isMain) {
-                                            view?.post {
-                                                view.stopLoading()
-                                                blockedVerdict = verdict
-                                            }
-                                        }
-                                        return WebResourceResponse(
-                                            "text/plain",
-                                            "UTF-8",
-                                            403,
-                                            "Blocked by Focus DNS Shield",
-                                            mapOf("Cache-Control" to "no-store"),
-                                            ByteArrayInputStream(ByteArray(0))
-                                        )
-                                    }
-                                    return null
-                                }
-
-                                override fun shouldOverrideUrlLoading(
-                                    view: WebView?,
-                                    request: WebResourceRequest?
-                                ): Boolean {
-                                    val targetUrl = request?.url?.toString() ?: return true
-                                    val isMain = request.isForMainFrame
-                                    return when (
-                                        val verdict = StudyBrowserFilter.evaluateNavigationUrl(
-                                            url = targetUrl,
-                                            isSubResource = !isMain
-                                        )
-                                    ) {
-                                        is StudyUrlVerdict.Allowed -> {
-                                            if (isMain) {
-                                                blockedVerdict = null
-                                                if (!isEditingAddress) {
-                                                    addressInput = StudyBrowserFilter.formatCleanDisplayAddress(verdict.normalizedUrl)
-                                                }
-                                                if (verdict.normalizedUrl != targetUrl) {
-                                                    view?.loadUrl(verdict.normalizedUrl)
-                                                    return true
-                                                }
-                                            }
-                                            false
-                                        }
-                                        is StudyUrlVerdict.Blocked -> {
-                                            if (isMain) {
-                                                blockedVerdict = verdict
-                                            }
-                                            true
-                                        }
-                                    }
-                                }
-
-                                override fun onPageStarted(
-                                    view: WebView?,
-                                    url: String?,
-                                    favicon: Bitmap?
-                                ) {
-                                    if (!url.isNullOrBlank() && url != "about:blank") {
-                                        when (
-                                            val verdict = StudyBrowserFilter.evaluateNavigationUrl(
-                                                url = url,
-                                                isSubResource = false
-                                            )
-                                        ) {
-                                            is StudyUrlVerdict.Blocked -> {
-                                                view?.stopLoading()
-                                                blockedVerdict = verdict
-                                                return
-                                            }
-                                            is StudyUrlVerdict.Allowed -> {
-                                                if (!isEditingAddress) {
-                                                    addressInput = StudyBrowserFilter.formatCleanDisplayAddress(verdict.normalizedUrl)
-                                                }
-                                            }
-                                        }
-                                    }
-                                    canGoBack = view?.canGoBack() == true
-                                    canGoForward = view?.canGoForward() == true
-                                }
-
-                                override fun onPageFinished(view: WebView?, url: String?) {
-                                    canGoBack = view?.canGoBack() == true
-                                    canGoForward = view?.canGoForward() == true
-                                    // Ensure target="_blank" and window.open links open smoothly inside the same tab
-                                    view?.evaluateJavascript(
-                                        "(function(){try{var a=document.querySelectorAll('a[target=\"_blank\"]');for(var i=0;i<a.length;i++){a[i].removeAttribute('target');}window.open=function(u){if(u){window.location.href=u;}return null;};}catch(e){}})();",
-                                        null
-                                    )
-                                }
-                            }
-
-                            webViewRef = this
-
-                            // Immediately load Google Search (or validated initial URL) on creation
-                            val startTarget = initialUrl?.takeIf { it.isNotBlank() }
-                                ?: StudyBrowserFilter.DEFAULT_HOME_URL
-                            when (val verdict = StudyBrowserFilter.evaluateInputOrUrl(startTarget)) {
-                                is StudyUrlVerdict.Allowed -> {
-                                    addressInput = StudyBrowserFilter.formatCleanDisplayAddress(verdict.normalizedUrl)
-                                    loadUrl(verdict.normalizedUrl)
-                                }
-                                is StudyUrlVerdict.Blocked -> {
-                                    blockedVerdict = verdict
-                                }
-                            }
                         }
                     },
-                    update = { view ->
-                        webViewRef = view
+                    update = { container ->
+                        val targetWebView = getOrCreateTabWebView(activeTab)
+                        if (container.childCount != 1 || container.getChildAt(0) !== targetWebView) {
+                            container.removeAllViews()
+                            (targetWebView.parent as? ViewGroup)?.removeView(targetWebView)
+                            container.addView(
+                                targetWebView,
+                                FrameLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT
+                                )
+                            )
+                        }
                     }
                 )
 
-                val activeBlocked = blockedVerdict
+                // 1. Blocked Site Shield Overlay
+                val activeBlocked = activeTab.blockedVerdict
                 if (activeBlocked != null) {
                     StudySiteBlockedOverlay(
                         blocked = activeBlocked,
-                        onBackToGoogleSearch = { loadGoogleHome() }
+                        onBackToGoogleSearch = { loadGoogleHome(activeTab) }
                     )
+                }
+
+                // 2. Chrome-Style Multi-Tab Switcher Overlay
+                if (isTabSwitcherOpen) {
+                    StudyBrowserTabSwitcherOverlay(
+                        tabs = tabs,
+                        activeTabId = activeTab.id,
+                        onSelectTab = { selected ->
+                            activeTabId = selected.id
+                            isTabSwitcherOpen = false
+                        },
+                        onCloseTab = { target -> closeTab(target) },
+                        onNewTab = { openNewTab(StudyBrowserFilter.DEFAULT_HOME_URL) },
+                        onDismiss = { isTabSwitcherOpen = false }
+                    )
+                }
+
+                // 3. Chrome-Style History Overlay
+                if (isHistorySheetOpen) {
+                    StudyBrowserHistoryOverlay(
+                        historyEntries = historyEntries,
+                        onSelectEntry = { entry ->
+                            isHistorySheetOpen = false
+                            navigateToInput(entry.url, activeTab)
+                        },
+                        onClearHistory = {
+                            StudyBrowserHistoryStore.clearHistory(context, historyEntries)
+                            showStatusMessage("Browsing history cleared")
+                        },
+                        onDismiss = { isHistorySheetOpen = false }
+                    )
+                }
+
+                // 4. Compact Non-Blocking Bottom Status / Download Pill
+                val bannerMsg = statusBannerMessage
+                if (bannerMsg != null) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(16.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(palette.elevated.copy(alpha = 0.96f))
+                            .border(1.dp, palette.emerald.copy(alpha = 0.55f), RoundedCornerShape(999.dp))
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = bannerMsg,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = palette.inkPrimary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChromeMenuRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    testTag: String,
+    badgeText: String? = null,
+    onClick: () -> Unit
+) {
+    val palette = LocalFocusPalette.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = palette.inkSecondary,
+                modifier = Modifier.size(19.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = palette.inkPrimary,
+                fontWeight = FontWeight.Medium
+            )
+        }
+        if (!badgeText.isNullOrBlank()) {
+            Text(
+                text = badgeText,
+                fontFamily = JetBrainsMonoFamily,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = palette.accent
+            )
+        }
+    }
+}
+
+@Composable
+private fun StudyBrowserTabSwitcherOverlay(
+    tabs: List<StudyBrowserTab>,
+    activeTabId: Int,
+    onSelectTab: (StudyBrowserTab) -> Unit,
+    onCloseTab: (StudyBrowserTab) -> Unit,
+    onNewTab: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val palette = LocalFocusPalette.current
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(palette.canvas.copy(alpha = 0.96f))
+            .padding(16.dp)
+            .testTag("study_browser_tab_switcher"),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 540.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Study Tabs (${tabs.size})",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.inkPrimary
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(palette.accent.copy(alpha = 0.16f))
+                            .border(1.dp, palette.accent.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
+                            .iosSpringClick(onClick = onNewTab)
+                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                            .testTag("study_browser_new_tab_button"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = "New Tab",
+                            tint = palette.accent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "New Tab",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.accent
+                        )
+                    }
+
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Close Tab Switcher",
+                            tint = palette.inkSecondary
+                        )
+                    }
+                }
+            }
+
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(tabs, key = { it.id }) { tab ->
+                    val isSelected = tab.id == activeTabId
+                    GlassObsidianCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .iosSpringClick { onSelectTab(tab) },
+                        cornerRadius = 18.dp,
+                        accentBorderColor = if (isSelected) palette.accent else null
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Text(
+                                    text = tab.title.ifBlank { "Google Study" },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isSelected) palette.accent else palette.inkPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = tab.displayAddress.ifBlank { "google.com (SafeSearch)" },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = palette.inkSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            IconButton(
+                                onClick = { onCloseTab(tab) },
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Close tab",
+                                    tint = palette.inkSecondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StudyBrowserHistoryOverlay(
+    historyEntries: List<StudyBrowserHistoryEntry>,
+    onSelectEntry: (StudyBrowserHistoryEntry) -> Unit,
+    onClearHistory: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val palette = LocalFocusPalette.current
+    val timeFormatter = remember { SimpleDateFormat("MMM d, h:mm a", Locale.US) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(palette.canvas.copy(alpha = 0.96f))
+            .padding(16.dp)
+            .testTag("study_browser_history_sheet"),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 540.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Study History",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.inkPrimary
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (historyEntries.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(palette.coralContainer.copy(alpha = 0.65f))
+                                .border(1.dp, palette.coral.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
+                                .iosSpringClick(onClick = onClearHistory)
+                                .padding(horizontal = 11.dp, vertical = 6.dp)
+                                .testTag("study_browser_clear_history_button"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteSweep,
+                                contentDescription = "Clear History",
+                                tint = palette.coral,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = "Clear",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.coral
+                            )
+                        }
+                    }
+
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Close History",
+                            tint = palette.inkSecondary
+                        )
+                    }
+                }
+            }
+
+            if (historyEntries.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "No study pages visited yet.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = palette.inkSecondary
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(historyEntries, key = { it.url + it.timestampMs }) { entry ->
+                        GlassObsidianCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .iosSpringClick { onSelectEntry(entry) },
+                            cornerRadius = 16.dp
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = entry.title,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = palette.inkPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(end = 8.dp)
+                                    )
+                                    Text(
+                                        text = timeFormatter.format(Date(entry.timestampMs)),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = palette.inkSubtle,
+                                        fontSize = 10.5.sp
+                                    )
+                                }
+                                Text(
+                                    text = entry.url,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = palette.accent,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

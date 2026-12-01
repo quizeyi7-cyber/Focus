@@ -18,8 +18,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -67,6 +65,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import com.example.data.AppIconCache
 import com.example.data.FocusSessionLog
 import com.example.system.FocusMonitorService
@@ -166,14 +167,27 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIncomingBrowserUrlIntent(intent: Intent?) {
-        if (intent?.action == Intent.ACTION_VIEW) {
+        if (intent == null) return
+
+        val forceOpenStudyBrowser =
+            intent.getBooleanExtra(FocusOverlayController.EXTRA_OPEN_STUDY_BROWSER, false) ||
+                intent.hasCategory(Intent.CATEGORY_APP_BROWSER) ||
+                intent.component?.className?.endsWith("FocusStudyBrowserAlias") == true ||
+                intent.action == Intent.ACTION_WEB_SEARCH
+
+        var targetUrl: String? = null
+        if (intent.action == Intent.ACTION_VIEW) {
             val scheme = intent.data?.scheme?.lowercase()
             if (scheme == "http" || scheme == "https") {
-                val url = intent.dataString
-                if (!url.isNullOrBlank()) {
-                    viewModel.openStudyBrowser(url)
-                }
+                targetUrl = intent.dataString
             }
+        } else if (intent.action == Intent.ACTION_WEB_SEARCH) {
+            targetUrl = intent.getStringExtra(android.app.SearchManager.QUERY)
+        }
+
+        if (forceOpenStudyBrowser || !targetUrl.isNullOrBlank()) {
+            intent.removeExtra(FocusOverlayController.EXTRA_OPEN_STUDY_BROWSER)
+            viewModel.openStudyBrowser(targetUrl)
         }
     }
 
@@ -195,14 +209,22 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         FocusOverlayController.onMainActivityResumed(this)
         val active = viewModel.repository.lockStore.isSessionActiveFast()
-        PermissionHelper.setFocusHomeLauncherEnabled(applicationContext, enabled = active)
+        val appCtx = applicationContext
+        lifecycleScope.launch(Dispatchers.IO) {
+            PermissionHelper.setFocusHomeLauncherEnabled(appCtx, enabled = active)
+        }
         if (active) {
             suppressReturnTransition()
+            if (FocusOverlayController.consumePendingOpenStudyBrowserRequest()) {
+                viewModel.openStudyBrowser()
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInMultiWindowMode) {
                 com.example.system.FocusGuardAccessibilityService.activeInstance
                     ?.forceCollapseAllFloatingWindows(null)
                 FocusOverlayController.bringFocusToFront(applicationContext, forceFullscreen = true)
             }
+        } else {
+            FocusOverlayController.consumePendingOpenStudyBrowserRequest()
         }
         PermissionHelper.clearExternalNavigationFlag()
         viewModel.onActivityResumedRefresh()
@@ -211,7 +233,11 @@ class MainActivity : ComponentActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         FocusOverlayController.onMainActivityWindowFocusChanged(this, hasFocus)
-        if (!hasFocus && viewModel.repository.lockStore.isSessionActiveFast()) {
+        if (hasFocus && viewModel.repository.lockStore.isSessionActiveFast()) {
+            if (FocusOverlayController.consumePendingOpenStudyBrowserRequest()) {
+                viewModel.openStudyBrowser()
+            }
+        } else if (!hasFocus && viewModel.repository.lockStore.isSessionActiveFast()) {
             // In Android Multi-Resume, MainActivity stays in onResume() when an OEM Floating Bar,
             // Edge Panel, or Pop-up Freeform Window appears on top, but loses window focus immediately.
             window.decorView.postDelayed({
@@ -313,7 +339,9 @@ class MainActivity : ComponentActivity() {
      */
     private fun autoCloseBackgroundResourcesAndTask(finishTask: Boolean) {
         val appCtx = applicationContext
-        PermissionHelper.setFocusHomeLauncherEnabled(appCtx, enabled = false)
+        Thread {
+            PermissionHelper.setFocusHomeLauncherEnabled(appCtx, enabled = false)
+        }.start()
         FocusOverlayController.forceRemoveAnchor(appCtx)
         FocusWatchdogReceiver.cancel(appCtx)
         com.example.system.FocusGuardAccessibilityService.activeInstance?.enterDormantMode()
@@ -578,30 +606,21 @@ private fun FocusAppTabContent(
             val slideDirection = if (forward) 1 else -1
             (slideInHorizontally(
                 animationSpec = spring(
-                    dampingRatio = 0.86f,
-                    stiffness = Spring.StiffnessMediumLow
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMedium
                 ),
-                initialOffsetX = { fullWidth -> (fullWidth * 0.12f * slideDirection).toInt() }
+                initialOffsetX = { fullWidth -> (fullWidth * 0.08f * slideDirection).toInt() }
             ) + fadeIn(
-                animationSpec = tween(durationMillis = 190)
-            ) + scaleIn(
-                initialScale = 0.985f,
-                animationSpec = spring(
-                    dampingRatio = 0.86f,
-                    stiffness = Spring.StiffnessMediumLow
-                )
+                animationSpec = tween(durationMillis = 150)
             )).togetherWith(
                 slideOutHorizontally(
                     animationSpec = spring(
-                        dampingRatio = 0.90f,
+                        dampingRatio = Spring.DampingRatioNoBouncy,
                         stiffness = Spring.StiffnessMedium
                     ),
-                    targetOffsetX = { fullWidth -> (-fullWidth * 0.08f * slideDirection).toInt() }
+                    targetOffsetX = { fullWidth -> (-fullWidth * 0.06f * slideDirection).toInt() }
                 ) + fadeOut(
-                    animationSpec = tween(durationMillis = 140)
-                ) + scaleOut(
-                    targetScale = 0.985f,
-                    animationSpec = tween(durationMillis = 140)
+                    animationSpec = tween(durationMillis = 110)
                 )
             ).using(SizeTransform(clip = false))
         },

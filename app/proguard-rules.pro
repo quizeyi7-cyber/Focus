@@ -1,21 +1,23 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# Add project specific ProGuard / R8 rules here for Google Play App Signing Release APK & AAB builds.
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Keep AndroidManifest entry points, services, receivers, and activity aliases
+-keep class com.example.MainActivity { *; }
+-keep class com.example.system.FocusGuardAccessibilityService { *; }
+-keep class com.example.system.FocusMonitorService { *; }
+-keep class com.example.system.FocusDeviceAdminReceiver { *; }
+-keep class com.example.system.FocusWatchdogReceiver { *; }
+-keep class com.example.system.BootCompletedReceiver { *; }
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Keep data models and state classes
+-keep class com.example.data.** { *; }
+-keep class com.example.viewmodel.** { *; }
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Keep Android WebView, PrintManager, and DownloadManager bridges
+-keepclassmembers class * extends android.webkit.WebViewClient { *; }
+-keepclassmembers class * extends android.webkit.WebChromeClient { *; }
+-dontwarn android.webkit.**
+-dontwarn android.print.**
+
+# Keep Kotlin Coroutines & Serialization metadata
+-keepattributes *Annotation*,InnerClasses,EnclosingMethod,Signature,SourceFile,LineNumberTable
+-dontwarn kotlinx.coroutines.**

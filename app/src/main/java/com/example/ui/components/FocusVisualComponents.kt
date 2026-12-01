@@ -109,8 +109,8 @@ fun Modifier.iosSpringClick(
     val scale by animateFloatAsState(
         targetValue = if (enabled && isPressed) pressedScale else 1f,
         animationSpec = spring(
-            dampingRatio = 0.72f,
-            stiffness = Spring.StiffnessMediumLow
+            dampingRatio = 0.78f,
+            stiffness = Spring.StiffnessMedium
         ),
         label = "ios_spring_scale"
     )
@@ -521,7 +521,9 @@ fun DurationStepperUnit(
                                 buttonShape
                             )
                             .iosSpringClick(enabled = decrementEnabled) {
-                                focusManager.clearFocus()
+                                if (isFocused) {
+                                    focusManager.clearFocus()
+                                }
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onDecrement()
                             }
@@ -668,7 +670,9 @@ fun DurationStepperUnit(
                                 buttonShape
                             )
                             .iosSpringClick(enabled = incrementEnabled) {
-                                focusManager.clearFocus()
+                                if (isFocused) {
+                                    focusManager.clearFocus()
+                                }
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onIncrement()
                             }

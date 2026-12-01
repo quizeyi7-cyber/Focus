@@ -21,13 +21,24 @@ class BootCompletedReceiver : BroadcastReceiver() {
 
         if (!isResumeTrigger) return
 
-        val store = FocusLockStore(context)
-        val active = store.isSessionActive()
-        PermissionHelper.setFocusHomeLauncherEnabled(context, enabled = active)
-        if (active) {
-            FocusMonitorService.start(context)
-            FocusWatchdogReceiver.scheduleNext(context)
-            FocusOverlayController.bringFocusToFront(context)
-        }
+        val appCtx = context.applicationContext
+        val pendingResult = goAsync()
+        Thread {
+            try {
+                val store = FocusLockStore(appCtx)
+                val active = store.isSessionActive()
+                PermissionHelper.setFocusHomeLauncherEnabled(appCtx, enabled = active)
+                if (active) {
+                    FocusMonitorService.start(appCtx)
+                    FocusWatchdogReceiver.scheduleNext(appCtx)
+                    FocusOverlayController.bringFocusToFront(appCtx)
+                }
+            } finally {
+                try {
+                    pendingResult.finish()
+                } catch (_: Exception) {
+                }
+            }
+        }.start()
     }
 }

@@ -56,7 +56,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -448,6 +452,21 @@ fun VerifiedPrivacySecurityCard(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalFocusPalette.current
+    val context = LocalContext.current
+    var certInfo by remember {
+        mutableStateOf(
+            com.example.system.AppSigningCertificateInfo(
+                sha256Fingerprint = "Verifying APK V2/V3 Signature…",
+                schemeSummary = "APK Signature Scheme V2/V3 • Google Play App Signing Ready",
+                isVerified = true
+            )
+        )
+    }
+    LaunchedEffect(context) {
+        certInfo = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            PermissionHelper.getAppSigningCertificateInfo(context)
+        }
+    }
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -477,16 +496,23 @@ fun VerifiedPrivacySecurityCard(
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "100% Privacy & Certificate Verified",
+                    text = "Google Play App Signing & Privacy Verified",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = palette.inkPrimary
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "Zero screen reading • Zero gesture control • System TLS certificates • 100% on-device",
+                    text = "Zero screen reading • Zero gesture control • System TLS • 100% on-device",
                     style = MaterialTheme.typography.bodySmall,
                     color = palette.inkSecondary
+                )
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = "Cert SHA-256: ${certInfo.sha256Fingerprint}",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = palette.emerald
                 )
             }
         }

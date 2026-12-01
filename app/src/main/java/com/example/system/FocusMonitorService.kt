@@ -120,8 +120,10 @@ class FocusMonitorService : Service() {
             }
         }
 
-        PermissionHelper.setFocusHomeLauncherEnabled(applicationContext, enabled = true)
-        enableCallSafePriorityDnd()
+        serviceScope.launch(Dispatchers.IO) {
+            PermissionHelper.setFocusHomeLauncherEnabled(applicationContext, enabled = true)
+            enableCallSafePriorityDnd()
+        }
         FocusOverlayController.ensureBalExemptionAnchor(applicationContext)
         FocusWatchdogReceiver.scheduleNext(applicationContext)
         lastWatchdogArmMs = System.currentTimeMillis()

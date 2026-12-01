@@ -173,5 +173,53 @@ class ExampleRobolectricTest {
         PermissionHelper.setFocusHomeLauncherEnabled(context, enabled = false)
         assertFalse(PermissionHelper.isDefaultHomeLauncher(context))
     }
+
+    @Test
+    fun `safe download filter and direct study browser launch during active focus session`() {
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val store = FocusLockStore(app)
+        store.stopFocusSession()
+
+        // Safe download check allows academic/study files and blocks social/gaming/adult files
+        assertTrue(StudyBrowserFilter.isSafeDownloadUrl("https://arxiv.org/pdf/2301.00001.pdf"))
+        assertTrue(StudyBrowserFilter.isSafeDownloadUrl("https://ocw.mit.edu/courses/lecture1.pdf"))
+        assertFalse(StudyBrowserFilter.isSafeDownloadUrl("https://www.youtube.com/watch?v=123"))
+        assertFalse(StudyBrowserFilter.isSafeDownloadUrl("https://unblockedgames66ez.com/game.swf"))
+        assertFalse(StudyBrowserFilter.isSafeDownloadUrl("https://discord.com/api/download"))
+        assertFalse(StudyBrowserFilter.isSafeDownloadUrl("https://hotstar.com/movies"))
+
+        val vm = com.example.viewmodel.FocusViewModel(app)
+        store.startFocusSession(
+            durationMs = 20 * 60 * 1000L,
+            taskId = 2L,
+            taskTitle = "Research Session",
+            pomodoroEnabled = false,
+            pomodoroWorkMinutes = 25,
+            pomodoroBreakMinutes = 5
+        )
+
+        // Opening Study Browser while Focus session is active immediately opens browser overlay
+        vm.openStudyBrowser("https://en.wikipedia.org")
+        assertTrue(vm.uiState.value.isActiveFocusBrowserOpen)
+        assertEquals("https://en.wikipedia.org", vm.uiState.value.studyBrowserInitialUrl)
+
+        // Intercepting an external browser (e.g. Chrome) sets pendingOpenStudyBrowserRequest so MainActivity opens Study Browser immediately
+        FocusOverlayController.consumePendingOpenStudyBrowserRequest()
+        val chromeIntercepted = FocusOverlayController.interceptDisallowedApp(
+            context = app,
+            blockedPackage = "com.android.chrome"
+        )
+        assertTrue(chromeIntercepted)
+        assertTrue(FocusOverlayController.consumePendingOpenStudyBrowserRequest())
+        assertFalse(FocusOverlayController.consumePendingOpenStudyBrowserRequest())
+
+        // Google Play App Signing certificate verification returns a valid non-blank SHA-256 fingerprint
+        val certInfo = PermissionHelper.getAppSigningCertificateInfo(app)
+        assertTrue(certInfo.isVerified)
+        assertTrue(certInfo.sha256Fingerprint.isNotBlank())
+
+        store.stopFocusSession()
+        PermissionHelper.setFocusHomeLauncherEnabled(app, enabled = false)
+    }
 }
 

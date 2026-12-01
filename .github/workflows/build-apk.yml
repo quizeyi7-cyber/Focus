@@ -1,29 +1,25 @@
-name: Build Focus APK
+name: Build Signed Debug & Google Play App Signing Release APK
 
 on:
   push:
-    branches: [ "**" ]
+    branches: [ main, master ]
   pull_request:
-    branches: [ "**" ]
+    branches: [ main, master ]
   workflow_dispatch:
 
-permissions:
-  contents: read
-
 env:
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
+  STORE_PASSWORD: ${{ secrets.PLAY_STORE_PASSWORD || 'focusplayupload2026' }}
+  KEY_PASSWORD: ${{ secrets.PLAY_KEY_PASSWORD || 'focusplayupload2026' }}
 
 jobs:
   build:
-    name: Build & Package Focus APK
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout Code
+      - name: Checkout code
         uses: actions/checkout@v4
-
-      - name: Make Gradle Wrapper Executable
-        run: chmod +x gradlew
 
       - name: Set up JDK 21
         uses: actions/setup-java@v5
@@ -31,69 +27,81 @@ jobs:
           java-version: '21'
           distribution: 'temurin'
 
-      - name: Set up Android SDK & Install Android 36.1 Platform
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Restore Persistent Debug Keystore (V1 + V2 + V3 Signing)
         run: |
-          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
-          SDKMANAGER="$(command -v sdkmanager || find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1)"
-          if [ -n "$SDKMANAGER" ]; then
-            yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
-            "$SDKMANAGER" --install "platform-tools" "platforms;android-36" "build-tools;36.0.0"
-            "$SDKMANAGER" --install "platforms;android-36.1" || true
-            yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
-          else
-            echo "Warning: sdkmanager not found under $SDK_ROOT"
+          if [ -f ".github/signing/debug.keystore.b64" ]; then
+            base64 -d .github/signing/debug.keystore.b64 > debug.keystore
+            mkdir -p ~/.android
+            cp debug.keystore ~/.android/debug.keystore
+          elif [ -f "debug.keystore.base64" ]; then
+            base64 -d debug.keystore.base64 > debug.keystore
+            mkdir -p ~/.android
+            cp debug.keystore ~/.android/debug.keystore
           fi
 
-      - name: Automate Keystore & Environment Restoration
+      - name: Configure Google Play App Signing Upload Keystore
+        env:
+          PLAY_UPLOAD_KEYSTORE_B64: ${{ secrets.PLAY_UPLOAD_KEYSTORE_B64 }}
         run: |
-          # 1. Ensure .env exists to satisfy Secrets Gradle Plugin
-          if [ ! -f .env ]; then
-            if [ -f .env.example ]; then
-              cp .env.example .env
-              echo "Created .env from .env.example"
-            else
-              touch .env
-              echo "Created blank .env"
-            fi
+          if [ -n "$PLAY_UPLOAD_KEYSTORE_B64" ]; then
+            echo "$PLAY_UPLOAD_KEYSTORE_B64" | base64 -d > "$KEYSTORE_PATH"
+          elif [ ! -f "$KEYSTORE_PATH" ]; then
+            keytool -genkeypair -v \
+              -keystore "$KEYSTORE_PATH" \
+              -storetype PKCS12 \
+              -alias upload \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -storepass "$STORE_PASSWORD" \
+              -keypass "$KEY_PASSWORD" \
+              -dname "CN=Focus Sanctuary, OU=Mobile Engineering, O=Quizeyi, L=San Francisco, ST=CA, C=US"
           fi
 
-          # 2. Restore deterministic debug.keystore for debugConfig signing (prevents INSTALL_FAILED_UPDATE_INCOMPATIBLE)
-          if [ ! -s debug.keystore ]; then
-            if [ -f debug.keystore.base64 ] && [ -s debug.keystore.base64 ]; then
-              tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore || rm -f debug.keystore
-            fi
-            if [ ! -s debug.keystore ] && [ -f .github/signing/debug-keystore.b64 ] && [ -s .github/signing/debug-keystore.b64 ]; then
-              tr -d '\r\n ' < .github/signing/debug-keystore.b64 | base64 -d > debug.keystore || rm -f debug.keystore
-            fi
-            if [ -s debug.keystore ]; then
-              echo "Successfully restored deterministic debug.keystore (SHA-256: 6A:C7:19:FA...)"
-            else
-              echo "Generating fallback debug.keystore via keytool..."
-              keytool -genkeypair -v -keystore debug.keystore \
-                -storepass android -alias androiddebugkey -keypass android \
-                -keyalg RSA -keysize 2048 -validity 10000 \
-                -dname "CN=Android Debug,O=Android,C=US"
-            fi
-          else
-            echo "debug.keystore already present"
+      - name: Ensure Gradle Wrapper is Executable
+        run: |
+          if [ -f "./gradlew" ]; then
+            chmod +x ./gradlew
           fi
 
-      - name: Setup Gradle 9.3.1
+      - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '9.3.1'
+          gradle-version: '8.11.1'
 
-      - name: Build Debug APK
-        env:
-          GRADLE_OPTS: "-Djava.awt.headless=true"
-          JAVA_TOOL_OPTIONS: "-Djava.awt.headless=true"
-        run: gradle :app:assembleDebug --no-daemon --no-configuration-cache -Djava.awt.headless=true --stacktrace
+      - name: Build Signed Debug APK, Google Play Upload-Signed Release APK & Play App Bundle (AAB)
+        run: |
+          gradle :app:assembleDebug :app:assembleRelease :app:bundleRelease \
+            --no-daemon \
+            --no-configuration-cache \
+            -Dkotlin.daemon.jvmargs="-Xmx3072m" \
+            -Pksp.useKsp2=false
 
-      - name: Upload Focus APK Artifact
+      - name: Verify APK V1/V2/V3 Signatures (Google Play App Signing Verification)
+        run: |
+          APKSIGNER_BIN=$(find $ANDROID_HOME/build-tools -name apksigner | sort -V | tail -n 1)
+          if [ -n "$APKSIGNER_BIN" ]; then
+            "$APKSIGNER_BIN" verify --verbose --print-certs app/build/outputs/apk/debug/app-debug.apk
+            "$APKSIGNER_BIN" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
+          fi
+
+      - name: Upload Signed Debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: Focus-APK
+          name: focus-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
+
+      - name: Upload Google Play App Signing Release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: focus-google-play-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
+
+      - name: Upload Google Play App Bundle (AAB)
+        uses: actions/upload-artifact@v4
+        with:
+          name: focus-google-play-release-aab
+          path: app/build/outputs/bundle/release/app-release.aab
