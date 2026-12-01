@@ -9,9 +9,6 @@ on:
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-  KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
-  STORE_PASSWORD: ${{ secrets.PLAY_STORE_PASSWORD || 'focusplayupload2026' }}
-  KEY_PASSWORD: ${{ secrets.PLAY_KEY_PASSWORD || 'focusplayupload2026' }}
 
 jobs:
   build:
@@ -20,6 +17,9 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+
+      - name: Ensure Gradle Wrapper is Executable
+        run: chmod +x ./gradlew
 
       - name: Set up JDK 21
         uses: actions/setup-java@v5
@@ -32,57 +32,72 @@ jobs:
 
       - name: Restore Persistent Debug Keystore (V1 + V2 + V3 Signing)
         run: |
-          if [ -f ".github/signing/debug.keystore.b64" ]; then
-            base64 -d .github/signing/debug.keystore.b64 > debug.keystore
-            mkdir -p ~/.android
-            cp debug.keystore ~/.android/debug.keystore
+          if [ -f ".github/signing/debug-keystore.b64" ]; then
+            base64 -d .github/signing/debug-keystore.b64 > "${GITHUB_WORKSPACE}/debug.keystore"
+          elif [ -f ".github/signing/debug.keystore.b64" ]; then
+            base64 -d .github/signing/debug.keystore.b64 > "${GITHUB_WORKSPACE}/debug.keystore"
           elif [ -f "debug.keystore.base64" ]; then
-            base64 -d debug.keystore.base64 > debug.keystore
-            mkdir -p ~/.android
-            cp debug.keystore ~/.android/debug.keystore
+            base64 -d debug.keystore.base64 > "${GITHUB_WORKSPACE}/debug.keystore"
+          elif [ ! -f "${GITHUB_WORKSPACE}/debug.keystore" ]; then
+            keytool -genkeypair -v \
+              -keystore "${GITHUB_WORKSPACE}/debug.keystore" \
+              -storetype PKCS12 \
+              -alias androiddebugkey \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -storepass android \
+              -keypass android \
+              -dname "CN=Android Debug,O=Android,C=US"
           fi
+          mkdir -p ~/.android
+          cp "${GITHUB_WORKSPACE}/debug.keystore" ~/.android/debug.keystore
 
       - name: Configure Google Play App Signing Upload Keystore
         env:
           PLAY_UPLOAD_KEYSTORE_B64: ${{ secrets.PLAY_UPLOAD_KEYSTORE_B64 }}
+          CUSTOM_STORE_PASSWORD: ${{ secrets.PLAY_STORE_PASSWORD }}
+          CUSTOM_KEY_PASSWORD: ${{ secrets.PLAY_KEY_PASSWORD }}
         run: |
+          UPLOAD_JKS="${GITHUB_WORKSPACE}/my-upload-key.jks"
+          STORE_PASS="${CUSTOM_STORE_PASSWORD:-focusplayupload2026}"
+          KEY_PASS="${CUSTOM_KEY_PASSWORD:-focusplayupload2026}"
+
           if [ -n "$PLAY_UPLOAD_KEYSTORE_B64" ]; then
-            echo "$PLAY_UPLOAD_KEYSTORE_B64" | base64 -d > "$KEYSTORE_PATH"
-          elif [ ! -f "$KEYSTORE_PATH" ]; then
+            echo "$PLAY_UPLOAD_KEYSTORE_B64" | base64 -d > "$UPLOAD_JKS"
+          elif [ -f ".github/signing/upload-keystore.b64" ]; then
+            base64 -d .github/signing/upload-keystore.b64 > "$UPLOAD_JKS"
+          elif [ ! -f "$UPLOAD_JKS" ]; then
             keytool -genkeypair -v \
-              -keystore "$KEYSTORE_PATH" \
+              -keystore "$UPLOAD_JKS" \
               -storetype PKCS12 \
               -alias upload \
               -keyalg RSA \
               -keysize 2048 \
               -validity 10000 \
-              -storepass "$STORE_PASSWORD" \
-              -keypass "$KEY_PASSWORD" \
+              -storepass "$STORE_PASS" \
+              -keypass "$KEY_PASS" \
               -dname "CN=Focus Sanctuary, OU=Mobile Engineering, O=Quizeyi, L=San Francisco, ST=CA, C=US"
           fi
 
-      - name: Ensure Gradle Wrapper is Executable
-        run: |
-          if [ -f "./gradlew" ]; then
-            chmod +x ./gradlew
-          fi
+          echo "KEYSTORE_PATH=${UPLOAD_JKS}" >> "$GITHUB_ENV"
+          echo "STORE_PASSWORD=${STORE_PASS}" >> "$GITHUB_ENV"
+          echo "KEY_PASSWORD=${KEY_PASS}" >> "$GITHUB_ENV"
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.11.1'
 
       - name: Build Signed Debug APK, Google Play Upload-Signed Release APK & Play App Bundle (AAB)
         run: |
-          gradle :app:assembleDebug :app:assembleRelease :app:bundleRelease \
+          ./gradlew :app:assembleDebug :app:assembleRelease :app:bundleRelease \
             --no-daemon \
             --no-configuration-cache \
             -Dkotlin.daemon.jvmargs="-Xmx3072m" \
-            -Pksp.useKsp2=false
+            --stacktrace
 
       - name: Verify APK V1/V2/V3 Signatures (Google Play App Signing Verification)
         run: |
-          APKSIGNER_BIN=$(find $ANDROID_HOME/build-tools -name apksigner | sort -V | tail -n 1)
+          APKSIGNER_BIN=$(find "${ANDROID_HOME}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)
           if [ -n "$APKSIGNER_BIN" ]; then
             "$APKSIGNER_BIN" verify --verbose --print-certs app/build/outputs/apk/debug/app-debug.apk
             "$APKSIGNER_BIN" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
@@ -91,17 +106,17 @@ jobs:
       - name: Upload Signed Debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: focus-debug-apk
+          name: app-debug
           path: app/build/outputs/apk/debug/app-debug.apk
 
       - name: Upload Google Play App Signing Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: focus-google-play-release-apk
+          name: app-release-play-signed
           path: app/build/outputs/apk/release/app-release.apk
 
       - name: Upload Google Play App Bundle (AAB)
         uses: actions/upload-artifact@v4
         with:
-          name: focus-google-play-release-aab
+          name: app-release-play-bundle-aab
           path: app/build/outputs/bundle/release/app-release.aab
