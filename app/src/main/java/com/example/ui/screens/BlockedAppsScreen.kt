@@ -1,11 +1,8 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -36,7 +33,6 @@ import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -56,7 +52,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -97,8 +92,8 @@ fun BlockedAppsScreen(
     onSearchQueryChange: (String) -> Unit,
     onCategoryFilterChange: (String) -> Unit,
     onStatusFilterChange: (AppStatusFilter) -> Unit,
-    onOpenSettingsTab: () -> Unit,
-    onOpenStudyBrowser: () -> Unit = {}
+    @Suppress("UNUSED_PARAMETER") onOpenSettingsTab: () -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") onOpenStudyBrowser: () -> Unit = {}
 ) {
     val palette = LocalFocusPalette.current
     val context = LocalContext.current
@@ -166,63 +161,27 @@ fun BlockedAppsScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             contentPadding = PaddingValues(top = 12.dp, bottom = 26.dp)
         ) {
-            // Header + Quick Link to Settings
+            // Clean Header
             item(key = "shield_header") {
-                Row(
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = "App Shield",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = palette.inkPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "${uiState.blockedAppsCount} blocked • ${uiState.allowedAppsCount} allowed",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = palette.inkSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.width(10.dp))
-
-                    val rulesShape = RoundedCornerShape(14.dp)
-                    Box(
-                        modifier = Modifier
-                            .clip(rulesShape)
-                            .background(palette.surface)
-                            .clickable(onClick = onOpenSettingsTab)
-                            .testTag("shield_open_settings_chip")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Settings,
-                                contentDescription = "Guard Settings",
-                                tint = palette.accent,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Text(
-                                text = "Rules",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = palette.inkPrimary
-                            )
-                        }
-                    }
+                    Text(
+                        text = "App Shield",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.inkPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${uiState.blockedAppsCount} blocked • ${uiState.allowedAppsCount} allowed",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.inkSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
 
@@ -501,23 +460,7 @@ private val PillSkeletonShape = RoundedCornerShape(8.dp)
 @Composable
 private fun ShimmerAppRowPlaceholder() {
     val palette = LocalFocusPalette.current
-    val infiniteTransition = rememberInfiniteTransition(label = "shield_shimmer_isolated")
-    val shimmerPulse by infiniteTransition.animateFloat(
-        initialValue = 0.25f,
-        targetValue = 0.68f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 760, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "shimmer_pulse"
-    )
-    val shimmerBrush = Brush.linearGradient(
-        colors = listOf(
-            palette.elevated.copy(alpha = shimmerPulse),
-            palette.accent.copy(alpha = shimmerPulse * 0.35f),
-            palette.elevated.copy(alpha = shimmerPulse)
-        )
-    )
+    val placeholderColor = palette.elevated.copy(alpha = 0.65f)
 
     Surface(
         modifier = Modifier
@@ -537,7 +480,7 @@ private fun ShimmerAppRowPlaceholder() {
                 modifier = Modifier
                     .size(42.dp)
                     .clip(IconSquircleShape)
-                    .background(shimmerBrush)
+                    .background(placeholderColor)
             )
             Spacer(modifier = Modifier.width(12.dp))
             Column(
@@ -549,14 +492,14 @@ private fun ShimmerAppRowPlaceholder() {
                         .fillMaxWidth(0.54f)
                         .height(14.dp)
                         .clip(PillSkeletonShape)
-                        .background(shimmerBrush)
+                        .background(placeholderColor)
                 )
                 Box(
                     modifier = Modifier
                         .fillMaxWidth(0.32f)
                         .height(10.dp)
                         .clip(PillSkeletonShape)
-                        .background(shimmerBrush)
+                        .background(placeholderColor)
                 )
             }
             Spacer(modifier = Modifier.width(10.dp))
@@ -565,7 +508,7 @@ private fun ShimmerAppRowPlaceholder() {
                     .width(46.dp)
                     .height(26.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(shimmerBrush)
+                    .background(placeholderColor)
             )
         }
     }
@@ -581,14 +524,20 @@ private fun StatusSegmentChip(
 ) {
     val palette = LocalFocusPalette.current
     val fontScale = LocalDensity.current.fontScale
+    val chipBgColor by animateColorAsState(
+        targetValue = if (selected) {
+            selectedColor.copy(alpha = if (palette.isLight) 0.18f else 0.26f)
+        } else {
+            Color.Transparent
+        },
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "status_chip_bg"
+    )
     Box(
         modifier = modifier
             .heightIn(min = 42.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(
-                if (selected) selectedColor.copy(alpha = if (palette.isLight) 0.18f else 0.26f)
-                else Color.Transparent
-            )
+            .background(chipBgColor)
             .iosSpringClick(onClick = onClick)
             .padding(vertical = 10.dp, horizontal = 6.dp),
         contentAlignment = Alignment.Center

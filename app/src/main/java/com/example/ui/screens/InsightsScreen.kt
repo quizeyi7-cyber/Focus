@@ -1,8 +1,8 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -252,72 +252,35 @@ fun InsightsScreen(
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            MiniSanctuaryTreeIcon(
-                                growth = 1f,
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Personal Forest",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = palette.inkPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = if (healthyTreesCount > 0) {
-                                        "$healthyTreesCount healthy tree${if (healthyTreesCount == 1) "" else "s"} grown"
-                                    } else {
-                                        "Complete a focus session to grow your first tree"
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = palette.inkSecondary,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.width(10.dp))
-
-                        val plantBtnShape = RoundedCornerShape(14.dp)
-                        Box(
+                        MiniSanctuaryTreeIcon(
+                            growth = 1f,
                             modifier = Modifier
-                                .heightIn(min = 38.dp)
-                                .clip(plantBtnShape)
-                                .background(palette.emeraldContainer.copy(alpha = 0.85f))
-                                .border(1.dp, palette.emerald.copy(alpha = 0.48f), plantBtnShape)
-                                .iosSpringClick(onClick = onOpenFocusTab)
-                                .padding(horizontal = 12.dp, vertical = 8.dp)
-                                .testTag("insights_plant_tree_button"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Park,
-                                    contentDescription = null,
-                                    tint = palette.emerald,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Spacer(modifier = Modifier.width(5.dp))
-                                Text(
-                                    text = "Focus",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = palette.emerald
-                                )
-                            }
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Personal Forest",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.inkPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = if (healthyTreesCount > 0) {
+                                    "$healthyTreesCount healthy tree${if (healthyTreesCount == 1) "" else "s"} grown"
+                                } else {
+                                    "Complete a focus session to grow your first tree"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.inkSecondary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
 
@@ -481,73 +444,48 @@ fun InsightsScreen(
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(palette.accent.copy(alpha = 0.16f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.FactCheck,
-                                    contentDescription = null,
-                                    tint = palette.accent,
-                                    modifier = Modifier.size(19.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Study Tasks",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = palette.inkPrimary
-                                )
-                                Text(
-                                    text = if (totalTasksCount > 0) {
-                                        "$completedTasksCount of $totalTasksCount completed ($taskCompletionPercent%)"
-                                    } else {
-                                        "No study tasks added yet"
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = palette.inkSecondary
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.width(8.dp))
-
-                        val manageBtnShape = RoundedCornerShape(12.dp)
                         Box(
                             modifier = Modifier
-                                .heightIn(min = 36.dp)
-                                .clip(manageBtnShape)
-                                .background(palette.accent.copy(alpha = 0.16f))
-                                .border(1.dp, palette.accent.copy(alpha = 0.42f), manageBtnShape)
-                                .iosSpringClick(onClick = onOpenTasksTab)
-                                .padding(horizontal = 12.dp, vertical = 7.dp)
-                                .testTag("insights_open_tasks_button"),
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(palette.accent.copy(alpha = 0.16f)),
                             contentAlignment = Alignment.Center
                         ) {
+                            Icon(
+                                imageVector = Icons.Rounded.FactCheck,
+                                contentDescription = null,
+                                tint = palette.accent,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Manage",
-                                style = MaterialTheme.typography.labelMedium,
+                                text = "Study Tasks",
+                                style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = if (palette.isLight) palette.accent else palette.inkPrimary
+                                color = palette.inkPrimary
+                            )
+                            Text(
+                                text = if (totalTasksCount > 0) {
+                                    "$completedTasksCount of $totalTasksCount completed ($taskCompletionPercent%)"
+                                } else {
+                                    "No study tasks added yet"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.inkSecondary
                             )
                         }
                     }
 
                     val animatedTaskRatio by animateFloatAsState(
                         targetValue = taskCompletionRatio,
-                        animationSpec = tween(420, easing = FastOutSlowInEasing),
+                        animationSpec = spring(
+                            dampingRatio = 0.82f,
+                            stiffness = Spring.StiffnessLow
+                        ),
                         label = "task_progress_bar"
                     )
                     LinearProgressIndicator(
@@ -745,7 +683,10 @@ private fun SimpleDailyFocusBarChart(
 
     val animProgress by animateFloatAsState(
         targetValue = 1f,
-        animationSpec = tween(durationMillis = 480, easing = FastOutSlowInEasing),
+        animationSpec = spring(
+            dampingRatio = 0.80f,
+            stiffness = Spring.StiffnessLow
+        ),
         label = "bar_chart_reveal"
     )
 

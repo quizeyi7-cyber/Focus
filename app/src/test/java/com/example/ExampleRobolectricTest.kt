@@ -125,14 +125,45 @@ class ExampleRobolectricTest {
             "https://en.wikipedia.org/wiki/Physics",
             (upgradedVerdict as StudyUrlVerdict.Allowed).normalizedUrl
         )
+
+        // DNS-level filter must block raw IP literals, nested subdomains, web proxies, and ad/pop-up networks
+        assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://1.1.1.1") is StudyUrlVerdict.Blocked)
+        assertTrue(StudyBrowserFilter.evaluateNavigationUrl("https://93.184.216.34/study") is StudyUrlVerdict.Blocked)
+        assertTrue(StudyBrowserFilter.evaluateNavigationUrl("https://m.youtube.com/watch?v=abc") is StudyUrlVerdict.Blocked)
+        assertTrue(StudyBrowserFilter.evaluateNavigationUrl("https://play.poki.com/en/game") is StudyUrlVerdict.Blocked)
+        assertTrue(StudyBrowserFilter.evaluateNavigationUrl("https://example-com.translate.goog") is StudyUrlVerdict.Blocked)
+        assertTrue(StudyBrowserFilter.evaluateNavigationUrl("https://croxyproxy.com") is StudyUrlVerdict.Blocked)
+        assertFalse(StudyBrowserFilter.shouldAllowSubresourceRequest("https://doubleclick.net/ad.js"))
+        assertFalse(StudyBrowserFilter.shouldAllowSubresourceRequest("https://i.ytimg.com/vi/test/hqdefault.jpg"))
+        assertTrue(StudyBrowserFilter.shouldAllowSubresourceRequest("https://en.wikipedia.org/static/images/project-logos/enwiki.png"))
     }
 
     @Test
-    fun `overlay controller restores resumed state when main activity regains window focus`() {
+    fun `overlay controller restores resumed state and intercepts floating window apps over resumed focus`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
+        val store = FocusLockStore(context)
+        store.startFocusSession(
+            durationMs = 15 * 60 * 1000L,
+            taskId = 1L,
+            taskTitle = "Focus Test",
+            pomodoroEnabled = false,
+            pomodoroWorkMinutes = 25,
+            pomodoroBreakMinutes = 5
+        )
+
         FocusOverlayController.isMainActivityResumed = false
         FocusOverlayController.onMainActivityWindowFocusChanged(context, hasFocus = true)
         assertTrue(FocusOverlayController.isMainActivityResumed)
+
+        // Even while MainActivity is resumed and focused underneath, an explicit disallowed package opening
+        // in a floating window must be intercepted rather than skipped
+        val intercepted = FocusOverlayController.interceptDisallowedApp(
+            context = context,
+            blockedPackage = "com.zhiliaoapp.musically"
+        )
+        assertTrue(intercepted)
+
+        store.stopFocusSession()
     }
 
     @Test

@@ -1,6 +1,10 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -186,9 +190,17 @@ fun TasksScreen(
             }
 
             if (tasks.isNotEmpty()) {
+                val animatedCompletion by animateFloatAsState(
+                    targetValue = completionFraction,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    ),
+                    label = "taskCompletionSpring"
+                )
                 Spacer(modifier = Modifier.height(10.dp))
                 LinearProgressIndicator(
-                    progress = { completionFraction },
+                    progress = { animatedCompletion },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(5.dp)
@@ -567,11 +579,27 @@ private fun FilterSegmentButton(
 ) {
     val palette = LocalFocusPalette.current
     val fontScale = LocalDensity.current.fontScale
+    val animatedBg by animateColorAsState(
+        targetValue = if (selected) palette.accent else Color.Transparent,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "taskSegmentBgSpring"
+    )
+    val animatedTextColor by animateColorAsState(
+        targetValue = if (selected) Color.White else palette.inkSecondary,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "taskSegmentTextSpring"
+    )
     Box(
         modifier = modifier
             .heightIn(min = 44.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(if (selected) palette.accent else Color.Transparent)
+            .background(animatedBg)
             .iosSpringClick(onClick = onClick)
             .padding(vertical = 10.dp, horizontal = 8.dp),
         contentAlignment = Alignment.Center
@@ -580,7 +608,7 @@ private fun FilterSegmentButton(
             text = label,
             fontSize = (13f / fontScale.coerceAtLeast(1f)).coerceIn(10.5f, 13.5f).sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            color = if (selected) Color.White else palette.inkSecondary,
+            color = animatedTextColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )

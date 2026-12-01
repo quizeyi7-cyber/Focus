@@ -94,16 +94,38 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * High-FPS zero-subcomposition tactile click modifier for silky-smooth list scrolling and interactive feedback.
+ * Apple iOS-grade spring tactile press modifier:
+ * - Animates scale smoothly using a high-response, critically-damped iOS spring (`StiffnessMediumLow`).
+ * - Applies scale exclusively inside `Modifier.graphicsLayer { ... }` (GPU RenderNode transform)
+ *   so pressing a card, pill, or button triggers ZERO layout/measure passes and ZERO lag on any CPU architecture.
  */
 fun Modifier.iosSpringClick(
     enabled: Boolean = true,
-    @Suppress("UNUSED_PARAMETER") pressedScale: Float = 0.94f,
+    pressedScale: Float = 0.96f,
     onClick: () -> Unit
-): Modifier = this.clickable(
-    enabled = enabled,
-    onClick = onClick
-)
+): Modifier = composed {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (enabled && isPressed) pressedScale else 1f,
+        animationSpec = spring(
+            dampingRatio = 0.72f,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "ios_spring_scale"
+    )
+    this
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+        .clickable(
+            interactionSource = interactionSource,
+            indication = null,
+            enabled = enabled,
+            onClick = onClick
+        )
+}
 
 /**
  * Multi-theme ambient atmospheric glass canvas that adapts smoothly across all 5 Focus themes
@@ -281,16 +303,15 @@ fun FocusProgressRing(
     centerContent: @Composable () -> Unit
 ) {
     val palette = LocalFocusPalette.current
-    val infiniteTransition = rememberInfiniteTransition(label = "ring_pulse")
-    val pulseAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.22f,
-        targetValue = 0.50f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2400, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
+    val smoothProgress by animateFloatAsState(
+        targetValue = progress.coerceIn(0f, 1f),
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessLow
         ),
-        label = "pulse_alpha"
+        label = "ring_smooth_progress"
     )
+    val pulseAlpha = 0.34f
 
     val startColor = if (isBreak) palette.emerald else palette.accent
     val endColor = if (isBreak) palette.accent else palette.coral
@@ -298,6 +319,7 @@ fun FocusProgressRing(
     Box(
         modifier = modifier
             .size(size)
+            .graphicsLayer()
             .drawWithCache {
                 val strokePx = (this.size.minDimension * 0.052f).coerceIn(10.dp.toPx(), 15.dp.toPx())
                 val inset = strokePx / 2f + 10.dp.toPx()
@@ -356,7 +378,7 @@ fun FocusProgressRing(
                         style = arcStroke
                     )
 
-                    val clamped = progress.coerceIn(0f, 1f)
+                    val clamped = smoothProgress.coerceIn(0f, 1f)
                     val sweep = clamped * 360f
                     if (sweep > 0.5f) {
                         drawArc(

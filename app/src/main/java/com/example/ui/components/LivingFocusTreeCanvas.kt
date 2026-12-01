@@ -1,12 +1,7 @@
 package com.example.ui.components
 
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -32,6 +27,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -113,12 +109,14 @@ private data class BranchSpec(
 )
 
 private val BRANCH_SPECS = arrayOf(
-    BranchSpec(0.56f, -1f, 0.34f, 0.26f, 0.78f),
-    BranchSpec(0.60f, 1f, 0.35f, 0.28f, 0.80f),
-    BranchSpec(0.76f, -1f, 0.28f, 0.32f, 0.86f),
-    BranchSpec(0.78f, 1f, 0.28f, 0.33f, 0.86f),
-    BranchSpec(0.95f, -0.45f, 0.16f, 0.26f, 0.94f),
-    BranchSpec(0.96f, 0.45f, 0.16f, 0.26f, 0.94f)
+    BranchSpec(0.50f, -1f, 0.36f, 0.24f, 0.76f),
+    BranchSpec(0.54f, 1f, 0.36f, 0.25f, 0.78f),
+    BranchSpec(0.68f, -1f, 0.31f, 0.30f, 0.84f),
+    BranchSpec(0.71f, 1f, 0.31f, 0.31f, 0.84f),
+    BranchSpec(0.84f, -0.78f, 0.23f, 0.29f, 0.90f),
+    BranchSpec(0.86f, 0.78f, 0.23f, 0.29f, 0.90f),
+    BranchSpec(0.95f, -0.42f, 0.15f, 0.25f, 0.95f),
+    BranchSpec(0.96f, 0.42f, 0.15f, 0.25f, 0.95f)
 )
 
 private data class PineSpec(
@@ -145,15 +143,18 @@ private class TreeDrawScratch {
     val branchPath = Path()
     val leafPath = Path()
     val tierPath = Path()
-    val anchorX = FloatArray(7)
-    val anchorY = FloatArray(7)
-    val anchorScale = FloatArray(7)
+    val anchorX = FloatArray(10)
+    val anchorY = FloatArray(10)
+    val anchorScale = FloatArray(10)
 }
 
 /**
- * Zero-recomposition, zero-allocation 3D-shaded Living Focus Tree & Peaceful Forest Break dial.
- * Animation values are read exclusively inside the draw phase (`drawWithCache` / `onDrawBehind`)
- * and all static Skia shaders/strokes are cached once per layout size for silky 60-120fps rendering.
+ * Hardware-accelerated, zero-idle-redraw 3D-shaded Living Focus Tree & Peaceful Forest Break dial.
+ *
+ * Performance architecture:
+ * - Zero continuous 60fps `rememberInfiniteTransition` loop (eliminates constant GPU/CPU wakeups and scroll lag).
+ * - Redraws ONLY when `elapsedFraction`, `ringProgress`, or user ring-drag state actually changes.
+ * - Uses hardware layer compositing (`Modifier.graphicsLayer()`) and cached Skia shaders (`drawWithCache`).
  */
 @Composable
 fun LivingFocusTreeDial(
@@ -163,7 +164,7 @@ fun LivingFocusTreeDial(
     cycleNumber: Int,
     dialSize: Dp,
     modifier: Modifier = Modifier,
-    animateAmbience: Boolean = true,
+    @Suppress("UNUSED_PARAMETER") animateAmbience: Boolean = false,
     interactiveRing: Boolean = false,
     onRingDurationMinutesChanged: ((Int) -> Unit)? = null,
     onRingDragStateChanged: ((Boolean) -> Unit)? = null
@@ -178,7 +179,7 @@ fun LivingFocusTreeDial(
     val smoothGrowthState: State<Float> = animateFloatAsState(
         targetValue = elapsedFraction.coerceIn(0f, 1f),
         animationSpec = tween(
-            durationMillis = if (isDraggingRingState.value) 80 else 420,
+            durationMillis = if (isDraggingRingState.value) 65 else 360,
             easing = FastOutSlowInEasing
         ),
         label = "tree_growth"
@@ -186,38 +187,11 @@ fun LivingFocusTreeDial(
     val smoothRingState: State<Float> = animateFloatAsState(
         targetValue = ringProgress.coerceIn(0f, 1f),
         animationSpec = tween(
-            durationMillis = if (isDraggingRingState.value) 60 else 340,
+            durationMillis = if (isDraggingRingState.value) 50 else 300,
             easing = FastOutSlowInEasing
         ),
         label = "ring_progress"
     )
-
-    val windPhaseState: State<Float>
-    val auraPulseState: State<Float>
-    if (animateAmbience) {
-        val infiniteTransition = rememberInfiniteTransition(label = "living_tree_ambience")
-        windPhaseState = infiniteTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = (2f * PI).toFloat(),
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 5600, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "wind_phase"
-        )
-        auraPulseState = infiniteTransition.animateFloat(
-            initialValue = 0.80f,
-            targetValue = 1.0f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 3000, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "aura_pulse"
-        )
-    } else {
-        windPhaseState = remember { mutableStateOf(0.45f) }
-        auraPulseState = remember { mutableStateOf(0.92f) }
-    }
 
     val ringGestureModifier = if (interactiveRing) {
         Modifier.pointerInput(Unit) {
@@ -276,6 +250,7 @@ fun LivingFocusTreeDial(
     Box(
         modifier = modifier
             .size(dialSize)
+            .graphicsLayer()
             .then(ringGestureModifier)
             .drawWithCache {
                 val minDim = min(size.width, size.height).coerceAtLeast(1f)
@@ -399,9 +374,10 @@ fun LivingFocusTreeDial(
                 onDrawBehind {
                     val smoothGrowth = smoothGrowthState.value
                     val smoothRing = smoothRingState.value
-                    val windPhase = windPhaseState.value
                     val dragging = isDraggingRingState.value
-                    val auraPulse = if (dragging) 1.0f else auraPulseState.value
+                    // Derive gentle organic breeze phase from progress state (zero idle 60fps wakeup loop)
+                    val windPhase = 0.42f + (smoothRing * 2f * PI.toFloat()) + (cycleNumber * 0.35f)
+                    val auraPulse = if (dragging) 1.0f else (0.88f + 0.10f * sin(smoothGrowth * PI.toFloat()))
 
                     // 1. Deep AMOLED Sanctuary Dome + Inner Glass Rim
                     drawCircle(
@@ -865,26 +841,44 @@ private fun DrawScope.drawLivingFocusTree3DCached(
                 )
             }
 
-            // Pass 4: Specular mint & subtle gold crown rim highlights
-            val highlightAlpha = 0.48f + 0.36f * ((growth - 0.45f) / 0.55f).coerceIn(0f, 1f)
+            // Pass 4: Specular mint & subtle gold crown rim highlights + Stage 4-5 Sanctuary Blossoms
+            val highlightAlpha = 0.50f + 0.38f * ((growth - 0.42f) / 0.58f).coerceIn(0f, 1f)
             for (i in 0 until anchorCount) {
                 val r = clusterBaseRadius * scratch.anchorScale[i]
-                val hlCenter = Offset(scratch.anchorX[i] - r * 0.26f, scratch.anchorY[i] - r * 0.30f)
+                val hlCenter = Offset(scratch.anchorX[i] - r * 0.25f, scratch.anchorY[i] - r * 0.28f)
                 drawCircle(
-                    color = MintHighlight.copy(alpha = 0.55f * highlightAlpha),
-                    radius = r * 0.44f,
+                    color = MintHighlight.copy(alpha = 0.58f * highlightAlpha),
+                    radius = r * 0.46f,
                     center = hlCenter
                 )
-                if (growth > 0.55f) {
-                    val crownGlowAlpha = ((growth - 0.55f) / 0.45f).coerceIn(0f, 1f)
+                if (growth > 0.52f) {
+                    val crownGlowAlpha = ((growth - 0.52f) / 0.48f).coerceIn(0f, 1f)
                     drawCircle(
                         color = if (i % 2 == 0) {
-                            MintSoftGlow.copy(alpha = 0.48f * crownGlowAlpha)
+                            MintSoftGlow.copy(alpha = 0.52f * crownGlowAlpha)
                         } else {
-                            WarmGoldCore.copy(alpha = 0.38f * crownGlowAlpha)
+                            WarmGoldCore.copy(alpha = 0.44f * crownGlowAlpha)
                         },
-                        radius = r * 0.26f,
-                        center = Offset(hlCenter.x - r * 0.06f, hlCenter.y - r * 0.06f)
+                        radius = r * 0.28f,
+                        center = Offset(hlCenter.x - r * 0.05f, hlCenter.y - r * 0.05f)
+                    )
+                }
+                // Stage 5 Fully Grown Luminous Golden-Emerald Crown Jewels
+                if (growth > 0.78f && (i % 2 == 0 || i == anchorCount - 1)) {
+                    val blossomAlpha = ((growth - 0.78f) / 0.22f).coerceIn(0f, 1f)
+                    val blossomCenter = Offset(
+                        scratch.anchorX[i] + (if (i % 3 == 0) r * 0.22f else -r * 0.18f),
+                        scratch.anchorY[i] - r * 0.12f
+                    )
+                    drawCircle(
+                        color = SubtleGold.copy(alpha = 0.36f * blossomAlpha),
+                        radius = r * 0.24f,
+                        center = blossomCenter
+                    )
+                    drawCircle(
+                        color = WarmGoldCore.copy(alpha = 0.92f * blossomAlpha),
+                        radius = r * 0.10f,
+                        center = blossomCenter
                     )
                 }
             }

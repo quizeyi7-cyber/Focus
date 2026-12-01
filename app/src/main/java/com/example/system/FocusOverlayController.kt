@@ -162,8 +162,13 @@ object FocusOverlayController {
     ): Boolean {
         val appContext = context.applicationContext
 
-        // Only skip when MainActivity is truly solo and focused with no floating/pop-up window on top
-        if (!isFloatingOrMultiWindow && isMainActivitySoloAndFocused()) {
+        val hasExplicitExternalBlockedPkg =
+            !blockedPackage.isNullOrBlank() &&
+                blockedPackage != appContext.packageName &&
+                blockedPackage != "task_removed"
+
+        // Only skip when MainActivity is truly solo and focused AND no explicit external app/floating event occurred
+        if (!isFloatingOrMultiWindow && !hasExplicitExternalBlockedPkg && isMainActivitySoloAndFocused()) {
             return false
         }
 
@@ -193,23 +198,33 @@ object FocusOverlayController {
             return false
         }
 
+        // If MainActivity is still resumed when another disallowed package fires an event,
+        // that app is opening as a Floating Window / Pop-up View / Split-Screen / Chat Bubble!
         val floatingDetected = isFloatingOrMultiWindow ||
+            (isMainActivityResumed && hasExplicitExternalBlockedPkg) ||
             (isMainActivityResumed && !hasMainActivityWindowFocus) ||
             (FocusGuardAccessibilityService.activeInstance?.hasDisallowedFloatingOrMultiWindowOnScreen() == true) ||
             (!blockedPackage.isNullOrBlank() && FocusLockStore.isFloatingBarOrMultiWindowPackage(blockedPackage))
 
-        if (!blockedPackage.isNullOrBlank() && blockedPackage != appContext.packageName) {
+        if (!blockedPackage.isNullOrBlank() &&
+            blockedPackage != appContext.packageName &&
+            blockedPackage != "floating_window_bypass" &&
+            blockedPackage != "external_home_leave" &&
+            blockedPackage != "task_removed" &&
+            blockedPackage != "pip_window"
+        ) {
             killDisallowedBackgroundProcess(appContext, blockedPackage)
         }
 
         ensureBalExemptionAnchor(appContext)
 
         val now = SystemClock.elapsedRealtime()
-        val throttleMs = if (floatingDetected) 240L else 200L
+        val throttleMs = if (floatingDetected) 140L else 180L
         val samePackageRecently =
-            blockedPackage != null &&
+            !floatingDetected &&
+                blockedPackage != null &&
                 blockedPackage == lastInterceptedPkg &&
-                (now - lastBringToFrontMs) < 320L
+                (now - lastBringToFrontMs) < 260L
 
         if (!samePackageRecently && (now - lastBringToFrontMs) >= throttleMs) {
             lastBringToFrontMs = now
@@ -219,20 +234,34 @@ object FocusOverlayController {
                 FocusGuardAccessibilityService.activeInstance?.dismissFloatingAndPopUpWindows(blockedPackage)
             }
 
+            performBackAction?.invoke()
+            performHomeAction?.invoke()
+
             if (!isMainActivityResumed || !hasMainActivityWindowFocus || floatingDetected) {
                 bringFocusToFront(appContext, forceFullscreen = floatingDetected)
-                scheduleBringToFrontRetry(appContext, forceFullscreen = floatingDetected)
+                scheduleBringToFrontRetry(
+                    context = appContext,
+                    forceFullscreen = floatingDetected,
+                    blockedPackage = blockedPackage
+                )
             }
         }
         return true
     }
 
     /**
-     * Full-screen re-anchoring brings Focus to the foreground without requiring background process termination permissions.
+     * Terminates background/floating processes for disallowed apps so OEM freeform/pop-up windows
+     * collapse immediately when Focus re-anchors to full screen.
      */
-    @Suppress("UNUSED_PARAMETER")
     fun killDisallowedBackgroundProcess(context: Context, pkg: String?) {
-        // Handled cleanly via full-screen Focus activity re-anchoring
+        if (pkg.isNullOrBlank() || pkg == context.packageName || pkg == "android" || pkg == "com.android.systemui") {
+            return
+        }
+        try {
+            val am = context.applicationContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            am?.killBackgroundProcesses(pkg)
+        } catch (_: Exception) {
+        }
     }
 
     /**
@@ -390,11 +419,15 @@ object FocusOverlayController {
      * Schedules at most 2 gentle follow-up checks in case the blocked app or floating window was mid-transition.
      * Aborts immediately as soon as [isMainActivitySoloAndFocused] is true.
      */
-    private fun scheduleBringToFrontRetry(context: Context, forceFullscreen: Boolean = false) {
+    private fun scheduleBringToFrontRetry(
+        context: Context,
+        forceFullscreen: Boolean = false,
+        blockedPackage: String? = null
+    ) {
         val appContext = context.applicationContext
         cancelPendingRetries()
 
-        val retryDelays = longArrayOf(160L, 380L)
+        val retryDelays = longArrayOf(125L, 290L)
         var step = 0
 
         val runnable = object : Runnable {
@@ -410,6 +443,12 @@ object FocusOverlayController {
                 ) {
                     bringToFrontRetryRunnable = null
                     return
+                }
+                if (forceFullscreen) {
+                    FocusGuardAccessibilityService.activeInstance?.dismissFloatingAndPopUpWindows(blockedPackage)
+                }
+                if (!blockedPackage.isNullOrBlank()) {
+                    killDisallowedBackgroundProcess(appContext, blockedPackage)
                 }
                 bringFocusToFront(appContext, forceFullscreen = forceFullscreen)
                 step++
@@ -431,13 +470,29 @@ object FocusOverlayController {
         val launchIntent = Intent(appContext, MainActivity::class.java).apply {
             action = Intent.ACTION_MAIN
             addCategory(Intent.CATEGORY_LAUNCHER)
+            if (forceFullscreen && PermissionHelper.isDefaultHomeLauncher(appContext)) {
+                addCategory(Intent.CATEGORY_HOME)
+            }
             addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
                     Intent.FLAG_ACTIVITY_SINGLE_TOP or
                     Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED or
                     Intent.FLAG_ACTIVITY_NO_ANIMATION
             )
+        }
+
+        val launchBundle = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            try {
+                android.app.ActivityOptions.makeBasic()
+                    .setLaunchBounds(android.graphics.Rect(0, 0, 0, 0))
+                    .toBundle()
+            } catch (_: Exception) {
+                null
+            }
+        } else {
+            null
         }
 
         // 1. Move existing task to front via ActivityManager
@@ -449,12 +504,16 @@ object FocusOverlayController {
         } catch (_: Exception) {
         }
 
-        // 2. Single clean startActivity call (prefer AccessibilityService context if available)
+        // 2. Clean startActivity call (prefer AccessibilityService context if available)
         var launched = false
         try {
             val a11yInstance = FocusGuardAccessibilityService.activeInstance
             if (a11yInstance != null) {
-                a11yInstance.startActivity(launchIntent)
+                if (launchBundle != null) {
+                    a11yInstance.startActivity(launchIntent, launchBundle)
+                } else {
+                    a11yInstance.startActivity(launchIntent)
+                }
                 launched = true
             }
         } catch (_: Exception) {
@@ -462,7 +521,11 @@ object FocusOverlayController {
 
         if (!launched) {
             try {
-                appContext.startActivity(launchIntent)
+                if (launchBundle != null) {
+                    appContext.startActivity(launchIntent, launchBundle)
+                } else {
+                    appContext.startActivity(launchIntent)
+                }
                 launched = true
             } catch (_: Exception) {
             }

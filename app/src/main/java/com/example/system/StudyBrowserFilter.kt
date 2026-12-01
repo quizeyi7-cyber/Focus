@@ -15,29 +15,77 @@ sealed class StudyUrlVerdict {
 }
 
 /**
- * Fast, zero-lag Study-Only Web Filter powered exclusively by Google Search (with SafeSearch enforced):
- * 1. Default homepage and sole search engine is Google Search (`https://www.google.com/?safe=active`).
- * 2. Strictly blocks all non-Google search engines (Bing, DuckDuckGo, Yahoo, Yandex, Baidu, Brave Search, etc.).
- * 3. Strictly blocks all Adult, Porn, NSFW, Erotic, Cam, Dating, and Gambling websites and search queries.
- * 4. Strictly blocks all Gaming, Online Games, Game Portals, Esports, and Game Store websites and search queries.
- * 5. Strictly blocks all Social Media, Video/Movie/Anime/Music Streaming, Shopping, Memes, Chat, and distracting websites.
- * 6. Allows Google Search (`safe=active`) and legitimate study, academic, educational, coding, science, and reference websites.
+ * Hardware-optimized, O(1) DNS-Level Study Web Filter powered exclusively by Google Search (`safe=active`):
+ *
+ * 1. Hierarchical DNS Suffix & Subdomain Engine:
+ *    Walks every domain label from root TLD to deepest subdomain in O(1) HashSet time, blocking
+ *    all root domains, wildcard subdomains (`*.youtube.com`, `*.poki.com`, `*.pornhub.com`), and CDN hosts.
+ * 2. Anti-Bypass DNS Guard:
+ *    Blocks raw IPv4/IPv6 address literals, web proxies (`translate.goog`, `croxyproxy.com`, `proxysite.com`),
+ *    cached snapshots (`webcache.googleusercontent.com`, `archive.ph`), and URL shorteners (`bit.ly`, `tinyurl.com`).
+ * 3. Only Google Search Allowed:
+ *    Blocks all non-Google search engines (`bing.com`, `duckduckgo.com`, `yahoo.com`, `yandex.com`, `baidu.com`, `brave.com`, etc.).
+ * 4. Comprehensive Category Blocking:
+ *    Blocks all Adult/NSFW/Gambling/Dating, Gaming/Esports, Social Media/Chat, Video/Music/Anime Streaming,
+ *    Shopping, Sports/Entertainment, and Distracting Ad/Pop-up networks at both the DNS host and query levels.
  */
 object StudyBrowserFilter {
 
     const val DEFAULT_HOME_URL = "https://www.google.com/?safe=active"
 
-    // Strictly blocked non-Google search engines (only Google Search is allowed)
-    private val NON_GOOGLE_SEARCH_ENGINES = setOf(
+    // 1. DNS Zone: Non-Google Search Engines (Only Google Search is allowed)
+    private val DNS_NON_GOOGLE_SEARCH_ENGINES = setOf(
         "bing.com", "yahoo.com", "search.yahoo.com", "duckduckgo.com", "ddg.gg",
-        "yandex.com", "yandex.ru", "baidu.com", "ask.com", "aol.com", "ecosia.org",
-        "brave.com", "search.brave.com", "qwant.com", "startpage.com", "searx.space",
-        "you.com", "perplexity.ai", "dogpile.com", "swisscows.com", "mojeek.com",
-        "kagi.com", "naver.com", "daum.net", "sogou.com", "so.com", "seznam.cz",
-        "rambler.ru", "mail.ru", "metacrawler.com", "webcrawler.com", "lycos.com"
+        "yandex.com", "yandex.ru", "ya.ru", "baidu.com", "ask.com", "aol.com",
+        "ecosia.org", "brave.com", "search.brave.com", "qwant.com", "startpage.com",
+        "searx.space", "searxng.org", "you.com", "perplexity.ai", "dogpile.com",
+        "swisscows.com", "mojeek.com", "kagi.com", "naver.com", "daum.net",
+        "sogou.com", "so.com", "seznam.cz", "rambler.ru", "mail.ru",
+        "metacrawler.com", "webcrawler.com", "lycos.com", "excite.com", "yep.com"
     )
 
-    // Strictly blocked Adult, NSFW, Pornography, Gambling & Dating tokens (checked across host, path & query)
+    // 2. DNS Zone: Web Proxies, Translators, Archive Caches & URL Shorteners (Anti-DNS-Bypass)
+    private val DNS_PROXY_AND_BYPASS_DOMAINS = setOf(
+        "translate.goog", "translate.googleusercontent.com", "webcache.googleusercontent.com",
+        "croxyproxy.com", "croxyproxy.rocks", "croxy.network", "proxysite.com",
+        "hide.me", "hidemyass.com", "kproxy.com", "blockaway.net", "plainproxies.com",
+        "4everproxy.com", "vpnbook.com", "filterbypass.me", " proxium.com", "proxium.com",
+        "whoer.net", "hidester.com", "megaproxy.com", "zend2.com", "rammerhead.org",
+        "holyubofficial.net", "ultraviolet.network", "nebula.services", "interstellar.network",
+        "12ft.io", "archive.ph", "archive.is", "archive.today", "archive.md", "archive.vn",
+        "bit.ly", "tinyurl.com", "t.co", "cutt.ly", "rb.gy", "shorturl.at",
+        "is.gd", "v.gd", "ow.ly", "tiny.cc", "buff.ly", "rebrand.ly", "bl.ink"
+    )
+
+    // 3. DNS Zone: Adult, Pornography, NSFW, Cam, Dating & Gambling Domains + TLDs
+    private val ADULT_AND_GAMBLING_TLDS = setOf(
+        ".xxx", ".porn", ".sex", ".adult", ".cam", ".casino", ".bet", ".poker", ".dating", ".tube", ".webcam"
+    )
+
+    private val DNS_ADULT_AND_GAMBLING_DOMAINS = setOf(
+        "pornhub.com", "phncdn.com", "xvideos.com", "xnxx.com", "xhamster.com", "xhcdn.com",
+        "redtube.com", "youporn.com", "tube8.com", "spankbang.com", "eporner.com", "hqporner.com",
+        "brazzers.com", "realitykings.com", "naughtyamerica.com", "bangbros.com", "vixen.com",
+        "tushy.com", "blacked.com", "deeper.com", "teamSkeet.com", "teamskeet.com",
+        "onlyfans.com", "fansly.com", "manyvids.com", "loyalfans.com", "patreon.com/adult",
+        "chaturbate.com", "stripchat.com", "livejasmin.com", "cam4.com", "bongacams.com",
+        "camsoda.com", "myfreecams.com", "flirt4free.com", "imlive.com", "jerkmate.com",
+        "hentaihaven.xxx", "nhentai.net", "hanime.tv", "rule34.xxx", "rule34.paheal.net",
+        "e621.net", "gelbooru.com", "danbooru.donmai.us", "fakku.net", "hitomi.la",
+        "tsumino.com", "pururin.to", "hentai2read.com", "simply-hentai.com",
+        "erome.com", "motherless.com", "beeg.com", "txxx.com", "tnaflix.com", "fuq.com",
+        "thumbzilla.com", "daftsex.com", "javhd.com", "javmost.com", "javguru.com",
+        "missav.com", "supjav.com", "literotica.com", "asstr.org", "sexstories.com",
+        "fetlife.com", "adultfriendfinder.com", "ashleymadison.com", "seeking.com",
+        "tinder.com", "gotinder.com", "bumble.com", "hinge.co", "badoo.com", "grindr.com",
+        "okcupid.com", "pof.com", "plentyoffish.com", "match.com", "eharmony.com", "zoosk.com",
+        "bet365.com", "1xbet.com", "betway.com", "draftkings.com", "fanduel.com",
+        "pokerstars.com", "stake.com", "roobet.com", "bovada.lv", "betfair.com",
+        "888casino.com", "williamhill.com", "ladbrokes.com", "bwin.com", "unibet.com",
+        "betmgm.com", "caesars.com", "wynnbet.com", "pointsbet.com", "betrivers.com",
+        "polybet.com", "polymarket.com", "kalshi.com", "playboy.com", "penthouse.com"
+    )
+
     private val ADULT_AND_GAMBLING_KEYWORDS = setOf(
         "porn", "xxx", "sex", "nsfw", "xvideos", "xnxx", "pornhub", "xhamster",
         "redtube", "youporn", "tube8", "spankbang", "eporner", "hqporner", "brazzers",
@@ -52,11 +100,34 @@ object StudyBrowserFilter {
         "roobet", "bovada", "betfair", "888casino", "stripclub", "playboy", "penthouse"
     )
 
-    private val ADULT_AND_GAMBLING_TLDS = setOf(
-        ".xxx", ".porn", ".sex", ".adult", ".cam", ".casino", ".bet", ".poker", ".dating"
+    // 4. DNS Zone: Gaming, Game Portals, Cloud Gaming, Unblocked Games & Esports Domains + Keywords
+    private val DNS_GAMING_DOMAINS = setOf(
+        "roblox.com", "rbxcdn.com", "poki.com", "poki-gdn.com", "crazygames.com",
+        "coolmathgames.com", "miniclip.com", "y8.com", "friv.com", "kongregate.com",
+        "armorgames.com", "newgrounds.com", "addictinggames.com", "agame.com", "kizi.com",
+        "lagged.com", "gamedistribution.com", "gamepix.com", "silvergames.com", "kbhgames.com",
+        "twoplayergames.org", "playhop.com", "itch.io", "gamejolt.com",
+        "steampowered.com", "steamcommunity.com", "steamstatic.com", "steamdb.info",
+        "epicgames.com", "unrealengine.com", "gog.com", "humblebundle.com", "greenmangaming.com",
+        "battle.net", "blizzard.com", "riotgames.com", "leagueoflegends.com", "valorant.com",
+        "fortnite.com", "minecraft.net", "mojang.com", "curseforge.com", "modrinth.com",
+        "aternos.org", "aternos.me", "minehut.com", "hypixel.net", "planetminecraft.com",
+        "ea.com", "origin.com", "ubisoft.com", "rockstargames.com", "bethesda.net",
+        "playstation.com", "xbox.com", "nintendo.com", "hoyoverse.com", "genshinimpact.com",
+        "mihoyo.com", "pubg.com", "krafton.com", "garena.com", "callofduty.com",
+        "activision.com", "dota2.com", "counter-strike.net", "supercell.com", "zynga.com",
+        "king.com", "agar.io", "slither.io", "krunker.io", "shellshock.io", "diep.io",
+        "paper-io.com", "1v1.lol", "ev.io", "voxiom.io", "territorial.io", "zombsroyale.io",
+        "moomoo.io", "surviv.io", "deeeep.io", "mope.io", "wings.io", "hole-io.com",
+        "skribbl.io", "garticphone.com", "gartic.io", "wordle.at", "neal.fun",
+        "now.gg", "geforcenow.com", "boosteroid.com", "shadow.tech",
+        "ign.com", "gamespot.com", "kotaku.com", "polygon.com", "pcgamer.com",
+        "eurogamer.net", "rockpapershotgun.com", "destructoid.com", "gamefaqs.gamespot.com",
+        "GamesRadar.com", "gamesradar.com", "dexerto.com", "thegamer.com", "gamerant.com",
+        "nexusmods.com", "speedrun.com", "hltv.org", "liquipedia.net", "op.gg", "u.gg",
+        "mobalytics.gg", "tracker.gg", "dotabuff.com", "futbin.com", "chess.com", "lichess.org"
     )
 
-    // Strictly blocked Gaming, Game Portals, Cloud Gaming & Esports tokens/domains
     private val GAMING_KEYWORDS = setOf(
         "roblox", "poki", "crazygames", "coolmathgames", "miniclip", "y8.com", "friv",
         "kongregate", "armorgames", "newgrounds", "addictinggames", "agame", "kizi",
@@ -74,39 +145,60 @@ object StudyBrowserFilter {
         "futbin", "chess.com", "lichess.org", "unblockedgames", "tyronegames"
     )
 
-    // Strictly blocked Social Media, Streaming, Entertainment, Chat, Memes, Sports & Shopping domains
-    private val SOCIAL_AND_ENTERTAINMENT_DOMAINS = setOf(
-        "youtube.com", "youtu.be", "youtube-nocookie.com", "tiktok.com", "instagram.com",
-        "facebook.com", "fb.com", "messenger.com", "twitter.com", "x.com", "threads.net",
-        "snapchat.com", "pinterest.com", "reddit.com", "old.reddit.com", "tumblr.com",
-        "discord.com", "discord.gg", "discordapp.com", "twitch.tv", "kick.com",
-        "netflix.com", "primevideo.com", "disneyplus.com", "hulu.com", "hbomax.com",
-        "max.com", "peacocktv.com", "paramountplus.com", "apple.com/tv", "tv.apple.com",
-        "crunchyroll.com", "funimation.com", "9anime.to", "hianime.to", "aniwave.to",
-        "zoro.to", "gogoanime", "kissasian", "dramacool", "fmovies", "123movies",
-        "soap2day", "putlocker", "hurawatch", "sflix", "myflixer", "lookmovie",
-        "yts.mx", "thepiratebay", "1337x.to", "rarbg", "nyaa.si",
-        "mangadex.org", "mangakakalot", "manganato", "webtoons.com", "tapas.io",
-        "vimeo.com", "dailymotion.com", "bilibili.com", "rumble.com", "odysee.com",
-        "spotify.com", "open.spotify.com", "soundcloud.com", "pandora.com", "deezer.com",
-        "music.apple.com", "music.youtube.com", "tidal.com", "gaana.com", "jiosaavn.com",
-        "wynk.in", "hungama.com", "last.fm", "genius.com",
+    // 5. DNS Zone: Social Media, Video/Music/Anime Streaming, Chat, Memes, Sports, Shopping & Ad Networks
+    private val DNS_SOCIAL_AND_ENTERTAINMENT_DOMAINS = setOf(
+        // Video & Short-Video Platforms + CDNs
+        "youtube.com", "youtu.be", "youtube-nocookie.com", "ytimg.com", "googlevideo.com",
+        "tiktok.com", "tiktokv.com", "tiktokcdn.com", "musical.ly",
+        "instagram.com", "cdninstagram.com", "ig.me",
+        "facebook.com", "fb.com", "fb.watch", "fbcdn.net", "messenger.com",
+        "twitter.com", "x.com", "twimg.com", "threads.net",
+        "snapchat.com", "sc-cdn.net", "pinterest.com", "pinimg.com", "pin.it",
+        "reddit.com", "old.reddit.com", "redd.it", "redditmedia.com", "redditstatic.com",
+        "tumblr.com", "quora.com", "4chan.org", "4channel.org", "8kun.top",
+        "discord.com", "discord.gg", "discordapp.com", "discordapp.net",
+        "twitch.tv", "ttvnw.net", "jtvnw.net", "kick.com",
+        // Movies, TV & Anime Streaming + Torrents
+        "netflix.com", "nflxvideo.net", "nflxext.com", "primevideo.com", "disneyplus.com",
+        "hulu.com", "hbomax.com", "max.com", "peacocktv.com", "paramountplus.com",
+        "tv.apple.com", "crunchyroll.com", "funimation.com", "hidive.com",
+        "9anime.to", "hianime.to", "aniwave.to", "zoro.to", "gogoanime.hu", "gogoanime3.co",
+        "animepahe.ru", "nyaa.si", "kissasian.lu", "dramacool.pa",
+        "fmovies.to", "123movies.com", "soap2day.to", "putlocker.pe", "hurawatch.cc",
+        "sflix.to", "myflixer.to", "lookmovie2.to", "yts.mx", "thepiratebay.org",
+        "1337x.to", "rarbg.to", "torrentgalaxy.to",
+        "mangadex.org", "mangakakalot.com", "manganato.com", "webtoons.com", "tapas.io",
+        "vimeo.com", "dailymotion.com", "bilibili.com", "bilibili.tv", "rumble.com", "odysee.com",
+        // Music & Audio Streaming
+        "spotify.com", "open.spotify.com", "scdn.co", "soundcloud.com", "sndcdn.com",
+        "pandora.com", "deezer.com", "music.apple.com", "music.youtube.com", "tidal.com",
+        "gaana.com", "jiosaavn.com", "wynk.in", "hungama.com", "last.fm", "genius.com",
+        // Memes, Gossip & Pop Culture
         "9gag.com", "imgur.com", "giphy.com", "tenor.com", "knowyourmeme.com",
         "buzzfeed.com", "boredpanda.com", "theonion.com", "tmz.com", "perezhilton.com",
         "eonline.com", "people.com", "usmagazine.com", "cosmopolitan.com", "gq.com",
         "vogue.com", "vanityfair.com", "rollingstone.com", "pitchfork.com",
         "imdb.com", "rottentomatoes.com", "metacritic.com", "letterboxd.com", "boxofficemojo.com",
+        // Sports & Live Scores
         "espn.com", "espncricinfo.com", "cricbuzz.com", "bleacherreport.com", "goal.com",
         "skysports.com", "cbssports.com", "nbcsports.com", "nba.com", "nfl.com",
-        "mlb.com", "fifa.com", "uefa.com", "iplt20.com", "flashscore.com", "sofascore.com",
-        "amazon.com", "amazon.in", "amazon.co.uk", "ebay.com", "aliexpress.com",
-        "temu.com", "shein.com", "flipkart.com", "myntra.com", "ajio.com", "meesho.com",
-        "walmart.com", "target.com", "bestbuy.com", "etsy.com", "wish.com", "lazada.com",
-        "shopee.com", "mercadolibre.com", "craigslist.org",
-        "whatsapp.com", "web.whatsapp.com", "telegram.org", "web.telegram.org",
+        "mlb.com", "nhl.com", "fifa.com", "uefa.com", "iplt20.com", "flashscore.com",
+        "sofascore.com", "livescore.com", "onefootball.com", "transfermarkt.com",
+        // E-Commerce & Shopping
+        "amazon.com", "amazon.in", "amazon.co.uk", "amazon.de", "amazon.ca", "amzn.to",
+        "ebay.com", "aliexpress.com", "alibaba.com", "temu.com", "shein.com",
+        "flipkart.com", "myntra.com", "ajio.com", "meesho.com", "nykaa.com",
+        "walmart.com", "target.com", "bestbuy.com", "etsy.com", "wish.com",
+        "lazada.com", "shopee.com", "mercadolibre.com", "craigslist.org", "ikea.com",
+        // Instant Messaging & Social Chat
+        "whatsapp.com", "web.whatsapp.com", "telegram.org", "web.telegram.org", "t.me",
         "signal.org", "wechat.com", "line.me", "viber.com", "kik.com", "omegle.com",
         "monkey.app", "chatroulette.com", "emeraldchat.com", "mastodon.social", "bsky.app",
-        "vk.com", "ok.ru", "weibo.com", "douyin.com", "xiaohongshu.com"
+        "vk.com", "ok.ru", "weibo.com", "douyin.com", "xiaohongshu.com",
+        // Distracting Ad / Pop-up DNS Networks
+        "doubleclick.net", "googlesyndication.com", "googleadservices.com",
+        "adnxs.com", "taboola.com", "outbrain.com", "popads.net", "popcash.net",
+        "propellerads.com", "exoclick.com", "juicyads.com", "trafficjunky.com"
     )
 
     // Blocked search phrases in Google Search queries
@@ -159,11 +251,6 @@ object StudyBrowserFilter {
         "com.cloudmosa.puffinFree"
     )
 
-    /**
-     * Returns true if [packageName] is an external web browser app (Chrome, Firefox, Samsung Internet,
-     * Opera, Brave, Edge, Mi Browser, DuckDuckGo, etc.). External browsers are always blocked so all
-     * web study goes through Focus's built-in Study Browser filter.
-     */
     fun isExternalBrowserPackage(packageName: String, label: String = ""): Boolean {
         if (packageName.isBlank()) return false
         if (EXTERNAL_BROWSER_PACKAGES.contains(packageName)) return true
@@ -188,10 +275,7 @@ object StudyBrowserFilter {
     }
 
     /**
-     * Evaluates a user-entered URL or search query:
-     * - If the user entered a search query, verifies it has no Adult, Gambling, Gaming, or
-     *   Distracting Entertainment keywords and routes it directly to Google Search with SafeSearch (`safe=active`).
-     * - If the user entered a URL, verifies the domain and path against the strict Study-Only filter.
+     * Evaluates a user-entered URL or search query in the Chrome-style omnibox.
      */
     fun evaluateInputOrUrl(rawInput: String): StudyUrlVerdict {
         val trimmed = rawInput.trim()
@@ -206,9 +290,9 @@ object StudyBrowserFilter {
         if (matchedAdult != null) {
             return StudyUrlVerdict.Blocked(
                 originalInput = trimmed,
-                host = extractHostFast(trimmed).ifBlank { "Blocked Search" },
+                host = extractHostFast(trimmed).ifBlank { "DNS Filter" },
                 category = "Adult Content Blocked",
-                reason = "Adult, NSFW, dating, and gambling content ($matchedAdult) is blocked."
+                reason = "DNS Filter blocked adult, NSFW, dating, or gambling content ($matchedAdult)."
             )
         }
 
@@ -217,9 +301,9 @@ object StudyBrowserFilter {
         if (matchedGaming != null) {
             return StudyUrlVerdict.Blocked(
                 originalInput = trimmed,
-                host = extractHostFast(trimmed).ifBlank { "Gaming Blocked" },
+                host = extractHostFast(trimmed).ifBlank { "DNS Filter" },
                 category = "Gaming Blocked",
-                reason = "Gaming sites and game searches ($matchedGaming) are blocked during Focus Mode."
+                reason = "DNS Filter blocked gaming sites and game searches ($matchedGaming) during Focus Mode."
             )
         }
 
@@ -257,7 +341,8 @@ object StudyBrowserFilter {
     }
 
     /**
-     * Evaluates a target URL during WebView navigation.
+     * Evaluates a target URL at the DNS hostname & HTTP request layer (`shouldInterceptRequest`,
+     * `shouldOverrideUrlLoading`, and `onPageStarted`).
      */
     fun evaluateNavigationUrl(url: String, isSubResource: Boolean = false): StudyUrlVerdict {
         val trimmed = url.trim()
@@ -297,46 +382,68 @@ object StudyBrowserFilter {
             trimmed
         }
 
-        val fullHost = uri.host?.lowercase(Locale.US) ?: ""
-        val rawHost = fullHost.removePrefix("www.").removePrefix("m.")
+        val fullHost = uri.host?.lowercase(Locale.US)?.trimEnd('.') ?: ""
+        val rawHost = fullHost.removePrefix("www.").removePrefix("m.").removePrefix("mobile.")
         if (rawHost.isBlank()) {
             return StudyUrlVerdict.Blocked(
                 originalInput = trimmed,
                 host = "Unknown Host",
                 category = "Invalid Website",
-                reason = "Unable to verify website hostname."
+                reason = "Unable to verify website DNS hostname."
             )
         }
 
-        // For sub-resources (CSS, JS, images, fonts, XHR, iframes), block if the sub-resource host
-        // is an adult, gaming, social/streaming, or non-Google search engine domain.
+        // DNS Rule 0: Block raw IPv4 and IPv6 literal addresses so DNS domain filtering cannot be bypassed
+        if (isIpAddressLiteral(rawHost)) {
+            return StudyUrlVerdict.Blocked(
+                originalInput = trimmed,
+                host = rawHost,
+                category = "Direct IP Address Blocked",
+                reason = "DNS Filter blocks direct IP connections ($rawHost) to prevent domain filter bypass."
+            )
+        }
+
+        // DNS Rule 1: Fast hierarchical DNS suffix check across all blocked DNS zones
+        val dnsVerdict = evaluateDnsHostname(rawHost, trimmed)
+        if (dnsVerdict != null) {
+            return dnsVerdict
+        }
+
+        // For sub-resources (CSS, JS, images, fonts, XHR, iframes), also check keyword matches on the host
         if (isSubResource) {
-            if (ADULT_AND_GAMBLING_TLDS.any { rawHost.endsWith(it) } ||
-                matchesDomainSet(rawHost, SOCIAL_AND_ENTERTAINMENT_DOMAINS) ||
-                matchesDomainSet(rawHost, NON_GOOGLE_SEARCH_ENGINES) ||
-                findMatchingKeyword(rawHost, ADULT_AND_GAMBLING_KEYWORDS) != null ||
+            if (findMatchingKeyword(rawHost, ADULT_AND_GAMBLING_KEYWORDS) != null ||
                 findMatchingKeyword(rawHost, GAMING_KEYWORDS) != null
             ) {
                 return StudyUrlVerdict.Blocked(
                     originalInput = trimmed,
                     host = rawHost,
-                    category = "Blocked Content",
-                    reason = "Distracting or restricted content is blocked."
+                    category = "DNS Blocked Resource",
+                    reason = "DNS Filter blocked distracting or restricted embedded resource ($rawHost)."
                 )
             }
             return StudyUrlVerdict.Allowed(trimmed, rawHost)
         }
 
-        // 1. Handle Google Search & Google redirect links (e.g. https://www.google.com/url?q=...)
+        // 2. Handle Google Search & Google redirect links (e.g. https://www.google.com/url?q=...)
         if (isGoogleHost(rawHost)) {
             val path = uri.path?.lowercase(Locale.US) ?: ""
 
-            // Unwrap Google redirect URLs (/url?q=..., /url?url=..., /imgres?imgurl=...) so we inspect the true destination site!
-            if (path == "/url" || path.startsWith("/url/") || path.startsWith("/imgres")) {
+            // Block Google cache / translate proxy paths
+            if (path.startsWith("/translate") || path.contains("webcache")) {
+                val targetParam = uri.getQueryParameter("u") ?: uri.getQueryParameter("q")
+                if (!targetParam.isNullOrBlank()) {
+                    return evaluateNavigationUrl(targetParam, isSubResource = false)
+                }
+            }
+
+            // Unwrap Google redirect URLs (/url?q=..., /url?url=..., /imgres?imgurl=...) so we inspect the true destination DNS host!
+            if (path == "/url" || path.startsWith("/url/") || path.startsWith("/imgres") || path.startsWith("/aclk")) {
                 val targetParam = uri.getQueryParameter("q")
                     ?: uri.getQueryParameter("url")
+                    ?: uri.getQueryParameter("adurl")
                     ?: uri.getQueryParameter("imgrefurl")
                     ?: uri.getQueryParameter("imgurl")
+                    ?: uri.getQueryParameter("dest")
                 if (!targetParam.isNullOrBlank() &&
                     (targetParam.startsWith("http://", ignoreCase = true) ||
                         targetParam.startsWith("https://", ignoreCase = true))
@@ -401,58 +508,118 @@ object StudyBrowserFilter {
 
         val hostAndPathLower = (rawHost + (uri.path ?: "")).lowercase(Locale.US)
 
-        // 2. Block Adult / NSFW / Gambling TLDs, domains & paths
-        if (ADULT_AND_GAMBLING_TLDS.any { rawHost.endsWith(it) }) {
-            return StudyUrlVerdict.Blocked(
-                originalInput = trimmed,
-                host = rawHost,
-                category = "Adult Site Blocked",
-                reason = "Adult, NSFW, dating, and gambling websites ($rawHost) are blocked."
-            )
-        }
+        // 3. Block Adult / NSFW / Gambling keywords in host or path
         val adultMatch = findMatchingKeyword(hostAndPathLower, ADULT_AND_GAMBLING_KEYWORDS)
         if (adultMatch != null) {
             return StudyUrlVerdict.Blocked(
                 originalInput = trimmed,
                 host = rawHost,
-                category = "Adult Site Blocked",
-                reason = "Adult, NSFW, dating, and gambling content ($rawHost) is blocked."
+                category = "Adult Site Blocked (DNS Shield)",
+                reason = "DNS Filter blocked adult, NSFW, dating, or gambling content ($rawHost)."
             )
         }
 
-        // 3. Block Gaming domains & keywords
+        // 4. Block Gaming keywords in host or path
         val gamingMatch = findMatchingKeyword(hostAndPathLower, GAMING_KEYWORDS)
         if (gamingMatch != null) {
             return StudyUrlVerdict.Blocked(
                 originalInput = trimmed,
                 host = rawHost,
-                category = "Gaming Site Blocked",
-                reason = "Gaming websites and online games ($rawHost) are blocked during Focus Mode."
+                category = "Gaming Site Blocked (DNS Shield)",
+                reason = "DNS Filter blocked gaming website or online game ($rawHost) during Focus Mode."
             )
         }
 
-        // 4. Block Social Media, Video/Movie/Music Streaming, Chat, Memes, Sports & Shopping domains
-        if (matchesDomainSet(rawHost, SOCIAL_AND_ENTERTAINMENT_DOMAINS)) {
-            return StudyUrlVerdict.Blocked(
-                originalInput = trimmed,
-                host = rawHost,
-                category = "Distracting Site Blocked",
-                reason = "Social media, video streaming, shopping, and entertainment sites ($rawHost) are blocked."
-            )
-        }
-
-        // 5. Block other search engines so only Google Search (with enforced SafeSearch) is used
-        if (matchesDomainSet(rawHost, NON_GOOGLE_SEARCH_ENGINES)) {
-            return StudyUrlVerdict.Blocked(
-                originalInput = trimmed,
-                host = rawHost,
-                category = "Only Google Search Allowed",
-                reason = "Only Google Search is enabled in Focus Mode."
-            )
-        }
-
-        // 6. Passed all Adult, Gaming, Social, Streaming, Shopping & Distraction filters -> Allowed HTTPS study page
+        // 5. Passed all DNS & content filters -> Allowed HTTPS study page
         return StudyUrlVerdict.Allowed(httpsUrl, rawHost)
+    }
+
+    /**
+     * Hierarchical O(1) DNS hostname evaluator:
+     * Walks every domain suffix of [rawHost] (e.g., `a.b.youtube.com` -> `a.b.youtube.com`, `b.youtube.com`, `youtube.com`)
+     * against our pre-indexed DNS block sets.
+     */
+    private fun evaluateDnsHostname(rawHost: String, originalUrl: String): StudyUrlVerdict.Blocked? {
+        if (ADULT_AND_GAMBLING_TLDS.any { rawHost.endsWith(it) }) {
+            return StudyUrlVerdict.Blocked(
+                originalInput = originalUrl,
+                host = rawHost,
+                category = "Adult Domain Blocked (DNS Shield)",
+                reason = "DNS Filter blocked restricted top-level domain ($rawHost)."
+            )
+        }
+
+        var cursor = rawHost
+        while (cursor.isNotEmpty()) {
+            if (DNS_ADULT_AND_GAMBLING_DOMAINS.contains(cursor)) {
+                return StudyUrlVerdict.Blocked(
+                    originalInput = originalUrl,
+                    host = rawHost,
+                    category = "Adult Site Blocked (DNS Shield)",
+                    reason = "DNS Filter blocked adult, dating, or gambling domain ($rawHost)."
+                )
+            }
+            if (DNS_GAMING_DOMAINS.contains(cursor)) {
+                return StudyUrlVerdict.Blocked(
+                    originalInput = originalUrl,
+                    host = rawHost,
+                    category = "Gaming Site Blocked (DNS Shield)",
+                    reason = "DNS Filter blocked gaming domain ($rawHost) during Focus Mode."
+                )
+            }
+            if (DNS_SOCIAL_AND_ENTERTAINMENT_DOMAINS.contains(cursor)) {
+                return StudyUrlVerdict.Blocked(
+                    originalInput = originalUrl,
+                    host = rawHost,
+                    category = "Distracting Site Blocked (DNS Shield)",
+                    reason = "DNS Filter blocked social media, streaming, or shopping domain ($rawHost)."
+                )
+            }
+            if (DNS_NON_GOOGLE_SEARCH_ENGINES.contains(cursor)) {
+                return StudyUrlVerdict.Blocked(
+                    originalInput = originalUrl,
+                    host = rawHost,
+                    category = "Only Google Search Allowed",
+                    reason = "DNS Filter blocked $rawHost. Only Google SafeSearch is enabled in Focus Mode."
+                )
+            }
+            if (DNS_PROXY_AND_BYPASS_DOMAINS.contains(cursor)) {
+                return StudyUrlVerdict.Blocked(
+                    originalInput = originalUrl,
+                    host = rawHost,
+                    category = "Proxy & Bypass Blocked (DNS Shield)",
+                    reason = "DNS Filter blocked web proxy, cache, or shortener ($rawHost)."
+                )
+            }
+
+            val dotIndex = cursor.indexOf('.')
+            if (dotIndex < 0) break
+            cursor = cursor.substring(dotIndex + 1)
+        }
+        return null
+    }
+
+    private fun isIpAddressLiteral(host: String): Boolean {
+        if (host.startsWith("[") || host.contains(":")) return true
+        // Fast IPv4 check: all characters are digits or dots and ends with a digit
+        var hasDigit = false
+        var dotCount = 0
+        for (ch in host) {
+            when {
+                ch in '0'..'9' -> hasDigit = true
+                ch == '.' -> dotCount++
+                else -> return false
+            }
+        }
+        return hasDigit && dotCount == 3
+    }
+
+    /**
+     * Fast DNS-level check for WebView subresource requests (iframes, scripts, XHR, media).
+     * Returns true ONLY if the URL's DNS hostname and path pass the study filter.
+     */
+    fun shouldAllowSubresourceRequest(url: String): Boolean {
+        return evaluateNavigationUrl(url) is StudyUrlVerdict.Allowed
     }
 
     /**
@@ -481,6 +648,12 @@ object StudyBrowserFilter {
     }
 
     private fun isGoogleHost(rawHost: String): Boolean {
+        if (rawHost == "translate.goog" || rawHost.endsWith(".translate.goog") ||
+            rawHost == "translate.googleusercontent.com" ||
+            rawHost == "webcache.googleusercontent.com"
+        ) {
+            return false
+        }
         return rawHost == "google.com" ||
             rawHost.endsWith(".google.com") ||
             rawHost.startsWith("google.co.") ||
@@ -493,17 +666,6 @@ object StudyBrowserFilter {
             rawHost.endsWith(".googleapis.com") ||
             rawHost == "googleusercontent.com" ||
             rawHost.endsWith(".googleusercontent.com")
-    }
-
-    private fun matchesDomainSet(host: String, domainSet: Set<String>): Boolean {
-        if (domainSet.contains(host)) return true
-        for (domain in domainSet) {
-            val cleanDomain = domain.lowercase(Locale.US)
-            if (host == cleanDomain || host.endsWith(".$cleanDomain")) {
-                return true
-            }
-        }
-        return false
     }
 
     private fun findMatchingKeyword(lowerText: String, keywords: Set<String>): String? {

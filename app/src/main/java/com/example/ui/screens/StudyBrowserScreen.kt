@@ -453,6 +453,9 @@ fun StudyBrowserScreen(
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                                 ViewGroup.LayoutParams.MATCH_PARENT
                             )
+                            setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
+                            isFocusable = true
+                            isFocusableInTouchMode = true
                             settings.apply {
                                 javaScriptEnabled = true
                                 domStorageEnabled = true
@@ -520,6 +523,9 @@ fun StudyBrowserScreen(
                                         return WebResourceResponse(
                                             "text/plain",
                                             "UTF-8",
+                                            403,
+                                            "Blocked by Focus DNS Shield",
+                                            mapOf("Cache-Control" to "no-store"),
                                             ByteArrayInputStream(ByteArray(0))
                                         )
                                     }

@@ -47,6 +47,12 @@ class FocusMonitorService : Service() {
     private var monitorJob: Job? = null
     private var lastBlockedNotifyMs = 0L
     private var lastNotifUpdateMs = 0L
+    private var lastNotifStageNum = -1
+    private var lastNotifShieldedTotal = -1
+    private var lastNotifMinuteBucket = -1L
+    private var cachedEndClockStartWallMs = -1L
+    private var cachedEndClockText = ""
+    private var cachedMainPendingIntent: PendingIntent? = null
     private var lastWatchdogArmMs = 0L
     private var lastKnownForegroundPkg: String? = null
     private var lastKnownForegroundAtMs = 0L
@@ -227,10 +233,31 @@ class FocusMonitorService : Service() {
                     continue
                 }
 
-                // Update live notification every 5s (or every 1s during the final 60s)
-                val notifInterval = if (snapshot.remainingMs <= 60_000L) 1_000L else 5_000L
-                if (now - lastNotifUpdateMs >= notifInterval) {
+                // Hardware-optimized notification cadence:
+                // Android's native countdown chronometer ticks every second on the SystemUI thread without IPC.
+                // We only push a Binder notify() update when the minute bucket, tree stage, or blocked counter changes.
+                val currentMinuteBucket = (snapshot.remainingMs / 60_000L)
+                val currentShieldedTotal = snapshot.blockedAppAttempts + snapshot.blockedNotifications
+                val elapsedMs = (snapshot.totalDurationMs - snapshot.remainingMs).coerceAtLeast(0L)
+                val elapsedFraction = (elapsedMs.toFloat() / snapshot.totalDurationMs.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
+                val currentStageNum = when {
+                    elapsedFraction < 0.15f -> 1
+                    elapsedFraction < 0.35f -> 2
+                    elapsedFraction < 0.60f -> 3
+                    elapsedFraction < 0.85f -> 4
+                    else -> 5
+                }
+                val needsNotifRefresh =
+                    (now - lastNotifUpdateMs >= 15_000L) ||
+                        currentMinuteBucket != lastNotifMinuteBucket ||
+                        currentStageNum != lastNotifStageNum ||
+                        currentShieldedTotal != lastNotifShieldedTotal
+
+                if (needsNotifRefresh) {
                     lastNotifUpdateMs = now
+                    lastNotifMinuteBucket = currentMinuteBucket
+                    lastNotifStageNum = currentStageNum
+                    lastNotifShieldedTotal = currentShieldedTotal
                     val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
                     nm?.notify(
                         NOTIFICATION_ID,
@@ -310,7 +337,8 @@ class FocusMonitorService : Service() {
             return
         }
 
-        val isFloatingOverFocus = FocusOverlayController.isMainActivityResumed
+        val isFloatingOverFocus = FocusOverlayController.isMainActivityResumed ||
+            (FocusGuardAccessibilityService.activeInstance?.hasDisallowedFloatingOrMultiWindowOnScreen() == true)
 
         // 2. Block OEM Floating Bars, Smart Sidebars, Edge Panels & Freeform Pop-up Managers
         if (FocusLockStore.isFloatingBarOrMultiWindowPackage(activePkg, detectedClass ?: "")) {
@@ -364,13 +392,16 @@ class FocusMonitorService : Service() {
         subtitle: String,
         isFloatingOrMultiWindow: Boolean = false
     ) {
-        if (!isFloatingOrMultiWindow && FocusOverlayController.isMainActivitySoloAndFocused()) return
+        val hasExplicitBlockedPkg = !blockedPackage.isNullOrBlank() && blockedPackage != packageName
+        if (!isFloatingOrMultiWindow && !hasExplicitBlockedPkg && FocusOverlayController.isMainActivitySoloAndFocused()) {
+            return
+        }
         val intercepted = FocusOverlayController.interceptDisallowedApp(
             context = this,
             blockedPackage = blockedPackage,
             title = title,
             subtitle = subtitle,
-            isFloatingOrMultiWindow = isFloatingOrMultiWindow
+            isFloatingOrMultiWindow = isFloatingOrMultiWindow || FocusOverlayController.isMainActivityResumed
         )
         if (intercepted) {
             lastBlockedNotifyMs = System.currentTimeMillis()
@@ -522,15 +553,17 @@ class FocusMonitorService : Service() {
     }
 
     private fun buildNotification(snapshot: com.example.data.ActiveSessionSnapshot): Notification {
-        val intent = Intent(this, MainActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val pi = cachedMainPendingIntent ?: run {
+            val intent = Intent(this, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            }
+            PendingIntent.getActivity(
+                this,
+                0,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            ).also { cachedMainPendingIntent = it }
         }
-        val pi = PendingIntent.getActivity(
-            this,
-            0,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
 
         val remainingMs = snapshot.remainingMs
         val taskTitle = snapshot.activeTaskTitle.ifBlank { "Deep Focus Session" }
@@ -563,9 +596,21 @@ class FocusMonitorService : Service() {
 
         val progressPermille = (elapsedFraction * 1000f).toInt().coerceIn(0, 1000)
         val formatted = formatDuration(remainingMs)
-        val expectedEndEpoch = System.currentTimeMillis() + remainingMs
-        val endClockText = java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault())
-            .format(java.util.Date(expectedEndEpoch))
+        val expectedEndEpoch = if (snapshot.startWallMs > 0L && snapshot.totalDurationMs > 0L) {
+            snapshot.startWallMs + snapshot.totalDurationMs
+        } else {
+            System.currentTimeMillis() + remainingMs
+        }
+        val endClockText = if (snapshot.startWallMs == cachedEndClockStartWallMs && cachedEndClockText.isNotEmpty()) {
+            cachedEndClockText
+        } else {
+            java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault())
+                .format(java.util.Date(expectedEndEpoch))
+                .also {
+                    cachedEndClockStartWallMs = snapshot.startWallMs
+                    cachedEndClockText = it
+                }
+        }
         val shieldedTotal = snapshot.blockedAppAttempts + snapshot.blockedNotifications
         val shieldSummary = if (shieldedTotal > 0) {
             "🛡️ $shieldedTotal distractions blocked"
@@ -577,9 +622,9 @@ class FocusMonitorService : Service() {
             .setSmallIcon(R.mipmap.ic_launcher)
             .setColor(0xFF10B981.toInt())
             .setColorized(false)
-            .setContentTitle("$stageEmoji $stageTitle ($percentDone%) • $formatted left")
-            .setContentText("$taskTitle • Ends $endClockText")
-            .setSubText("Stage $stageNum • $formatted")
+            .setContentTitle("$stageEmoji $stageTitle ($percentDone%) • $taskTitle")
+            .setContentText("$phaseLabel • Ends $endClockText")
+            .setSubText("Stage $stageNum")
             .setStyle(
                 NotificationCompat.BigTextStyle()
                     .setBigContentTitle("$stageEmoji Focus Tree: $stageTitle ($percentDone% Grown)")

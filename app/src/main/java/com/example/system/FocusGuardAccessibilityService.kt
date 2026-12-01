@@ -108,8 +108,8 @@ class FocusGuardAccessibilityService : AccessibilityService() {
                 info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
                     AccessibilityEvent.TYPE_WINDOWS_CHANGED
                 info.feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC
-                info.notificationTimeout = 120L
-                info.flags = AccessibilityServiceInfo.DEFAULT
+                info.notificationTimeout = 80L
+                info.flags = AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
             } else {
                 // Dormant low-power state: Android stops waking Focus while Focus mode is OFF
                 info.eventTypes = 0
@@ -425,15 +425,19 @@ class FocusGuardAccessibilityService : AccessibilityService() {
                 val winH = rect.height().coerceAtLeast(0)
                 if (winW > 16 && winH > 16) {
                     appWindowCount++
-                    if (winW < (screenW * 0.88f).toInt() || winH < (screenH * 0.78f).toInt()) {
+                    val isSubScreenFloatingBounds =
+                        winW < (screenW * 0.94f).toInt() ||
+                            winH < (screenH * 0.84f).toInt() ||
+                            rect.left > (screenW * 0.04f).toInt() ||
+                            rect.top > (screenH * 0.08f).toInt()
+                    if (isSubScreenFloatingBounds) {
                         detectedFloatingBounds = Rect(rect)
                     }
                 }
             }
         }
 
-        val hasViolation = hasSplitDivider || appWindowCount > 1 ||
-            (FocusOverlayController.isMainActivityResumed && detectedFloatingBounds != null)
+        val hasViolation = hasSplitDivider || appWindowCount > 1 || detectedFloatingBounds != null
         cachedHasDisallowedFloatingWindow = hasViolation
         return WindowScanResult(
             hasDisallowedWindow = hasViolation,
@@ -445,7 +449,7 @@ class FocusGuardAccessibilityService : AccessibilityService() {
 
     /**
      * Collapses OEM Floating Bars, Freeform Pop-up Windows, Chat Bubbles, PiP, and Split-Screen
-     * using standard global actions and full-screen re-anchoring (zero touch gesture injection).
+     * using standard global actions, background process termination, and full-screen re-anchoring.
      */
     fun dismissFloatingAndPopUpWindows(
         targetPkg: String? = null,
@@ -453,9 +457,10 @@ class FocusGuardAccessibilityService : AccessibilityService() {
         @Suppress("UNUSED_PARAMETER") floatingBounds: Rect? = null
     ) {
         val now = SystemClock.elapsedRealtime()
-        if (now - lastFloatingCollapseElapsedMs < 320L) return
+        if (now - lastFloatingCollapseElapsedMs < 180L) return
         lastFloatingCollapseElapsedMs = now
 
+        // 1. Dismiss any Notification Shade / Control Center / Floating Quick Panel
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             try {
                 performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
@@ -463,16 +468,35 @@ class FocusGuardAccessibilityService : AccessibilityService() {
             }
         }
 
-        if (!FocusOverlayController.hasMainActivityWindowFocus || hasSplitScreen) {
+        // 2. Send BACK to close the active freeform floating window, pop-up view, or chat bubble
+        if (!FocusOverlayController.hasMainActivityWindowFocus ||
+            hasSplitScreen ||
+            cachedHasDisallowedFloatingWindow ||
+            (!targetPkg.isNullOrBlank() && targetPkg != packageName)
+        ) {
             try {
                 performGlobalAction(GLOBAL_ACTION_BACK)
             } catch (_: Exception) {
             }
         }
 
-        if (hasSplitScreen || !FocusOverlayController.isMainActivityResumed || !FocusOverlayController.hasMainActivityWindowFocus) {
-            FocusOverlayController.bringFocusToFront(this, forceFullscreen = true)
+        // 3. When Focus is the active Default Home Launcher (or split-screen is active),
+        // GLOBAL_ACTION_HOME forces OEM window managers (OneUI, HyperOS/MIUI, ColorOS/Realme, Vivo)
+        // to collapse all floating/freeform/split-screen windows and return directly to Focus Home
+        if (hasSplitScreen || PermissionHelper.isDefaultHomeLauncher(this)) {
+            try {
+                performGlobalAction(GLOBAL_ACTION_HOME)
+            } catch (_: Exception) {
+            }
         }
+
+        // 4. Terminate the backgrounded floating app process so the floating surface is destroyed
+        if (!targetPkg.isNullOrBlank() && targetPkg != packageName) {
+            FocusOverlayController.killDisallowedBackgroundProcess(this, targetPkg)
+        }
+
+        // 5. Re-anchor Focus Sanctuary in full-screen bounds
+        FocusOverlayController.bringFocusToFront(this, forceFullscreen = true)
     }
 
     /**

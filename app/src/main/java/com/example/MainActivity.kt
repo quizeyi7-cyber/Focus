@@ -10,8 +10,19 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -421,13 +432,22 @@ private fun FocusAppRoot(
                         ) {
                             navItems.forEach { (tab, label, icons) ->
                                 val selected = uiState.selectedTab == tab
+                                val iconScale by animateFloatAsState(
+                                    targetValue = if (selected) 1.10f else 1.0f,
+                                    animationSpec = spring(
+                                        dampingRatio = 0.65f,
+                                        stiffness = Spring.StiffnessMedium
+                                    ),
+                                    label = "nav_rail_icon_scale"
+                                )
                                 NavigationRailItem(
                                     selected = selected,
                                     onClick = { viewModel.selectTab(tab) },
                                     icon = {
                                         Icon(
                                             imageVector = if (selected) icons.first else icons.second,
-                                            contentDescription = label
+                                            contentDescription = label,
+                                            modifier = Modifier.padding(vertical = 1.dp)
                                         )
                                     },
                                     label = {
@@ -551,10 +571,41 @@ private fun FocusAppTabContent(
     todaySessions: Int,
     viewModel: FocusViewModel
 ) {
-    Crossfade(
+    AnimatedContent(
         targetState = uiState.selectedTab,
-        animationSpec = tween(durationMillis = 180),
-        label = "focus_app_tab_crossfade"
+        transitionSpec = {
+            val forward = targetState.ordinal >= initialState.ordinal
+            val slideDirection = if (forward) 1 else -1
+            (slideInHorizontally(
+                animationSpec = spring(
+                    dampingRatio = 0.86f,
+                    stiffness = Spring.StiffnessMediumLow
+                ),
+                initialOffsetX = { fullWidth -> (fullWidth * 0.12f * slideDirection).toInt() }
+            ) + fadeIn(
+                animationSpec = tween(durationMillis = 190)
+            ) + scaleIn(
+                initialScale = 0.985f,
+                animationSpec = spring(
+                    dampingRatio = 0.86f,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            )).togetherWith(
+                slideOutHorizontally(
+                    animationSpec = spring(
+                        dampingRatio = 0.90f,
+                        stiffness = Spring.StiffnessMedium
+                    ),
+                    targetOffsetX = { fullWidth -> (-fullWidth * 0.08f * slideDirection).toInt() }
+                ) + fadeOut(
+                    animationSpec = tween(durationMillis = 140)
+                ) + scaleOut(
+                    targetScale = 0.985f,
+                    animationSpec = tween(durationMillis = 140)
+                )
+            ).using(SizeTransform(clip = false))
+        },
+        label = "focus_ios_spring_tab_transition"
     ) { tab ->
         when (tab) {
             MainTab.FOCUS -> FocusSanctuaryScreen(
@@ -610,9 +661,6 @@ private fun FocusAppTabContent(
                 onSetSuppressNotifications = viewModel::setSuppressNotifications,
                 onTogglePomodoro = viewModel::togglePomodoro,
                 onRefreshPermissions = viewModel::refreshPermissions,
-                onOpenReEnrollFace = { viewModel.setReEnrollFaceOpen(true) },
-                onCloseReEnrollFace = { viewModel.setReEnrollFaceOpen(false) },
-                onOwnerFaceReEnrolled = viewModel::onOwnerFaceEnrolled,
                 onDeactivateDeviceAdmin = viewModel::deactivateDeviceAdminForUninstall
             )
         }

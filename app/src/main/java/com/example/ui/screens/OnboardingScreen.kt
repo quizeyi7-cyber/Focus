@@ -68,12 +68,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.face.OwnerFaceProfile
 import com.example.system.PermissionHelper
 import com.example.system.RequiredPermissionType
 import com.example.system.StrictPermissionStatus
-import com.example.ui.components.FaceScanMode
-import com.example.ui.components.FaceScannerView
 import com.example.ui.components.FocusAtmosphereBackground
 import com.example.ui.components.FocusBrandBadge
 import com.example.ui.components.FocusGradientButton
@@ -559,66 +556,6 @@ fun RestrictedSettingsGuideCard(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun OwnerFaceEnrollmentStep(
-    cameraGranted: Boolean,
-    onRequestCamera: () -> Unit,
-    onOwnerFaceEnrolled: (OwnerFaceProfile) -> Unit
-) {
-    val palette = LocalFocusPalette.current
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(
-            text = "Enroll Owner Face",
-            style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.Bold,
-            color = palette.inkPrimary,
-            textAlign = TextAlign.Center
-        )
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        if (cameraGranted) {
-            FaceScannerView(
-                mode = FaceScanMode.ENROLL_OWNER,
-                ownerProfile = null,
-                onOwnerEnrolled = onOwnerFaceEnrolled
-            )
-        } else {
-            GlassObsidianCard(
-                modifier = Modifier.fillMaxWidth(),
-                cornerRadius = 24.dp
-            ) {
-                Column(
-                    modifier = Modifier.padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.CameraFront,
-                        contentDescription = null,
-                        tint = palette.coral,
-                        modifier = Modifier.size(44.dp)
-                    )
-                    Spacer(modifier = Modifier.height(14.dp))
-                    FocusGradientButton(
-                        text = "Allow Camera",
-                        onClick = onRequestCamera,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("grant_camera_step2_button")
-                    )
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
     }
 }
 

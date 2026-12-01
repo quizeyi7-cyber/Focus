@@ -71,10 +71,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.face.OwnerFaceProfile
 import com.example.system.PermissionHelper
-import com.example.ui.components.FaceScanMode
-import com.example.ui.components.FaceScannerView
 import com.example.ui.components.FocusGradientButton
 import com.example.ui.components.GlassObsidianCard
 import com.example.ui.components.iosSpringClick
@@ -91,9 +88,6 @@ fun SettingsScreen(
     onSetSuppressNotifications: (Boolean) -> Unit,
     onTogglePomodoro: (Boolean) -> Unit = {},
     onRefreshPermissions: () -> Unit,
-    onOpenReEnrollFace: () -> Unit,
-    onCloseReEnrollFace: () -> Unit,
-    onOwnerFaceReEnrolled: (OwnerFaceProfile) -> Unit,
     onDeactivateDeviceAdmin: () -> Unit = {}
 ) {
     val palette = LocalFocusPalette.current
