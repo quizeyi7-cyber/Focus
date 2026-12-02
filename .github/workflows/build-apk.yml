@@ -33,7 +33,7 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
         with:
-          packages: 'tools platform-tools build-tools;35.0.0 platforms;android-36-ext1 platforms;android-36'
+          packages: 'tools platform-tools build-tools;36.0.0 platforms;android-36 platforms;android-36.1'
 
       - name: Restore & Verify Persistent Debug Keystore (V1 + V2 + V3 Signing)
         run: |
