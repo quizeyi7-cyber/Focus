@@ -33,11 +33,9 @@ jobs:
       - name: Restore Persistent Debug Keystore (V1 + V2 + V3 Signing)
         run: |
           if [ -f ".github/signing/debug-keystore.b64" ]; then
-            base64 -d .github/signing/debug-keystore.b64 > "${GITHUB_WORKSPACE}/debug.keystore"
-          elif [ -f ".github/signing/debug.keystore.b64" ]; then
-            base64 -d .github/signing/debug.keystore.b64 > "${GITHUB_WORKSPACE}/debug.keystore"
+            tr -d ' \t\r\n' < .github/signing/debug-keystore.b64 | base64 -d > "${GITHUB_WORKSPACE}/debug.keystore"
           elif [ -f "debug.keystore.base64" ]; then
-            base64 -d debug.keystore.base64 > "${GITHUB_WORKSPACE}/debug.keystore"
+            tr -d ' \t\r\n' < debug.keystore.base64 | base64 -d > "${GITHUB_WORKSPACE}/debug.keystore"
           elif [ ! -f "${GITHUB_WORKSPACE}/debug.keystore" ]; then
             keytool -genkeypair -v \
               -keystore "${GITHUB_WORKSPACE}/debug.keystore" \
@@ -64,9 +62,9 @@ jobs:
           KEY_PASS="${CUSTOM_KEY_PASSWORD:-focusplayupload2026}"
 
           if [ -n "$PLAY_UPLOAD_KEYSTORE_B64" ]; then
-            echo "$PLAY_UPLOAD_KEYSTORE_B64" | base64 -d > "$UPLOAD_JKS"
+            printf '%s' "$PLAY_UPLOAD_KEYSTORE_B64" | tr -d ' \t\r\n' | base64 -d > "$UPLOAD_JKS"
           elif [ -f ".github/signing/upload-keystore.b64" ]; then
-            base64 -d .github/signing/upload-keystore.b64 > "$UPLOAD_JKS"
+            tr -d ' \t\r\n' < .github/signing/upload-keystore.b64 | base64 -d > "$UPLOAD_JKS"
           elif [ ! -f "$UPLOAD_JKS" ]; then
             keytool -genkeypair -v \
               -keystore "$UPLOAD_JKS" \
@@ -87,12 +85,20 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build Signed Debug APK, Google Play Upload-Signed Release APK & Play App Bundle (AAB)
+      - name: Build Signed Debug APK
         run: |
-          ./gradlew :app:assembleDebug :app:assembleRelease :app:bundleRelease \
+          ./gradlew :app:assembleDebug \
             --no-daemon \
             --no-configuration-cache \
-            -Dkotlin.daemon.jvmargs="-Xmx3072m" \
+            --max-workers=2 \
+            --stacktrace
+
+      - name: Build Google Play Upload-Signed Release APK & App Bundle (AAB)
+        run: |
+          ./gradlew :app:assembleRelease :app:bundleRelease \
+            --no-daemon \
+            --no-configuration-cache \
+            --max-workers=2 \
             --stacktrace
 
       - name: Verify APK V1/V2/V3 Signatures (Google Play App Signing Verification)
