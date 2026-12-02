@@ -101,19 +101,17 @@ jobs:
           echo "STORE_PASSWORD=${STORE_PASS}" >> "$GITHUB_ENV"
           echo "KEY_PASSWORD=${KEY_PASS}" >> "$GITHUB_ENV"
 
-      - name: Setup Gradle 9.3.1
+      - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '9.3.1'
 
       - name: Build Debug APK
         run: |
-          gradle :app:assembleDebug \
-            --no-daemon \
-            --no-configuration-cache \
-            -Dkotlin.daemon.jvmargs="-Xmx3072m" \
-            -Pksp.useKsp2=false \
-            --stacktrace
+          if [ -f "./gradlew" ]; then
+            chmod +x ./gradlew
+            ./gradlew :app:assembleDebug --no-configuration-cache --stacktrace
+          else
+            gradle :app:assembleDebug --no-configuration-cache --stacktrace
+          fi
 
       - name: Sign & Verify Google Play App Signing V2/V3 APK
         run: |
