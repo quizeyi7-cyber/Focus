@@ -119,11 +119,113 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+import android.content.Intent
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.InsertDriveFile
+
 data class StudyBrowserHistoryEntry(
     val title: String,
     val url: String,
     val timestampMs: Long
 )
+
+data class StudyBrowserDownloadEntry(
+    val downloadId: Long,
+    val fileName: String,
+    val url: String,
+    val mimeType: String,
+    val timestampMs: Long
+)
+
+private object StudyBrowserDownloadsStore {
+    private const val PREFS_NAME = "focus_study_browser_prefs"
+    private const val KEY_DOWNLOADS_JSON = "downloads_entries_v1"
+    private const val MAX_ENTRIES = 100
+
+    fun loadDownloads(context: Context): List<StudyBrowserDownloadEntry> {
+        return try {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val raw = prefs.getString(KEY_DOWNLOADS_JSON, null) ?: return emptyList()
+            val arr = JSONArray(raw)
+            val list = ArrayList<StudyBrowserDownloadEntry>(arr.length())
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val fileName = obj.optString("fileName")
+                if (fileName.isNotBlank()) {
+                    list.add(
+                        StudyBrowserDownloadEntry(
+                            downloadId = obj.optLong("downloadId", -1L),
+                            fileName = fileName,
+                            url = obj.optString("url"),
+                            mimeType = obj.optString("mimeType", "*/*"),
+                            timestampMs = obj.optLong("ts", System.currentTimeMillis())
+                        )
+                    )
+                }
+            }
+            list
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun recordDownload(
+        context: Context,
+        currentList: MutableList<StudyBrowserDownloadEntry>,
+        downloadId: Long,
+        fileName: String,
+        url: String,
+        mimeType: String?
+    ) {
+        val cleanName = fileName.trim().ifBlank { "study_file_${System.currentTimeMillis()}" }
+        currentList.removeAll { it.downloadId == downloadId && downloadId > 0L }
+        currentList.add(
+            0,
+            StudyBrowserDownloadEntry(
+                downloadId = downloadId,
+                fileName = cleanName,
+                url = url.trim(),
+                mimeType = mimeType?.takeIf { it.isNotBlank() } ?: "*/*",
+                timestampMs = System.currentTimeMillis()
+            )
+        )
+        while (currentList.size > MAX_ENTRIES) {
+            currentList.removeAt(currentList.lastIndex)
+        }
+        saveDownloads(context, currentList)
+    }
+
+    fun clearDownloads(context: Context, currentList: MutableList<StudyBrowserDownloadEntry>) {
+        currentList.clear()
+        try {
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .remove(KEY_DOWNLOADS_JSON)
+                .apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun saveDownloads(context: Context, list: List<StudyBrowserDownloadEntry>) {
+        try {
+            val arr = JSONArray()
+            for (entry in list) {
+                val obj = JSONObject()
+                obj.put("downloadId", entry.downloadId)
+                obj.put("fileName", entry.fileName)
+                obj.put("url", entry.url)
+                obj.put("mimeType", entry.mimeType)
+                obj.put("ts", entry.timestampMs)
+                arr.put(obj)
+            }
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_DOWNLOADS_JSON, arr.toString())
+                .apply()
+        } catch (_: Exception) {
+        }
+    }
+}
 
 private class StudyBrowserTab(
     val id: Int,
@@ -272,11 +374,18 @@ fun StudyBrowserScreen(
     var isOverflowMenuOpen by remember { mutableStateOf(false) }
     var isTabSwitcherOpen by remember { mutableStateOf(false) }
     var isHistorySheetOpen by remember { mutableStateOf(false) }
+    var isDownloadsSheetOpen by remember { mutableStateOf(false) }
     var statusBannerMessage by remember { mutableStateOf<String?>(null) }
 
     val historyEntries = remember {
         mutableStateListOf<StudyBrowserHistoryEntry>().apply {
             addAll(StudyBrowserHistoryStore.loadHistory(context))
+        }
+    }
+
+    val downloadEntries = remember {
+        mutableStateListOf<StudyBrowserDownloadEntry>().apply {
+            addAll(StudyBrowserDownloadsStore.loadDownloads(context))
         }
     }
 
@@ -297,6 +406,40 @@ fun StudyBrowserScreen(
 
     fun showStatusMessage(msg: String) {
         statusBannerMessage = msg
+    }
+
+    fun openDownloadedFile(entry: StudyBrowserDownloadEntry) {
+        try {
+            val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
+            val fileUri = if (entry.downloadId > 0L && dm != null) {
+                dm.getUriForDownloadedFile(entry.downloadId)
+            } else {
+                null
+            }
+            if (fileUri != null) {
+                val resolvedMime = dm?.getMimeTypeForDownloadedFile(entry.downloadId)
+                    ?.takeIf { it.isNotBlank() }
+                    ?: entry.mimeType.takeIf { it.isNotBlank() }
+                    ?: "*/*"
+                val openIntent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(fileUri, resolvedMime)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                com.example.system.PermissionHelper.markExternalNavigation()
+                context.startActivity(openIntent)
+                return
+            }
+        } catch (_: Exception) {
+        }
+        try {
+            val viewDownloadsIntent = Intent(DownloadManager.ACTION_VIEW_DOWNLOADS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            com.example.system.PermissionHelper.markExternalNavigation()
+            context.startActivity(viewDownloadsIntent)
+        } catch (_: Exception) {
+            showStatusMessage("Saved in device Downloads folder: ${entry.fileName}")
+        }
     }
 
     fun enqueueSafeDownload(
@@ -343,8 +486,16 @@ fun StudyBrowserScreen(
             }
             val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
             if (dm != null) {
-                dm.enqueue(request)
-                showStatusMessage("Downloading $fileName...")
+                val downloadId = dm.enqueue(request)
+                StudyBrowserDownloadsStore.recordDownload(
+                    context = context,
+                    currentList = downloadEntries,
+                    downloadId = downloadId,
+                    fileName = fileName,
+                    url = trimmed,
+                    mimeType = mimeType
+                )
+                showStatusMessage("Downloading $fileName... (See Downloads in menu)")
             } else {
                 showStatusMessage("Download Manager unavailable on this device")
             }
@@ -686,6 +837,7 @@ fun StudyBrowserScreen(
 
     BackHandler(enabled = true) {
         when {
+            isDownloadsSheetOpen -> isDownloadsSheetOpen = false
             isHistorySheetOpen -> isHistorySheetOpen = false
             isTabSwitcherOpen -> isTabSwitcherOpen = false
             isOverflowMenuOpen -> isOverflowMenuOpen = false
@@ -923,6 +1075,7 @@ fun StudyBrowserScreen(
                                 focusManager.clearFocus()
                                 isTabSwitcherOpen = !isTabSwitcherOpen
                                 isHistorySheetOpen = false
+                                isDownloadsSheetOpen = false
                             }
                             .testTag("study_browser_tabs_button"),
                         contentAlignment = Alignment.Center
@@ -1077,6 +1230,21 @@ fun StudyBrowserScreen(
                                 onClick = {
                                     isOverflowMenuOpen = false
                                     isHistorySheetOpen = true
+                                    isDownloadsSheetOpen = false
+                                    isTabSwitcherOpen = false
+                                }
+                            )
+
+                            // Downloads (See all downloads like Chrome)
+                            ChromeMenuRow(
+                                icon = Icons.Rounded.Download,
+                                label = "Downloads",
+                                badgeText = downloadEntries.size.takeIf { it > 0 }?.toString(),
+                                testTag = "study_browser_downloads_menu_item",
+                                onClick = {
+                                    isOverflowMenuOpen = false
+                                    isDownloadsSheetOpen = true
+                                    isHistorySheetOpen = false
                                     isTabSwitcherOpen = false
                                 }
                             )
@@ -1269,7 +1437,31 @@ fun StudyBrowserScreen(
                     )
                 }
 
-                // 4. Compact Non-Blocking Bottom Status / Download Pill
+                // 4. Chrome-Style Downloads Manager Overlay (See All Downloads)
+                if (isDownloadsSheetOpen) {
+                    StudyBrowserDownloadsOverlay(
+                        downloadEntries = downloadEntries,
+                        onOpenDownload = { entry -> openDownloadedFile(entry) },
+                        onOpenSystemDownloadsFolder = {
+                            try {
+                                val intent = Intent(DownloadManager.ACTION_VIEW_DOWNLOADS).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                                com.example.system.PermissionHelper.markExternalNavigation()
+                                context.startActivity(intent)
+                            } catch (_: Exception) {
+                                showStatusMessage("Files are saved in your device's Downloads folder")
+                            }
+                        },
+                        onClearDownloads = {
+                            StudyBrowserDownloadsStore.clearDownloads(context, downloadEntries)
+                            showStatusMessage("Downloads list cleared")
+                        },
+                        onDismiss = { isDownloadsSheetOpen = false }
+                    )
+                }
+
+                // 5. Compact Non-Blocking Bottom Status / Download Pill
                 val bannerMsg = statusBannerMessage
                 if (bannerMsg != null) {
                     Box(
@@ -1279,6 +1471,14 @@ fun StudyBrowserScreen(
                             .clip(RoundedCornerShape(999.dp))
                             .background(palette.elevated.copy(alpha = 0.96f))
                             .border(1.dp, palette.emerald.copy(alpha = 0.55f), RoundedCornerShape(999.dp))
+                            .clickable {
+                                if (bannerMsg.contains("Download", ignoreCase = true)) {
+                                    statusBannerMessage = null
+                                    isDownloadsSheetOpen = true
+                                    isHistorySheetOpen = false
+                                    isTabSwitcherOpen = false
+                                }
+                            }
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                         contentAlignment = Alignment.Center
                     ) {
@@ -1288,6 +1488,221 @@ fun StudyBrowserScreen(
                             color = palette.inkPrimary,
                             fontWeight = FontWeight.SemiBold
                         )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StudyBrowserDownloadsOverlay(
+    downloadEntries: List<StudyBrowserDownloadEntry>,
+    onOpenDownload: (StudyBrowserDownloadEntry) -> Unit,
+    onOpenSystemDownloadsFolder: () -> Unit,
+    onClearDownloads: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val palette = LocalFocusPalette.current
+    val timeFormatter = remember { SimpleDateFormat("MMM d, h:mm a", Locale.US) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(palette.canvas.copy(alpha = 0.96f))
+            .padding(16.dp)
+            .testTag("study_browser_downloads_sheet"),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 540.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Downloads (${downloadEntries.size})",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.inkPrimary
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(palette.accent.copy(alpha = 0.16f))
+                            .border(1.dp, palette.accent.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
+                            .iosSpringClick(onClick = onOpenSystemDownloadsFolder)
+                            .padding(horizontal = 11.dp, vertical = 6.dp)
+                            .testTag("study_browser_open_downloads_folder_button"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.FolderOpen,
+                            contentDescription = "Open Downloads Folder",
+                            tint = palette.accent,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = "Folder",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.accent
+                        )
+                    }
+
+                    if (downloadEntries.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(palette.coralContainer.copy(alpha = 0.65f))
+                                .border(1.dp, palette.coral.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
+                                .iosSpringClick(onClick = onClearDownloads)
+                                .padding(horizontal = 11.dp, vertical = 6.dp)
+                                .testTag("study_browser_clear_downloads_button"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteSweep,
+                                contentDescription = "Clear Downloads",
+                                tint = palette.coral,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = "Clear",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.coral
+                            )
+                        }
+                    }
+
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Close Downloads",
+                            tint = palette.inkSecondary
+                        )
+                    }
+                }
+            }
+
+            if (downloadEntries.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Download,
+                            contentDescription = null,
+                            tint = palette.inkSubtle,
+                            modifier = Modifier.size(36.dp)
+                        )
+                        Text(
+                            text = "No downloaded study files yet.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = palette.inkSecondary
+                        )
+                        Text(
+                            text = "Tap the download icon in the browser menu or any PDF/study file link to save files.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.inkSubtle,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 24.dp)
+                        )
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(downloadEntries, key = { "${it.downloadId}_${it.timestampMs}" }) { entry ->
+                        GlassObsidianCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .iosSpringClick { onOpenDownload(entry) },
+                            cornerRadius = 16.dp
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(palette.emeraldContainer.copy(alpha = 0.72f))
+                                        .border(1.dp, palette.emerald.copy(alpha = 0.45f), RoundedCornerShape(10.dp)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.InsertDriveFile,
+                                        contentDescription = null,
+                                        tint = palette.emerald,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = entry.fileName,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = palette.inkPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .padding(end = 8.dp)
+                                        )
+                                        Text(
+                                            text = timeFormatter.format(Date(entry.timestampMs)),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = palette.inkSubtle,
+                                            fontSize = 10.5.sp
+                                        )
+                                    }
+                                    Text(
+                                        text = entry.url.ifBlank { "Saved to Downloads" },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = palette.accent,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }

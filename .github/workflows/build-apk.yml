@@ -33,7 +33,7 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
         with:
-          packages: 'tools platform-tools build-tools;35.0.0 platforms;android-36.1'
+          packages: 'tools platform-tools build-tools;35.0.0 platforms;android-36-ext1 platforms;android-36'
 
       - name: Restore & Verify Persistent Debug Keystore (V1 + V2 + V3 Signing)
         run: |
@@ -102,6 +102,9 @@ jobs:
           echo "KEYSTORE_PATH=${UPLOAD_JKS}" >> "$GITHUB_ENV"
           echo "STORE_PASSWORD=${STORE_PASS}" >> "$GITHUB_ENV"
           echo "KEY_PASSWORD=${KEY_PASS}" >> "$GITHUB_ENV"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
 
       - name: Build Debug APK
         run: |
