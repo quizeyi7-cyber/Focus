@@ -183,9 +183,11 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
             permissions = fastInitialPerms,
             selectedTheme = initialTheme,
             pomodoroEnabled = store.pomodoroEnabledDefault,
+            pomodoroWorkMinutes = store.pomodoroWorkMinutesDefault,
+            pomodoroBreakMinutes = store.pomodoroBreakMinutesDefault,
             activeSession = initialActive,
             pomodoroPhase = initialActive?.let { computePomodoroPhase(it) },
-            lockInsideFocusApp = store.lockInsideFocusApp,
+            lockInsideFocusApp = true,
             suppressNotifications = store.suppressNotifications,
             installedApps = initialCachedApps,
             isLoadingApps = initialCachedApps.isEmpty()
@@ -404,6 +406,43 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
     fun togglePomodoro(enabled: Boolean) {
         repository.lockStore.pomodoroEnabledDefault = enabled
         _uiState.update { it.copy(pomodoroEnabled = enabled) }
+    }
+
+    fun setPomodoroWorkMinutes(minutes: Int) {
+        val clamped = minutes.coerceIn(5, 120)
+        repository.lockStore.pomodoroWorkMinutesDefault = clamped
+        _uiState.update { it.copy(pomodoroWorkMinutes = clamped) }
+    }
+
+    fun setPomodoroBreakMinutes(minutes: Int) {
+        val clamped = minutes.coerceIn(1, 45)
+        repository.lockStore.pomodoroBreakMinutesDefault = clamped
+        _uiState.update { it.copy(pomodoroBreakMinutes = clamped) }
+    }
+
+    fun stepPomodoroWorkMinutes(delta: Int) {
+        val next = (_uiState.value.pomodoroWorkMinutes + delta).coerceIn(5, 120)
+        setPomodoroWorkMinutes(next)
+    }
+
+    fun stepPomodoroBreakMinutes(delta: Int) {
+        val next = (_uiState.value.pomodoroBreakMinutes + delta).coerceIn(1, 45)
+        setPomodoroBreakMinutes(next)
+    }
+
+    fun applyPomodoroRhythmPreset(workMin: Int, breakMin: Int) {
+        val clampedWork = workMin.coerceIn(5, 120)
+        val clampedBreak = breakMin.coerceIn(1, 45)
+        repository.lockStore.pomodoroEnabledDefault = true
+        repository.lockStore.pomodoroWorkMinutesDefault = clampedWork
+        repository.lockStore.pomodoroBreakMinutesDefault = clampedBreak
+        _uiState.update {
+            it.copy(
+                pomodoroEnabled = true,
+                pomodoroWorkMinutes = clampedWork,
+                pomodoroBreakMinutes = clampedBreak
+            )
+        }
     }
 
     fun selectTaskForSession(taskId: Long?) {

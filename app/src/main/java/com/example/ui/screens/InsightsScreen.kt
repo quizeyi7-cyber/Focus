@@ -408,7 +408,8 @@ fun InsightsScreen(
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = palette.inkPrimary,
-                                    maxLines = 1
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
@@ -545,12 +546,18 @@ fun InsightsScreen(
                                     text = "Recent Sessions",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = palette.inkPrimary
+                                    color = palette.inkPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
                                 )
+                                Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = "${sessions.size} logged",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = palette.inkSecondary
+                                    color = palette.inkSecondary,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
 

@@ -144,6 +144,18 @@ fun ActiveFocusScreen(
     }
 
     val currentStage = treeStageForElapsedFraction(elapsedFraction)
+    val growthPercent = remember(elapsedFraction) {
+        (elapsedFraction * 100f).toInt().coerceIn(0, 100)
+    }
+    val expectedEndLabel = remember(session.startWallMs, session.totalDurationMs) {
+        val endEpoch = if (session.startWallMs > 0L && session.totalDurationMs > 0L) {
+            session.startWallMs + session.totalDurationMs
+        } else {
+            System.currentTimeMillis() + session.remainingMs
+        }
+        java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault())
+            .format(java.util.Date(endEpoch))
+    }
     val activeTaskList = remember(tasks) { tasks.filter { !it.isCompleted }.take(3) }
     val hasDialer = remember(context) { PermissionHelper.hasDialerApp(context) }
 
@@ -206,7 +218,7 @@ fun ActiveFocusScreen(
                         .padding(horizontal = horizontalPad, vertical = 10.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    // Top Status Bar: Concise Strict Lock Pill + Shielded Counter
+                    // Top Status Bar: Concise Strict Lock Pill + Growth % + Shielded Counter
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -214,10 +226,10 @@ fun ActiveFocusScreen(
                     ) {
                         Surface(
                             shape = RoundedCornerShape(16.dp),
-                            color = palette.emeraldContainer.copy(alpha = 0.80f),
+                            color = palette.emeraldContainer.copy(alpha = 0.82f),
                             border = BorderStroke(
                                 1.dp,
-                                (if (isBreak) palette.gold else palette.emerald).copy(alpha = 0.36f)
+                                (if (isBreak) palette.gold else palette.emerald).copy(alpha = 0.40f)
                             )
                         ) {
                             Row(
@@ -232,12 +244,12 @@ fun ActiveFocusScreen(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = if (isBreak) "Forest Break" else "Locked",
+                                    text = if (isBreak) "Forest Break • Ends $expectedEndLabel" else "Focus Active • Ends $expectedEndLabel",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = palette.inkPrimary,
-                                    letterSpacing = 0.5.sp,
-                                    maxLines = 1
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
@@ -263,7 +275,8 @@ fun ActiveFocusScreen(
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = palette.inkPrimary,
-                                    maxLines = 1
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
@@ -292,9 +305,9 @@ fun ActiveFocusScreen(
 
                         Text(
                             text = if (isBreak) {
-                                "Cycle ${pomodoroPhase?.cycleNumber ?: 1} Rest"
+                                "Cycle ${pomodoroPhase?.cycleNumber ?: 1} Forest Rest • ${session.pomodoroWorkMinutes}m / ${session.pomodoroBreakMinutes}m"
                             } else {
-                                "Stage ${currentStage.stageNumber}/5 • ${currentStage.title}"
+                                "Stage ${currentStage.stageNumber}/5 • ${currentStage.title} ($growthPercent% Grown)"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.SemiBold,
@@ -303,7 +316,14 @@ fun ActiveFocusScreen(
                             modifier = Modifier.testTag("active_tree_stage_label")
                         )
 
-                        Spacer(modifier = Modifier.height(14.dp))
+                        Text(
+                            text = currentStage.subtitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.inkSecondary,
+                            textAlign = TextAlign.Center
+                        )
+
+                        Spacer(modifier = Modifier.height(12.dp))
 
                         // 1. Centerpiece 3D Living Focus Tree inside Glowing Emerald Progress Ring
                         LivingFocusTreeDial(

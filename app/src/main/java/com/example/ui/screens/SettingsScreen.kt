@@ -6,6 +6,11 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -13,6 +18,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -34,15 +41,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccessibilityNew
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Layers
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NotificationsPaused
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.QueryStats
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material3.AlertDialog
@@ -76,17 +84,21 @@ import com.example.ui.components.FocusGradientButton
 import com.example.ui.components.GlassObsidianCard
 import com.example.ui.components.iosSpringClick
 import com.example.ui.theme.FocusAppTheme
+import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalFocusPalette
 import com.example.ui.theme.paletteForTheme
 import com.example.viewmodel.FocusUiState
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     uiState: FocusUiState,
     onSelectTheme: (FocusAppTheme) -> Unit,
-    onSetLockInsideFocusApp: (Boolean) -> Unit,
     onSetSuppressNotifications: (Boolean) -> Unit,
     onTogglePomodoro: (Boolean) -> Unit = {},
+    onStepPomodoroWork: (Int) -> Unit = {},
+    onStepPomodoroBreak: (Int) -> Unit = {},
+    onApplyPomodoroPreset: (Int, Int) -> Unit = { _, _ -> },
     onRefreshPermissions: () -> Unit,
     onDeactivateDeviceAdmin: () -> Unit = {}
 ) {
@@ -229,47 +241,6 @@ fun SettingsScreen(
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Lock,
-                                    contentDescription = null,
-                                    tint = palette.coral,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Column {
-                                    Text(
-                                        text = "Strict Anti-Tamper Guard",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = palette.inkPrimary
-                                    )
-                                    Text(
-                                        text = "Blocks disallowed apps, Settings & shade",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = palette.inkSecondary
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Switch(
-                                checked = uiState.lockInsideFocusApp,
-                                onCheckedChange = onSetLockInsideFocusApp,
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = Color.White,
-                                    checkedTrackColor = palette.coral
-                                )
-                            )
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(
                                     imageVector = Icons.Rounded.NotificationsPaused,
                                     contentDescription = null,
                                     tint = palette.accent,
@@ -301,46 +272,167 @@ fun SettingsScreen(
                             )
                         }
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                        // Pomodoro Intervals Toggle + Interactive Customizer
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(palette.elevated.copy(alpha = 0.78f))
+                                .border(
+                                    width = 1.dp,
+                                    color = if (uiState.pomodoroEnabled) palette.gold.copy(alpha = 0.45f) else palette.border,
+                                    shape = RoundedCornerShape(16.dp)
+                                )
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Row(
+                                modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f)
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Schedule,
-                                    contentDescription = null,
-                                    tint = palette.gold,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Column {
-                                    Text(
-                                        text = "Pomodoro Intervals",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = palette.inkPrimary
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(palette.gold.copy(alpha = 0.16f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Schedule,
+                                            contentDescription = null,
+                                            tint = palette.gold,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column {
+                                        Text(
+                                            text = "Pomodoro Intervals",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = palette.inkPrimary
+                                        )
+                                        Text(
+                                            text = "${uiState.pomodoroWorkMinutes}m focus / ${uiState.pomodoroBreakMinutes}m rest rhythm",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (uiState.pomodoroEnabled) palette.gold else palette.inkSecondary
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Switch(
+                                    checked = uiState.pomodoroEnabled,
+                                    onCheckedChange = onTogglePomodoro,
+                                    modifier = Modifier.testTag("settings_pomodoro_toggle"),
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = Color.White,
+                                        checkedTrackColor = palette.gold
                                     )
-                                    Text(
-                                        text = "${uiState.pomodoroWorkMinutes}m focus / ${uiState.pomodoroBreakMinutes}m rest rhythm",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = palette.inkSecondary
+                                )
+                            }
+
+                            // Interactive Pomodoro Rhythm Controls (Presets + Work/Break Steppers)
+                            val presets = remember {
+                                listOf(
+                                    25 to 5,
+                                    45 to 10,
+                                    50 to 10,
+                                    60 to 15
+                                )
+                            }
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                presets.forEach { (workMin, breakMin) ->
+                                    val isSelected =
+                                        uiState.pomodoroWorkMinutes == workMin &&
+                                            uiState.pomodoroBreakMinutes == breakMin
+                                    val chipShape = RoundedCornerShape(12.dp)
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(chipShape)
+                                            .background(
+                                                if (isSelected) palette.gold.copy(alpha = 0.22f)
+                                                else palette.surface.copy(alpha = 0.85f)
+                                            )
+                                            .border(
+                                                width = 1.dp,
+                                                color = if (isSelected) palette.gold else palette.border.copy(alpha = 0.7f),
+                                                shape = chipShape
+                                            )
+                                            .iosSpringClick {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onApplyPomodoroPreset(workMin, breakMin)
+                                            }
+                                            .padding(horizontal = 11.dp, vertical = 7.dp)
+                                            .testTag("pomodoro_preset_${workMin}_${breakMin}")
+                                    ) {
+                                        Text(
+                                            text = "${workMin}m / ${breakMin}m",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                            color = if (isSelected) palette.gold else palette.inkSecondary,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+                            }
+
+                            AnimatedVisibility(
+                                visible = uiState.pomodoroEnabled,
+                                enter = expandVertically() + fadeIn(),
+                                exit = shrinkVertically() + fadeOut()
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    PomodoroIntervalStepperRow(
+                                        label = "Focus Cycle",
+                                        minutes = uiState.pomodoroWorkMinutes,
+                                        minAllowed = 5,
+                                        maxAllowed = 120,
+                                        accentColor = palette.emerald,
+                                        minusTag = "pomodoro_work_minus",
+                                        plusTag = "pomodoro_work_plus",
+                                        onMinus = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onStepPomodoroWork(-5)
+                                        },
+                                        onPlus = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onStepPomodoroWork(5)
+                                        }
+                                    )
+                                    PomodoroIntervalStepperRow(
+                                        label = "Forest Rest",
+                                        minutes = uiState.pomodoroBreakMinutes,
+                                        minAllowed = 1,
+                                        maxAllowed = 45,
+                                        accentColor = palette.gold,
+                                        minusTag = "pomodoro_break_minus",
+                                        plusTag = "pomodoro_break_plus",
+                                        onMinus = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            val step = if (uiState.pomodoroBreakMinutes <= 5) -1 else -5
+                                            onStepPomodoroBreak(step)
+                                        },
+                                        onPlus = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            val step = if (uiState.pomodoroBreakMinutes < 5) 1 else 5
+                                            onStepPomodoroBreak(step)
+                                        }
                                     )
                                 }
                             }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Switch(
-                                checked = uiState.pomodoroEnabled,
-                                onCheckedChange = onTogglePomodoro,
-                                modifier = Modifier.testTag("settings_pomodoro_toggle"),
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = Color.White,
-                                    checkedTrackColor = palette.gold
-                                )
-                            )
                         }
 
                         val homeLauncherShape = RoundedCornerShape(16.dp)
@@ -384,6 +476,7 @@ fun SettingsScreen(
                                         color = palette.inkSecondary
                                     )
                                 }
+                                Spacer(modifier = Modifier.width(8.dp))
                                 val badgeShape = RoundedCornerShape(10.dp)
                                 Box(
                                     modifier = Modifier
@@ -396,6 +489,8 @@ fun SettingsScreen(
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = palette.emerald,
+                                        maxLines = 1,
+                                        softWrap = false,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                     )
                                 }
@@ -430,11 +525,14 @@ fun SettingsScreen(
                                         color = palette.inkSecondary,
                                         modifier = Modifier.weight(1f)
                                     )
+                                    Spacer(modifier = Modifier.width(8.dp))
                                     Text(
                                         text = "Deactivate",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
-                                        color = palette.coral
+                                        color = palette.coral,
+                                        maxLines = 1,
+                                        softWrap = false
                                     )
                                 }
                             }
@@ -446,29 +544,21 @@ fun SettingsScreen(
             // 3. Missing Permissions Only (Already-allowed permissions are hidden for a clean, distraction-free UI)
             if (!uiState.permissions.allRequiredGranted) {
                 item(key = "settings_permissions_header") {
-                    Row(
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
-                            text = "Action Needed: Permissions",
+                            text = "Action Needed: Permissions (${uiState.permissions.remainingRequiredCount})",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = palette.inkPrimary
                         )
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = palette.coralContainer
-                        ) {
-                            Text(
-                                text = "${uiState.permissions.remainingRequiredCount} Missing",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = palette.coral,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                            )
-                        }
+                        Text(
+                            text = "Enable the missing shield${if (uiState.permissions.remainingRequiredCount == 1) "" else "s"} below to start Focus",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.inkSecondary
+                        )
                     }
                 }
 
@@ -756,6 +846,110 @@ private fun ThemePreviewSwatchCard(
                 color = currentPalette.inkSecondary,
                 maxLines = 1
             )
+        }
+    }
+}
+
+@Composable
+private fun PomodoroIntervalStepperRow(
+    label: String,
+    minutes: Int,
+    minAllowed: Int,
+    maxAllowed: Int,
+    accentColor: Color,
+    minusTag: String,
+    plusTag: String,
+    onMinus: () -> Unit,
+    onPlus: () -> Unit
+) {
+    val palette = LocalFocusPalette.current
+    val rowShape = RoundedCornerShape(12.dp)
+    val canDecrement = minutes > minAllowed
+    val canIncrement = minutes < maxAllowed
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(rowShape)
+            .background(palette.surface.copy(alpha = 0.88f))
+            .border(1.dp, palette.border.copy(alpha = 0.6f), rowShape)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.SemiBold,
+            color = palette.inkPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+
+        Spacer(modifier = Modifier.width(8.dp))
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(
+                        if (canDecrement) palette.elevated else palette.elevated.copy(alpha = 0.4f)
+                    )
+                    .border(
+                        1.dp,
+                        if (canDecrement) accentColor.copy(alpha = 0.4f) else palette.border.copy(alpha = 0.3f),
+                        RoundedCornerShape(10.dp)
+                    )
+                    .iosSpringClick(enabled = canDecrement, onClick = onMinus)
+                    .testTag(minusTag),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Remove,
+                    contentDescription = "Decrease $label",
+                    tint = if (canDecrement) palette.inkPrimary else palette.inkSubtle,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+
+            Text(
+                text = "${minutes}m",
+                fontFamily = JetBrainsMonoFamily,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = accentColor,
+                maxLines = 1,
+                softWrap = false
+            )
+
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(
+                        if (canIncrement) palette.elevated else palette.elevated.copy(alpha = 0.4f)
+                    )
+                    .border(
+                        1.dp,
+                        if (canIncrement) accentColor.copy(alpha = 0.4f) else palette.border.copy(alpha = 0.3f),
+                        RoundedCornerShape(10.dp)
+                    )
+                    .iosSpringClick(enabled = canIncrement, onClick = onPlus)
+                    .testTag(plusTag),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = "Increase $label",
+                    tint = if (canIncrement) palette.inkPrimary else palette.inkSubtle,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
         }
     }
 }

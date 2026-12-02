@@ -178,18 +178,23 @@ fun LivingFocusTreeDial(
 
     val smoothGrowthState: State<Float> = animateFloatAsState(
         targetValue = elapsedFraction.coerceIn(0f, 1f),
-        animationSpec = tween(
-            durationMillis = if (isDraggingRingState.value) 65 else 360,
-            easing = FastOutSlowInEasing
-        ),
+        animationSpec = if (isDraggingRingState.value) {
+            tween(durationMillis = 55, easing = FastOutSlowInEasing)
+        } else {
+            androidx.compose.animation.core.spring(
+                dampingRatio = 0.82f,
+                stiffness = androidx.compose.animation.core.Spring.StiffnessLow
+            )
+        },
         label = "tree_growth"
     )
     val smoothRingState: State<Float> = animateFloatAsState(
         targetValue = ringProgress.coerceIn(0f, 1f),
-        animationSpec = tween(
-            durationMillis = if (isDraggingRingState.value) 50 else 300,
-            easing = FastOutSlowInEasing
-        ),
+        animationSpec = if (isDraggingRingState.value) {
+            tween(durationMillis = 45, easing = FastOutSlowInEasing)
+        } else {
+            tween(durationMillis = 480, easing = FastOutSlowInEasing)
+        },
         label = "ring_progress"
     )
 
@@ -375,9 +380,9 @@ fun LivingFocusTreeDial(
                     val smoothGrowth = smoothGrowthState.value
                     val smoothRing = smoothRingState.value
                     val dragging = isDraggingRingState.value
-                    // Derive gentle organic breeze phase from progress state (zero idle 60fps wakeup loop)
-                    val windPhase = 0.42f + (smoothRing * 2f * PI.toFloat()) + (cycleNumber * 0.35f)
-                    val auraPulse = if (dragging) 1.0f else (0.88f + 0.10f * sin(smoothGrowth * PI.toFloat()))
+                    // Derive gentle organic breeze phase from progress state (smoothly advances on every 1s countdown tick, zero idle 60fps loop)
+                    val windPhase = 0.42f + (smoothRing * 4f * PI.toFloat()) + (smoothGrowth * 6f * PI.toFloat()) + (cycleNumber * 0.35f)
+                    val auraPulse = if (dragging) 1.0f else (0.88f + 0.12f * sin((smoothGrowth + smoothRing) * PI.toFloat() * 3f))
 
                     // 1. Deep AMOLED Sanctuary Dome + Inner Glass Rim
                     drawCircle(

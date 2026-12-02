@@ -836,6 +836,10 @@ class FocusMonitorService : Service() {
                 val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
                 am?.appTasks?.forEach { task ->
                     try {
+                        task.setExcludeFromRecents(true)
+                    } catch (_: Exception) {
+                    }
+                    try {
                         task.finishAndRemoveTask()
                     } catch (_: Exception) {
                     }

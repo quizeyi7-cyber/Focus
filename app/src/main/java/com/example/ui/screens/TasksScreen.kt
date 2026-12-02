@@ -183,6 +183,8 @@ fun TasksScreen(
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = palette.emerald,
+                            maxLines = 1,
+                            softWrap = false,
                             modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
                         )
                     }

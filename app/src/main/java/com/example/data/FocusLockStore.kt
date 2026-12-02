@@ -57,8 +57,9 @@ class FocusLockStore(context: Context) {
         get() = prefs.getBoolean(KEY_STRICT_BLOCK_ALL, true)
         set(value) = prefs.edit().putBoolean(KEY_STRICT_BLOCK_ALL, value).apply()
 
+    // Strict Anti-Tamper Guard is permanently enabled by default
     var lockInsideFocusApp: Boolean
-        get() = prefs.getBoolean(KEY_LOCK_INSIDE_FOCUS_APP, true)
+        get() = true
         set(value) = prefs.edit().putBoolean(KEY_LOCK_INSIDE_FOCUS_APP, value).apply()
 
     var suppressNotifications: Boolean
@@ -68,6 +69,14 @@ class FocusLockStore(context: Context) {
     var pomodoroEnabledDefault: Boolean
         get() = prefs.getBoolean(KEY_DEFAULT_POMODORO_ENABLED, false)
         set(value) = prefs.edit().putBoolean(KEY_DEFAULT_POMODORO_ENABLED, value).apply()
+
+    var pomodoroWorkMinutesDefault: Int
+        get() = prefs.getInt(KEY_DEFAULT_POMODORO_WORK_MIN, 25).coerceIn(5, 120)
+        set(value) = prefs.edit().putInt(KEY_DEFAULT_POMODORO_WORK_MIN, value.coerceIn(5, 120)).apply()
+
+    var pomodoroBreakMinutesDefault: Int
+        get() = prefs.getInt(KEY_DEFAULT_POMODORO_BREAK_MIN, 5).coerceIn(1, 45)
+        set(value) = prefs.edit().putInt(KEY_DEFAULT_POMODORO_BREAK_MIN, value.coerceIn(1, 45)).apply()
 
     var previousDndFilter: Int
         get() = prefs.getInt(KEY_PREV_DND_FILTER, -1)
@@ -574,6 +583,8 @@ class FocusLockStore(context: Context) {
         private const val KEY_LOCK_INSIDE_FOCUS_APP = "lock_inside_focus_app"
         private const val KEY_SUPPRESS_NOTIFICATIONS = "suppress_notifications"
         private const val KEY_DEFAULT_POMODORO_ENABLED = "default_pomodoro_enabled"
+        private const val KEY_DEFAULT_POMODORO_WORK_MIN = "default_pomodoro_work_min"
+        private const val KEY_DEFAULT_POMODORO_BREAK_MIN = "default_pomodoro_break_min"
         private const val KEY_SELECTED_THEME_ID = "selected_theme_id"
         private const val KEY_PREV_DND_FILTER = "previous_dnd_filter"
         private const val KEY_HAS_PREV_DND_POLICY = "has_previous_dnd_policy"

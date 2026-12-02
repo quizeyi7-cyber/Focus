@@ -554,8 +554,10 @@ private fun FocusAppRoot(
                                         )
                                     )
                             )
-                            val fontScale = LocalDensity.current.fontScale
-                            val navLabelFontSize = (11.5f / fontScale.coerceAtLeast(1f)).coerceIn(9.2f, 11.5f).sp
+                            val density = LocalDensity.current
+                            val navLabelFontSize = with(density) {
+                                if (fontScale > 1.12f) 10.5.dp.toSp() else 11.5.sp
+                            }
                             NavigationBar(
                                 containerColor = palette.navBarSurface,
                                 tonalElevation = 0.dp
@@ -659,6 +661,10 @@ private fun FocusAppTabContent(
                 onStepMinutes = viewModel::stepMinutes,
                 onSetHours = viewModel::setSelectedHours,
                 onSetMinutes = viewModel::setSelectedMinutes,
+                onTogglePomodoro = viewModel::togglePomodoro,
+                onStepPomodoroWork = viewModel::stepPomodoroWorkMinutes,
+                onStepPomodoroBreak = viewModel::stepPomodoroBreakMinutes,
+                onApplyPomodoroPreset = viewModel::applyPomodoroRhythmPreset,
                 onSelectTask = viewModel::selectTaskForSession,
                 onDismissCompletion = viewModel::dismissCompletionBanner,
                 onOpenTasksTab = { viewModel.selectTab(MainTab.TASKS) },
@@ -701,9 +707,11 @@ private fun FocusAppTabContent(
             MainTab.SETTINGS -> SettingsScreen(
                 uiState = uiState,
                 onSelectTheme = viewModel::selectTheme,
-                onSetLockInsideFocusApp = viewModel::setLockInsideFocusApp,
                 onSetSuppressNotifications = viewModel::setSuppressNotifications,
                 onTogglePomodoro = viewModel::togglePomodoro,
+                onStepPomodoroWork = viewModel::stepPomodoroWorkMinutes,
+                onStepPomodoroBreak = viewModel::stepPomodoroBreakMinutes,
+                onApplyPomodoroPreset = viewModel::applyPomodoroRhythmPreset,
                 onRefreshPermissions = viewModel::refreshPermissions,
                 onDeactivateDeviceAdmin = viewModel::deactivateDeviceAdminForUninstall
             )

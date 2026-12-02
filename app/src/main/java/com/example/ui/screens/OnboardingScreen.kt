@@ -529,7 +529,8 @@ fun RestrictedSettingsGuideCard(
                     text = "Android 13+ Restricted Setting?",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    color = palette.inkPrimary
+                    color = palette.inkPrimary,
+                    modifier = Modifier.weight(1f)
                 )
             }
             Text(
@@ -559,7 +560,9 @@ fun RestrictedSettingsGuideCard(
                         text = "Open App Info",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
-                        color = palette.inkPrimary
+                        color = palette.inkPrimary,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
@@ -598,13 +601,13 @@ fun PermissionSetupRow(
             .clip(rowShape)
             .background(bgColor)
             .border(1.dp, borderColor, rowShape)
-            .padding(horizontal = 14.dp, vertical = 14.dp)
+            .padding(horizontal = 12.dp, vertical = 13.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
-                .size(42.dp)
+                .size(38.dp)
                 .clip(CircleShape)
                 .background(
                     if (granted) palette.emerald.copy(alpha = 0.18f) else palette.accent.copy(alpha = 0.16f)
@@ -615,11 +618,11 @@ fun PermissionSetupRow(
                 imageVector = if (granted) Icons.Rounded.Check else icon,
                 contentDescription = null,
                 tint = if (granted) palette.emerald else palette.accent,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(19.dp)
             )
         }
 
-        Spacer(modifier = Modifier.width(12.dp))
+        Spacer(modifier = Modifier.width(10.dp))
 
         Column(modifier = Modifier.weight(1f)) {
             FlowRow(
@@ -637,7 +640,9 @@ fun PermissionSetupRow(
                         text = requiredBadge,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
-                        color = if (requiredBadge == "Required") palette.coral else palette.accent
+                        color = if (requiredBadge == "Required") palette.coral else palette.accent,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
@@ -649,7 +654,7 @@ fun PermissionSetupRow(
             )
         }
 
-        Spacer(modifier = Modifier.width(10.dp))
+        Spacer(modifier = Modifier.width(8.dp))
 
         Box(
             modifier = Modifier
@@ -664,7 +669,8 @@ fun PermissionSetupRow(
                 fontWeight = FontWeight.Bold,
                 color = if (granted) palette.emerald else palette.accent,
                 maxLines = 1,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                softWrap = false,
+                modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
             )
         }
     }

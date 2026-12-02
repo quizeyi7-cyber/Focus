@@ -87,7 +87,7 @@ class FocusGuardAccessibilityService : AccessibilityService() {
 
     /**
      * Immediately places the Accessibility service into dormant 0-event mode and removes
-     * any overlay anchor when Focus mode ends or the app closes.
+     * any overlay anchor and background recents task when Focus mode ends or the app closes.
      */
     fun enterDormantMode() {
         sessionActiveCached = false
@@ -95,6 +95,11 @@ class FocusGuardAccessibilityService : AccessibilityService() {
         PermissionHelper.setCurrentlyAllowedForegroundPackage(null)
         FocusOverlayController.forceRemoveAnchor(this)
         applyPowerAwareServiceInfo(active = false)
+        if (!FocusOverlayController.isMainActivityResumed &&
+            !PermissionHelper.isReturningFromExternalNavigation(windowMs = 45_000L)
+        ) {
+            FocusMonitorService.closeBackgroundAppTasks(applicationContext)
+        }
     }
 
     companion object {
@@ -108,14 +113,16 @@ class FocusGuardAccessibilityService : AccessibilityService() {
             if (active) {
                 info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
                     AccessibilityEvent.TYPE_WINDOWS_CHANGED
+                info.packageNames = null
                 info.feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC
                 info.notificationTimeout = 80L
                 info.flags = AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
             } else {
-                // Dormant low-power state: Android stops waking Focus while Focus mode is OFF
+                // Dormant 0-event state: Android stops dispatching accessibility events while Focus mode is OFF
                 info.eventTypes = 0
-                info.feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC
-                info.notificationTimeout = 1000L
+                info.packageNames = arrayOf("focus.dormant.no_events")
+                info.feedbackType = 0
+                info.notificationTimeout = 60_000L
                 info.flags = 0
             }
             serviceInfo = info
@@ -131,7 +138,7 @@ class FocusGuardAccessibilityService : AccessibilityService() {
         val snapshot = lockStore.getActiveSessionSnapshot()
         if (!snapshot.isActive || snapshot.remainingMs <= 0L) {
             enterDormantMode()
-            FocusMonitorService.stopIfInactive(applicationContext)
+            FocusMonitorService.stop(applicationContext)
             return
         }
 
@@ -236,11 +243,9 @@ class FocusGuardAccessibilityService : AccessibilityService() {
             return
         }
 
-        // 8. Block Settings / PackageInstaller during active Focus session
+        // 8. Block Settings / PackageInstaller during active Focus session (Strict Anti-Tamper Guard is always enabled by default)
         if (isSettingsOrInstallerPackage(pkg)) {
-            if (!PermissionHelper.isReturningFromExternalNavigation(windowMs = 4_500L) &&
-                (lockStore.lockInsideFocusApp || isTamperScreenDetected(pkg, className))
-            ) {
+            if (!PermissionHelper.isReturningFromExternalNavigation(windowMs = 4_500L)) {
                 val isFloating = FocusOverlayController.isMainActivityResumed
                 if (isFloating) {
                     dismissFloatingAndPopUpWindows(pkg)
