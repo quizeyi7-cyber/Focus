@@ -33,15 +33,27 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Restore Persistent Debug Keystore (V1 + V2 + V3 Signing)
+      - name: Accept Android SDK Licenses
         run: |
+          if command -v sdkmanager >/dev/null 2>&1; then
+            yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          elif [ -x "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          fi
+
+      - name: Restore & Verify Persistent Debug Keystore (V1 + V2 + V3 Signing)
+        run: |
+          DEBUG_JKS="${GITHUB_WORKSPACE}/debug.keystore"
           if [ -f ".github/signing/debug-keystore.b64" ]; then
-            tr -d ' \t\r\n' < .github/signing/debug-keystore.b64 | base64 -d > debug.keystore
+            tr -d ' \t\r\n' < .github/signing/debug-keystore.b64 | base64 -d > "$DEBUG_JKS" || true
           elif [ -f "debug.keystore.base64" ]; then
-            tr -d ' \t\r\n' < debug.keystore.base64 | base64 -d > debug.keystore
-          elif [ ! -f "debug.keystore" ]; then
+            tr -d ' \t\r\n' < debug.keystore.base64 | base64 -d > "$DEBUG_JKS" || true
+          fi
+
+          if ! keytool -list -keystore "$DEBUG_JKS" -storepass android -alias androiddebugkey >/dev/null 2>&1; then
+            rm -f "$DEBUG_JKS"
             keytool -genkeypair -v \
-              -keystore debug.keystore \
+              -keystore "$DEBUG_JKS" \
               -storetype PKCS12 \
               -alias androiddebugkey \
               -keyalg RSA \
@@ -52,9 +64,9 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
           mkdir -p ~/.android
-          cp debug.keystore ~/.android/debug.keystore
+          cp "$DEBUG_JKS" ~/.android/debug.keystore
 
-      - name: Configure Google Play App Signing Upload Keystore
+      - name: Configure & Verify Google Play App Signing Upload Keystore
         env:
           PLAY_UPLOAD_KEYSTORE_B64: ${{ secrets.PLAY_UPLOAD_KEYSTORE_B64 }}
           CUSTOM_STORE_PASSWORD: ${{ secrets.PLAY_STORE_PASSWORD }}
@@ -65,10 +77,22 @@ jobs:
           KEY_PASS="${CUSTOM_KEY_PASSWORD:-focusplayupload2026}"
 
           if [ -n "$PLAY_UPLOAD_KEYSTORE_B64" ]; then
-            printf '%s' "$PLAY_UPLOAD_KEYSTORE_B64" | tr -d ' \t\r\n' | base64 -d > "$UPLOAD_JKS"
-          elif [ -f ".github/signing/upload-keystore.b64" ]; then
-            tr -d ' \t\r\n' < .github/signing/upload-keystore.b64 | base64 -d > "$UPLOAD_JKS"
-          elif [ ! -f "$UPLOAD_JKS" ]; then
+            printf '%s' "$PLAY_UPLOAD_KEYSTORE_B64" | tr -d ' \t\r\n' | base64 -d > "$UPLOAD_JKS" 2>/dev/null || true
+          fi
+
+          if ! keytool -list -keystore "$UPLOAD_JKS" -storepass "$STORE_PASS" -alias upload >/dev/null 2>&1; then
+            rm -f "$UPLOAD_JKS"
+            STORE_PASS="focusplayupload2026"
+            KEY_PASS="focusplayupload2026"
+            if [ -f ".github/signing/upload-keystore.b64" ]; then
+              tr -d ' \t\r\n' < .github/signing/upload-keystore.b64 | base64 -d > "$UPLOAD_JKS" 2>/dev/null || true
+            fi
+          fi
+
+          if ! keytool -list -keystore "$UPLOAD_JKS" -storepass "$STORE_PASS" -alias upload >/dev/null 2>&1; then
+            rm -f "$UPLOAD_JKS"
+            STORE_PASS="focusplayupload2026"
+            KEY_PASS="focusplayupload2026"
             keytool -genkeypair -v \
               -keystore "$UPLOAD_JKS" \
               -storetype PKCS12 \
@@ -90,25 +114,16 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
-      - name: Build Signed Debug APK
+      - name: Build Signed Debug APK & Google Play Upload-Signed Release APK
         run: |
-          gradle :app:assembleDebug \
+          gradle :app:assembleDebug :app:assembleRelease :app:bundleRelease \
             --no-daemon \
             --no-configuration-cache \
             -Dkotlin.daemon.jvmargs="-Xmx3072m" \
             -Pksp.useKsp2=false \
             --stacktrace
 
-      - name: Build Google Play Upload-Signed Release APK & App Bundle (AAB)
-        run: |
-          gradle :app:assembleRelease :app:bundleRelease \
-            --no-daemon \
-            --no-configuration-cache \
-            -Dkotlin.daemon.jvmargs="-Xmx3072m" \
-            -Pksp.useKsp2=false \
-            --stacktrace
-
-      - name: Verify APK V1/V2/V3 Signatures (Google Play App Signing Verification)
+      - name: Verify APK V1/V2/V3 Signatures
         run: |
           APKSIGNER_BIN=$(find "${ANDROID_HOME}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)
           if [ -n "$APKSIGNER_BIN" ]; then
@@ -127,9 +142,11 @@ jobs:
         with:
           name: app-release-play-signed
           path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: warn
 
       - name: Upload Google Play App Bundle (AAB)
         uses: actions/upload-artifact@v4
         with:
           name: app-release-play-bundle-aab
           path: app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: warn
