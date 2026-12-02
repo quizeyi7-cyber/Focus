@@ -782,6 +782,7 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
                     delay(1_000L)
                 } else {
                     repository.lockStore.stopFocusSession()
+                    PermissionHelper.setCurrentlyAllowedForegroundPackage(null)
                     FocusOverlayController.forceRemoveAnchor(appContext)
                     com.example.system.FocusGuardAccessibilityService.activeInstance?.enterDormantMode()
                     if (wasActive && previousSession != null) {
@@ -796,7 +797,7 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
                                 lastCompletedMinutes = completedMin
                             )
                         }
-                        // Atomic fallback: guarantees session logging & auto-restoring System Home Launcher
+                        // Atomic fallback: guarantees session logging, completion notification & auto-killing background service/tasks
                         viewModelScope.launch(Dispatchers.IO) {
                             PermissionHelper.setFocusHomeLauncherEnabled(appContext, enabled = false)
                             if (repository.lockStore.claimSessionCompletion(previousSession.startWallMs)) {
@@ -815,6 +816,11 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
                                 if (previousSession.activeTaskId > 0L) {
                                     repository.incrementTaskPomodoro(previousSession.activeTaskId)
                                 }
+                                FocusMonitorService.notifySessionCompletedNaturally(
+                                    appContext,
+                                    previousSession.activeTaskTitle,
+                                    completedMin
+                                )
                             }
                             FocusWatchdogReceiver.cancel(appContext)
                             FocusMonitorService.turnOffDoNotDisturb(appContext)

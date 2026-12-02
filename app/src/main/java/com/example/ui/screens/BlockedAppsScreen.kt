@@ -6,6 +6,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,8 +48,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -80,8 +82,8 @@ private val APP_CATEGORIES = listOf("All", "Study", "Social", "Video", "Games", 
  * High-Performance App Shield Screen:
  * - Renders the full filtered app list directly in LazyColumn without artificial pagination delays
  *   or mid-scroll shimmer loops.
- * - Pre-warms app icons asynchronously on Dispatchers.IO and caches row state for locked 120 FPS
- *   scrolling across small, medium, and large Android screens.
+ * - Pre-warms app icons asynchronously on Dispatchers.IO and uses single-layer row containers
+ *   with zero coroutine overhead for cached icons for locked 120 FPS scrolling.
  */
 @Composable
 fun BlockedAppsScreen(
@@ -122,23 +124,29 @@ fun BlockedAppsScreen(
         }
     }
 
-    // Pre-warm icons in the background so fast flinging never decodes bitmaps on the UI thread
-    LaunchedEffect(filteredApps) {
-        withContext(Dispatchers.IO) {
-            filteredApps.take(40).forEach { app ->
-                if (AppIconCache.getCached(app.packageName) == null) {
-                    AppIconCache.loadIcon(context, app.packageName)
+    // Pre-warm icons once when the installed app catalog populates so toggling/searching never re-triggers IO loops
+    LaunchedEffect(uiState.installedApps.size) {
+        if (uiState.installedApps.isNotEmpty()) {
+            withContext(Dispatchers.IO) {
+                uiState.installedApps.take(64).forEach { app ->
+                    if (AppIconCache.getCached(app.packageName) == null) {
+                        AppIconCache.loadIcon(context, app.packageName)
+                    }
                 }
             }
         }
     }
 
-    val sharedSwitchColors = SwitchDefaults.colors(
+    val sharedSwitchColors = remember(palette) {
+        // Compute outside row composition; SwitchDefaults.colors is @Composable so we resolve below
+        palette
+    }
+    val switchColors = SwitchDefaults.colors(
         checkedThumbColor = Color.White,
-        checkedTrackColor = palette.emerald,
-        uncheckedThumbColor = palette.inkSecondary,
-        uncheckedTrackColor = palette.elevated,
-        uncheckedBorderColor = palette.border
+        checkedTrackColor = sharedSwitchColors.emerald,
+        uncheckedThumbColor = sharedSwitchColors.inkSecondary,
+        uncheckedTrackColor = sharedSwitchColors.elevated,
+        uncheckedBorderColor = sharedSwitchColors.border
     )
 
     BoxWithConstraints(
@@ -162,7 +170,7 @@ fun BlockedAppsScreen(
             contentPadding = PaddingValues(top = 12.dp, bottom = 26.dp)
         ) {
             // Clean Header
-            item(key = "shield_header") {
+            item(key = "shield_header", contentType = "header") {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -186,7 +194,7 @@ fun BlockedAppsScreen(
             }
 
             // Status Segmented Switcher (All | Allowed | Blocked) + Search + Category Chips
-            item(key = "allow_status_filters") {
+            item(key = "allow_status_filters", contentType = "filters") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         modifier = Modifier
@@ -273,23 +281,24 @@ fun BlockedAppsScreen(
                     ) {
                         items(APP_CATEGORIES, key = { it }) { category ->
                             val selected = category == uiState.selectedAppCategory
-                            Surface(
+                            val chipShape = RoundedCornerShape(14.dp)
+                            Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .clickable {
+                                    .iosSpringClick(pressedScale = 0.94f) {
                                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         onCategoryFilterChange(category)
-                                    },
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (selected) palette.accent else palette.elevated,
-                                border = BorderStroke(1.dp, if (selected) palette.accent else palette.border)
+                                    }
+                                    .clip(chipShape)
+                                    .background(if (selected) palette.accent else palette.elevated)
+                                    .border(1.dp, if (selected) palette.accent else palette.border, chipShape)
+                                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                                contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = category,
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (selected) Color.White else palette.inkSecondary,
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
+                                    color = if (selected) Color.White else palette.inkSecondary
                                 )
                             }
                         }
@@ -301,78 +310,83 @@ fun BlockedAppsScreen(
                         filteredApps.isNotEmpty()
                     ) {
                         val allAllowedInCat = filteredApps.all { it.isAllowed }
-                        Surface(
+                        val bulkShape = RoundedCornerShape(14.dp)
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable {
+                                .iosSpringClick(pressedScale = 0.97f) {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onSetCategoryAllowed(uiState.selectedAppCategory, !allAllowedInCat)
-                                },
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (allAllowedInCat) palette.coralContainer.copy(alpha = 0.72f) else palette.emeraldContainer.copy(alpha = 0.72f),
-                            border = BorderStroke(
-                                1.dp,
-                                if (allAllowedInCat) palette.coral.copy(alpha = 0.48f) else palette.emerald.copy(alpha = 0.48f)
-                            )
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
-                            ) {
-                                Icon(
-                                    imageVector = if (allAllowedInCat) Icons.Rounded.Block else Icons.Rounded.CheckCircle,
-                                    contentDescription = null,
-                                    tint = if (allAllowedInCat) palette.coral else palette.emerald,
-                                    modifier = Modifier.size(17.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = if (allAllowedInCat) {
-                                        "Block All ${uiState.selectedAppCategory} (${filteredApps.size})"
+                                }
+                                .clip(bulkShape)
+                                .background(
+                                    if (allAllowedInCat) {
+                                        palette.coralContainer.copy(alpha = 0.72f)
                                     } else {
-                                        "Allow All ${uiState.selectedAppCategory} (${filteredApps.size})"
-                                    },
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = palette.inkPrimary
+                                        palette.emeraldContainer.copy(alpha = 0.72f)
+                                    }
                                 )
-                            }
+                                .border(
+                                    1.dp,
+                                    if (allAllowedInCat) {
+                                        palette.coral.copy(alpha = 0.48f)
+                                    } else {
+                                        palette.emerald.copy(alpha = 0.48f)
+                                    },
+                                    bulkShape
+                                )
+                                .padding(horizontal = 14.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = if (allAllowedInCat) Icons.Rounded.Block else Icons.Rounded.CheckCircle,
+                                contentDescription = null,
+                                tint = if (allAllowedInCat) palette.coral else palette.emerald,
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = if (allAllowedInCat) {
+                                    "Block All ${uiState.selectedAppCategory} (${filteredApps.size})"
+                                } else {
+                                    "Allow All ${uiState.selectedAppCategory} (${filteredApps.size})"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.inkPrimary
+                            )
                         }
                     } else if (uiState.allowedAppsCount > 0 && uiState.selectedAppCategory != "Browser") {
-                        Surface(
+                        val bulkShape = RoundedCornerShape(14.dp)
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable {
+                                .iosSpringClick(pressedScale = 0.97f) {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onBlockAllApps()
                                 }
+                                .clip(bulkShape)
+                                .background(palette.coralContainer.copy(alpha = 0.72f))
+                                .border(1.dp, palette.coral.copy(alpha = 0.45f), bulkShape)
+                                .padding(horizontal = 14.dp, vertical = 11.dp)
                                 .testTag("block_all_apps_button"),
-                            shape = RoundedCornerShape(14.dp),
-                            color = palette.coralContainer.copy(alpha = 0.72f),
-                            border = BorderStroke(1.dp, palette.coral.copy(alpha = 0.45f))
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Block,
-                                    contentDescription = null,
-                                    tint = palette.coral,
-                                    modifier = Modifier.size(17.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "Block All Apps (${uiState.allowedAppsCount} Allowed)",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = palette.inkPrimary
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.Rounded.Block,
+                                contentDescription = null,
+                                tint = palette.coral,
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Block All Apps (${uiState.allowedAppsCount} Allowed)",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.inkPrimary
+                            )
                         }
                     }
                 }
@@ -387,7 +401,7 @@ fun BlockedAppsScreen(
                     ShimmerAppRowPlaceholder()
                 }
             } else if (filteredApps.isEmpty()) {
-                item(key = "apps_empty") {
+                item(key = "apps_empty", contentType = "empty_state") {
                     GlassObsidianCard(
                         modifier = Modifier.fillMaxWidth(),
                         cornerRadius = 22.dp
@@ -444,7 +458,7 @@ fun BlockedAppsScreen(
                     }
                     InstalledAppAllowRow(
                         app = app,
-                        switchColors = sharedSwitchColors,
+                        switchColors = switchColors,
                         onToggleAllowed = onToggle
                     )
                 }
@@ -456,61 +470,57 @@ fun BlockedAppsScreen(
 private val RowOuterShape = RoundedCornerShape(18.dp)
 private val IconSquircleShape = RoundedCornerShape(12.dp)
 private val PillSkeletonShape = RoundedCornerShape(8.dp)
+private val LockedBadgeShape = RoundedCornerShape(10.dp)
 
 @Composable
 private fun ShimmerAppRowPlaceholder() {
     val palette = LocalFocusPalette.current
     val placeholderColor = palette.elevated.copy(alpha = 0.65f)
 
-    Surface(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RowOuterShape)
+            .background(palette.surface.copy(alpha = if (palette.isLight) 0.90f else 0.84f))
+            .border(1.dp, palette.border.copy(alpha = 0.65f), RowOuterShape)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
             .testTag("shield_shimmer_loading_row"),
-        shape = RowOuterShape,
-        color = palette.surface.copy(alpha = if (palette.isLight) 0.90f else 0.84f),
-        border = BorderStroke(1.dp, palette.border.copy(alpha = 0.65f))
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .size(42.dp)
+                .clip(IconSquircleShape)
+                .background(placeholderColor)
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(42.dp)
-                    .clip(IconSquircleShape)
+                    .fillMaxWidth(0.54f)
+                    .height(14.dp)
+                    .clip(PillSkeletonShape)
                     .background(placeholderColor)
             )
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(7.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(0.54f)
-                        .height(14.dp)
-                        .clip(PillSkeletonShape)
-                        .background(placeholderColor)
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(0.32f)
-                        .height(10.dp)
-                        .clip(PillSkeletonShape)
-                        .background(placeholderColor)
-                )
-            }
-            Spacer(modifier = Modifier.width(10.dp))
             Box(
                 modifier = Modifier
-                    .width(46.dp)
-                    .height(26.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                    .fillMaxWidth(0.32f)
+                    .height(10.dp)
+                    .clip(PillSkeletonShape)
                     .background(placeholderColor)
             )
         }
+        Spacer(modifier = Modifier.width(10.dp))
+        Box(
+            modifier = Modifier
+                .width(46.dp)
+                .height(26.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(placeholderColor)
+        )
     }
 }
 
@@ -565,13 +575,13 @@ private fun InstalledAppAllowRow(
 ) {
     val palette = LocalFocusPalette.current
     val context = LocalContext.current
+
+    // Fast synchronous LruCache hit avoids allocating a coroutine on scrolled rows that are already pre-warmed
     val cachedInitial = remember(app.packageName) { AppIconCache.getCached(app.packageName) }
-    val iconBitmap: ImageBitmap? by produceState(
-        initialValue = cachedInitial,
-        key1 = app.packageName
-    ) {
-        if (value == null) {
-            value = AppIconCache.loadIcon(context, app.packageName)
+    var loadedBitmap by remember(app.packageName) { mutableStateOf<ImageBitmap?>(cachedInitial) }
+    if (loadedBitmap == null) {
+        LaunchedEffect(app.packageName) {
+            loadedBitmap = AppIconCache.loadIcon(context, app.packageName)
         }
     }
 
@@ -582,126 +592,116 @@ private fun InstalledAppAllowRow(
             palette.surface.copy(alpha = if (palette.isLight) 0.94f else 0.90f)
         }
     }
-    val borderStroke = remember(app.isAllowed, palette) {
-        BorderStroke(
-            1.dp,
-            if (app.isAllowed) palette.emerald.copy(alpha = 0.36f) else palette.border.copy(alpha = 0.55f)
-        )
+    val borderColor = remember(app.isAllowed, palette) {
+        if (app.isAllowed) palette.emerald.copy(alpha = 0.36f) else palette.border.copy(alpha = 0.55f)
     }
 
-    Surface(
+    // Single-pass Row container eliminates nested Surface + Box + dual-clip layers for locked 120 FPS scrolling
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RowOuterShape)
-            .clickable(onClick = onToggleAllowed)
+            .background(containerColor)
+            .border(1.dp, borderColor, RowOuterShape)
+            .clickable(enabled = !app.isExternalBrowser, onClick = onToggleAllowed)
+            .padding(horizontal = 14.dp, vertical = 11.dp)
             .testTag("app_row_${app.packageName}"),
-        shape = RowOuterShape,
-        color = containerColor,
-        border = borderStroke
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 11.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            val bmp = iconBitmap
-            if (bmp != null) {
-                Image(
-                    bitmap = bmp,
-                    contentDescription = "${app.label} icon",
-                    modifier = Modifier
-                        .size(42.dp)
-                        .clip(IconSquircleShape)
+        val bmp = loadedBitmap
+        if (bmp != null) {
+            Image(
+                bitmap = bmp,
+                contentDescription = "${app.label} icon",
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(IconSquircleShape)
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(IconSquircleShape)
+                    .background(palette.elevated),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Apps,
+                    contentDescription = null,
+                    tint = palette.accent.copy(alpha = 0.75f),
+                    modifier = Modifier.size(20.dp)
                 )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .size(42.dp)
-                        .clip(IconSquircleShape)
-                        .background(palette.elevated),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Apps,
-                        contentDescription = null,
-                        tint = palette.accent.copy(alpha = 0.75f),
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
             }
+        }
 
-            Spacer(modifier = Modifier.width(12.dp))
+        Spacer(modifier = Modifier.width(12.dp))
 
-            Column(modifier = Modifier.weight(1f)) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = app.label,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.inkPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 Text(
-                    text = app.label,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = palette.inkPrimary,
+                    text = when {
+                        app.isExternalBrowser -> "Blocked (Use Study Web)"
+                        app.isAllowed -> "Allowed"
+                        else -> "Blocked"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = if (app.isAllowed && !app.isExternalBrowser) palette.emerald else palette.coral,
+                    maxLines = 1
+                )
+                Text(
+                    text = "• ${app.category}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.inkSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(2.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = when {
-                            app.isExternalBrowser -> "Blocked (Use Study Web)"
-                            app.isAllowed -> "Allowed"
-                            else -> "Blocked"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = if (app.isAllowed && !app.isExternalBrowser) palette.emerald else palette.coral,
-                        maxLines = 1
-                    )
-                    Text(
-                        text = "• ${app.category}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = palette.inkSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
             }
+        }
 
-            Spacer(modifier = Modifier.width(8.dp))
+        Spacer(modifier = Modifier.width(8.dp))
 
-            if (app.isExternalBrowser) {
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = palette.coralContainer.copy(alpha = 0.78f),
-                    border = BorderStroke(1.dp, palette.coral.copy(alpha = 0.45f))
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Block,
-                            contentDescription = "External Browser Blocked",
-                            tint = palette.coral,
-                            modifier = Modifier.size(13.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "Locked",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = palette.coral
-                        )
-                    }
-                }
-            } else {
-                Switch(
-                    checked = app.isAllowed,
-                    onCheckedChange = { onToggleAllowed() },
-                    colors = switchColors
+        if (app.isExternalBrowser) {
+            Row(
+                modifier = Modifier
+                    .clip(LockedBadgeShape)
+                    .background(palette.coralContainer.copy(alpha = 0.78f))
+                    .border(1.dp, palette.coral.copy(alpha = 0.45f), LockedBadgeShape)
+                    .padding(horizontal = 9.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Block,
+                    contentDescription = "External Browser Blocked",
+                    tint = palette.coral,
+                    modifier = Modifier.size(13.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = "Locked",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.coral
                 )
             }
+        } else {
+            Switch(
+                checked = app.isAllowed,
+                onCheckedChange = { onToggleAllowed() },
+                colors = switchColors
+            )
         }
     }
 }

@@ -56,7 +56,6 @@ class FocusMonitorService : Service() {
     private var lastWatchdogArmMs = 0L
     private var lastKnownForegroundPkg: String? = null
     private var lastKnownForegroundAtMs = 0L
-    private var isStoppingIntentionally = false
 
     @Volatile
     private var isScreenInteractive = true
@@ -159,7 +158,17 @@ class FocusMonitorService : Service() {
         if (!isStoppingIntentionally && ::lockStore.isInitialized && lockStore.isSessionActive()) {
             FocusWatchdogReceiver.scheduleNext(applicationContext, intervalMs = 2_000L)
         } else {
+            PermissionHelper.setCurrentlyAllowedForegroundPackage(null)
+            FocusWatchdogReceiver.cancel(applicationContext)
+            PermissionHelper.setFocusHomeLauncherEnabled(applicationContext, enabled = false)
+            FocusOverlayController.forceRemoveAnchor(applicationContext)
+            FocusGuardAccessibilityService.activeInstance?.enterDormantMode()
             turnOffDoNotDisturb(applicationContext)
+            if (!FocusOverlayController.isMainActivityResumed &&
+                !PermissionHelper.isReturningFromExternalNavigation(windowMs = 45_000L)
+            ) {
+                closeBackgroundAppTasks(applicationContext)
+            }
         }
         super.onDestroy()
     }
@@ -168,6 +177,7 @@ class FocusMonitorService : Service() {
         isStoppingIntentionally = true
         isServiceRunning = false
         monitorJob?.cancel()
+        PermissionHelper.setCurrentlyAllowedForegroundPackage(null)
         FocusWatchdogReceiver.cancel(this)
         PermissionHelper.setFocusHomeLauncherEnabled(applicationContext, enabled = false)
         restoreDoNotDisturb()
@@ -179,6 +189,11 @@ class FocusMonitorService : Service() {
         } catch (_: Exception) {
         }
         stopForeground(STOP_FOREGROUND_REMOVE)
+        if (!FocusOverlayController.isMainActivityResumed &&
+            !PermissionHelper.isReturningFromExternalNavigation(windowMs = 45_000L)
+        ) {
+            closeBackgroundAppTasks(applicationContext)
+        }
         stopSelf()
     }
 
@@ -443,6 +458,7 @@ class FocusMonitorService : Service() {
     private suspend fun completeSessionNaturally(snapshot: com.example.data.ActiveSessionSnapshot) {
         isStoppingIntentionally = true
         isServiceRunning = false
+        PermissionHelper.setCurrentlyAllowedForegroundPackage(null)
         lockStore.stopFocusSession()
         val claimed = lockStore.claimSessionCompletion(snapshot.startWallMs)
         FocusWatchdogReceiver.cancel(this)
@@ -472,7 +488,8 @@ class FocusMonitorService : Service() {
                 }
             } catch (_: Exception) {
             }
-            showCompletionNotification(
+            notifySessionCompletedNaturally(
+                applicationContext,
                 snapshot.activeTaskTitle,
                 (snapshot.totalDurationMs / 60_000L).toInt().coerceAtLeast(1)
             )
@@ -670,44 +687,6 @@ class FocusMonitorService : Service() {
         return builder.build()
     }
 
-    private fun showCompletionNotification(taskTitle: String, minutes: Int) {
-        if (!PermissionHelper.hasPostNotificationsPermission(this)) return
-        val intent = Intent(this, MainActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        }
-        val pi = PendingIntent.getActivity(
-            this,
-            1,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val cleanTask = taskTitle.ifBlank { "Deep Focus Session" }
-        val notif = NotificationCompat.Builder(this, COMPLETION_CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
-            .setColor(0xFF10B981.toInt())
-            .setContentTitle("🌲 Healthy Tree Added to Your Forest!")
-            .setContentText("Completed $minutes min on $cleanTask. All apps are now unlocked.")
-            .setSubText("Focus Complete")
-            .setStyle(
-                NotificationCompat.BigTextStyle()
-                    .setBigContentTitle("🌲 Healthy Tree Added to Your Forest!")
-                    .bigText("You completed $minutes minutes of deep focus on \"$cleanTask\". Your Focus Tree reached Stage 5/5 and all shielded apps are now unlocked.")
-            )
-            .setAutoCancel(true)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setContentIntent(pi)
-            .addAction(
-                R.mipmap.ic_launcher,
-                "View Forest",
-                pi
-            )
-            .build()
-
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-        nm?.notify(COMPLETION_NOTIFICATION_ID, notif)
-    }
-
     companion object {
         private const val CHANNEL_ID = "focus_active_session_channel"
         private const val COMPLETION_CHANNEL_ID = "focus_completion_channel"
@@ -719,20 +698,78 @@ class FocusMonitorService : Service() {
         @Volatile
         private var isServiceRunning = false
 
+        @Volatile
+        var isStoppingIntentionally = false
+
+        fun notifySessionCompletedNaturally(context: Context, taskTitle: String, minutes: Int) {
+            val appCtx = context.applicationContext
+            if (!PermissionHelper.hasPostNotificationsPermission(appCtx)) return
+            try {
+                val nm = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    val doneChannel = NotificationChannel(
+                        COMPLETION_CHANNEL_ID,
+                        "Focus Complete",
+                        NotificationManager.IMPORTANCE_HIGH
+                    )
+                    nm.createNotificationChannel(doneChannel)
+                }
+                val intent = Intent(appCtx, MainActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                }
+                val pi = PendingIntent.getActivity(
+                    appCtx,
+                    1,
+                    intent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                val cleanTask = taskTitle.ifBlank { "Deep Focus Session" }
+                val notif = NotificationCompat.Builder(appCtx, COMPLETION_CHANNEL_ID)
+                    .setSmallIcon(R.mipmap.ic_launcher)
+                    .setColor(0xFF10B981.toInt())
+                    .setContentTitle("🌲 Healthy Tree Added to Your Forest!")
+                    .setContentText("Completed $minutes min on $cleanTask. All apps are now unlocked.")
+                    .setSubText("Focus Complete")
+                    .setStyle(
+                        NotificationCompat.BigTextStyle()
+                            .setBigContentTitle("🌲 Healthy Tree Added to Your Forest!")
+                            .bigText("You completed $minutes minutes of deep focus on \"$cleanTask\". Your Focus Tree reached Stage 5/5 and all shielded apps are now unlocked.")
+                    )
+                    .setAutoCancel(true)
+                    .setPriority(NotificationCompat.PRIORITY_HIGH)
+                    .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                    .setContentIntent(pi)
+                    .addAction(
+                        R.mipmap.ic_launcher,
+                        "View Forest",
+                        pi
+                    )
+                    .build()
+                nm.notify(COMPLETION_NOTIFICATION_ID, notif)
+            } catch (_: Exception) {
+            }
+        }
+
         fun start(context: Context) {
-            val intent = Intent(context, FocusMonitorService::class.java).apply {
+            val appCtx = context.applicationContext
+            if (!FocusLockStore(appCtx).isSessionActiveFast()) {
+                stop(appCtx)
+                return
+            }
+            isStoppingIntentionally = false
+            val intent = Intent(appCtx, FocusMonitorService::class.java).apply {
                 action = ACTION_START_SERVICE
             }
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    ContextCompat.startForegroundService(context, intent)
+                    ContextCompat.startForegroundService(appCtx, intent)
                 } else {
-                    context.startService(intent)
+                    appCtx.startService(intent)
                 }
             } catch (_: Exception) {
                 // Fallback to regular startService if OEM blocks background FGS promotion
                 try {
-                    context.startService(intent)
+                    appCtx.startService(intent)
                 } catch (_: Exception) {
                 }
             }
@@ -740,7 +777,9 @@ class FocusMonitorService : Service() {
 
         fun stop(context: Context) {
             val appCtx = context.applicationContext
+            isStoppingIntentionally = true
             isServiceRunning = false
+            PermissionHelper.setCurrentlyAllowedForegroundPackage(null)
             FocusWatchdogReceiver.cancel(appCtx)
             PermissionHelper.setFocusHomeLauncherEnabled(appCtx, enabled = false)
             FocusOverlayController.forceRemoveAnchor(appCtx)
@@ -755,13 +794,20 @@ class FocusMonitorService : Service() {
                 appCtx.stopService(Intent(appCtx, FocusMonitorService::class.java))
             } catch (_: Exception) {
             }
+            if (!FocusOverlayController.isMainActivityResumed &&
+                !PermissionHelper.isReturningFromExternalNavigation(windowMs = 45_000L)
+            ) {
+                closeBackgroundAppTasks(appCtx)
+            }
         }
 
         fun stopIfInactive(context: Context) {
             val appCtx = context.applicationContext
             val store = FocusLockStore(appCtx)
             if (!store.isSessionActiveFast()) {
+                isStoppingIntentionally = true
                 isServiceRunning = false
+                PermissionHelper.setCurrentlyAllowedForegroundPackage(null)
                 FocusWatchdogReceiver.cancel(appCtx)
                 PermissionHelper.setFocusHomeLauncherEnabled(appCtx, enabled = false)
                 FocusOverlayController.forceRemoveAnchor(appCtx)
@@ -775,6 +821,11 @@ class FocusMonitorService : Service() {
                 try {
                     appCtx.stopService(Intent(appCtx, FocusMonitorService::class.java))
                 } catch (_: Exception) {
+                }
+                if (!FocusOverlayController.isMainActivityResumed &&
+                    !PermissionHelper.isReturningFromExternalNavigation(windowMs = 45_000L)
+                ) {
+                    closeBackgroundAppTasks(appCtx)
                 }
             }
         }

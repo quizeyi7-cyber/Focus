@@ -220,50 +220,37 @@ fun FocusSanctuaryScreen(
                         )
                     }
                 }
-                Spacer(modifier = Modifier.width(8.dp))
-                Surface(
-                    modifier = Modifier
-                        .heightIn(min = 40.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .iosSpringClick(onClick = onOpenSettingsTab)
-                        .testTag("focus_header_shield_status"),
-                    shape = RoundedCornerShape(14.dp),
-                    color = if (uiState.permissions.allRequiredGranted) {
-                        palette.emeraldContainer.copy(alpha = 0.78f)
-                    } else {
-                        palette.coralContainer.copy(alpha = 0.82f)
-                    },
-                    border = BorderStroke(
-                        1.dp,
-                        if (uiState.permissions.allRequiredGranted) {
-                            palette.emerald.copy(alpha = 0.34f)
-                        } else {
-                            palette.coral.copy(alpha = 0.45f)
-                        }
-                    )
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                if (!uiState.permissions.allRequiredGranted) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Surface(
+                        modifier = Modifier
+                            .heightIn(min = 40.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .iosSpringClick(onClick = onOpenSettingsTab)
+                            .testTag("focus_header_shield_status"),
+                        shape = RoundedCornerShape(14.dp),
+                        color = palette.coralContainer.copy(alpha = 0.82f),
+                        border = BorderStroke(1.dp, palette.coral.copy(alpha = 0.45f))
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.VerifiedUser,
-                            contentDescription = "Shield Permissions Status",
-                            tint = if (uiState.permissions.allRequiredGranted) palette.emerald else palette.coral,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = if (uiState.permissions.allRequiredGranted) {
-                                "Shield Ready"
-                            } else {
-                                "${uiState.permissions.coreGrantedCount}/${uiState.permissions.coreTotalCount} Perms"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = palette.inkPrimary,
-                            maxLines = 1
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.VerifiedUser,
+                                contentDescription = "Missing Permissions",
+                                tint = palette.coral,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "${uiState.permissions.remainingRequiredCount} Perms Needed",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.inkPrimary,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
             }

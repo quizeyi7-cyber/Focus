@@ -92,6 +92,7 @@ class FocusGuardAccessibilityService : AccessibilityService() {
     fun enterDormantMode() {
         sessionActiveCached = false
         cachedHasDisallowedFloatingWindow = false
+        PermissionHelper.setCurrentlyAllowedForegroundPackage(null)
         FocusOverlayController.forceRemoveAnchor(this)
         applyPowerAwareServiceInfo(active = false)
     }
@@ -127,13 +128,15 @@ class FocusGuardAccessibilityService : AccessibilityService() {
         if (!::lockStore.isInitialized) {
             lockStore = FocusLockStore(this)
         }
-        if (!lockStore.isSessionActive()) {
-            syncPowerMode()
+        val snapshot = lockStore.getActiveSessionSnapshot()
+        if (!snapshot.isActive || snapshot.remainingMs <= 0L) {
+            enterDormantMode()
+            FocusMonitorService.stopIfInactive(applicationContext)
             return
         }
 
         val now = System.currentTimeMillis()
-        if (now - lastServicePingMs > 45_000L) {
+        if (snapshot.remainingMs > 1_500L && now - lastServicePingMs > 45_000L) {
             lastServicePingMs = now
             FocusMonitorService.start(applicationContext)
         }

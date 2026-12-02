@@ -319,77 +319,131 @@ private fun PermissionsSetupStep(
                 trackColor = palette.elevated
             )
 
-            VerifiedPrivacySecurityCard()
-
             Spacer(modifier = Modifier.height(2.dp))
 
-            PermissionSetupRow(
-                icon = Icons.Rounded.QueryStats,
-                title = "Usage Access",
-                subtitle = "Detects and closes disallowed apps",
-                granted = permissions.usageAccessGranted,
-                testTag = "perm_usage_card",
-                onClick = onOpenUsageAccess
-            )
+            if (permissions.allRequiredGranted) {
+                GlassObsidianCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    cornerRadius = 22.dp,
+                    accentBorderColor = palette.emerald.copy(alpha = 0.55f)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 18.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(palette.emerald.copy(alpha = 0.18f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = palette.emerald,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "All Required Shields Active",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.inkPrimary
+                            )
+                            Text(
+                                text = "Your Focus Sanctuary is ready. Tap below to enter.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.inkSecondary
+                            )
+                        }
+                    }
+                }
+            } else {
+                if (!permissions.usageAccessGranted) {
+                    PermissionSetupRow(
+                        icon = Icons.Rounded.QueryStats,
+                        title = "Usage Access",
+                        subtitle = "Detects and closes disallowed apps",
+                        granted = false,
+                        testTag = "perm_usage_card",
+                        onClick = onOpenUsageAccess
+                    )
+                }
 
-            PermissionSetupRow(
-                icon = Icons.Rounded.Layers,
-                title = "Display Over Apps",
-                subtitle = "Shows Focus Shield over blocked apps",
-                granted = permissions.overlayGranted,
-                testTag = "perm_overlay_card",
-                onClick = onOpenOverlay
-            )
+                if (!permissions.overlayGranted) {
+                    PermissionSetupRow(
+                        icon = Icons.Rounded.Layers,
+                        title = "Display Over Apps",
+                        subtitle = "Shows Focus Shield over blocked apps",
+                        granted = false,
+                        testTag = "perm_overlay_card",
+                        onClick = onOpenOverlay
+                    )
+                }
 
-            PermissionSetupRow(
-                icon = Icons.Rounded.AccessibilityNew,
-                title = "Accessibility Guard",
-                subtitle = "Detects app switches only • Zero screen reading or gesture control",
-                granted = permissions.accessibilityGranted,
-                testTag = "perm_accessibility_card",
-                onClick = onOpenAccessibility
-            )
+                if (!permissions.accessibilityGranted) {
+                    PermissionSetupRow(
+                        icon = Icons.Rounded.AccessibilityNew,
+                        title = "Accessibility Guard",
+                        subtitle = "Detects app switches only • Zero screen reading or gesture control",
+                        granted = false,
+                        testTag = "perm_accessibility_card",
+                        onClick = onOpenAccessibility
+                    )
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !permissions.accessibilityGranted) {
-                RestrictedSettingsGuideCard(onOpenAppInfo = onOpenAppInfo)
-            }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        RestrictedSettingsGuideCard(onOpenAppInfo = onOpenAppInfo)
+                    }
+                }
 
-            PermissionSetupRow(
-                icon = Icons.Rounded.NotificationsPaused,
-                title = "Call-Safe Do Not Disturb",
-                subtitle = "Silences app alerts while keeping calls",
-                granted = permissions.dndPolicyGranted,
-                testTag = "perm_notification_card",
-                onClick = onOpenDndShield
-            )
+                if (!permissions.dndPolicyGranted) {
+                    PermissionSetupRow(
+                        icon = Icons.Rounded.NotificationsPaused,
+                        title = "Call-Safe Do Not Disturb",
+                        subtitle = "Silences app alerts while keeping calls",
+                        granted = false,
+                        testTag = "perm_notification_card",
+                        onClick = onOpenDndShield
+                    )
+                }
 
-            PermissionSetupRow(
-                icon = Icons.Rounded.AdminPanelSettings,
-                title = "Uninstall Protection",
-                subtitle = "Prevents uninstall during active sessions",
-                granted = permissions.deviceAdminActive,
-                testTag = "perm_admin_card",
-                onClick = onOpenDeviceAdmin
-            )
+                if (!permissions.deviceAdminActive) {
+                    PermissionSetupRow(
+                        icon = Icons.Rounded.AdminPanelSettings,
+                        title = "Uninstall Protection",
+                        subtitle = "Prevents uninstall during active sessions",
+                        granted = false,
+                        testTag = "perm_admin_card",
+                        onClick = onOpenDeviceAdmin
+                    )
+                }
 
-            PermissionSetupRow(
-                icon = Icons.Rounded.BatteryChargingFull,
-                title = "Battery Protection",
-                subtitle = "Keeps timer reliable while locked",
-                granted = permissions.batteryUnrestricted,
-                testTag = "perm_battery_card",
-                onClick = onOpenBatteryUnrestricted
-            )
+                if (!permissions.batteryUnrestricted) {
+                    PermissionSetupRow(
+                        icon = Icons.Rounded.BatteryChargingFull,
+                        title = "Battery Protection",
+                        subtitle = "Keeps timer reliable while locked",
+                        granted = false,
+                        testTag = "perm_battery_card",
+                        onClick = onOpenBatteryUnrestricted
+                    )
+                }
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                PermissionSetupRow(
-                    icon = Icons.Rounded.Security,
-                    title = "Timer Notification",
-                    subtitle = "Shows live countdown in the status bar",
-                    granted = permissions.postNotificationsGranted,
-                    testTag = "perm_post_notif_card",
-                    onClick = onRequestPostNotifications
-                )
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !permissions.postNotificationsGranted) {
+                    PermissionSetupRow(
+                        icon = Icons.Rounded.Security,
+                        title = "Timer Notification",
+                        subtitle = "Shows live countdown in the status bar",
+                        granted = false,
+                        testTag = "perm_post_notif_card",
+                        onClick = onRequestPostNotifications
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -443,78 +497,6 @@ private fun PermissionsSetupStep(
                     )
                 }
             )
-        }
-    }
-}
-
-@Composable
-fun VerifiedPrivacySecurityCard(
-    modifier: Modifier = Modifier
-) {
-    val palette = LocalFocusPalette.current
-    val context = LocalContext.current
-    var certInfo by remember {
-        mutableStateOf(
-            com.example.system.AppSigningCertificateInfo(
-                sha256Fingerprint = "Verifying APK V2/V3 Signature…",
-                schemeSummary = "APK Signature Scheme V2/V3 • Google Play App Signing Ready",
-                isVerified = true
-            )
-        )
-    }
-    LaunchedEffect(context) {
-        certInfo = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            PermissionHelper.getAppSigningCertificateInfo(context)
-        }
-    }
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("verified_privacy_security_card"),
-        shape = RoundedCornerShape(18.dp),
-        color = palette.emeraldContainer.copy(alpha = if (palette.isLight) 0.85f else 0.45f),
-        border = BorderStroke(1.dp, palette.emerald.copy(alpha = 0.45f))
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(palette.emerald.copy(alpha = 0.18f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.VerifiedUser,
-                    contentDescription = null,
-                    tint = palette.emerald,
-                    modifier = Modifier.size(19.dp)
-                )
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Google Play App Signing & Privacy Verified",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = palette.inkPrimary
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "Zero screen reading • Zero gesture control • System TLS • 100% on-device",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = palette.inkSecondary
-                )
-                Spacer(modifier = Modifier.height(3.dp))
-                Text(
-                    text = "Cert SHA-256: ${certInfo.sha256Fingerprint}",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = palette.emerald
-                )
-            }
         }
     }
 }
@@ -609,87 +591,81 @@ fun PermissionSetupRow(
         palette.border.copy(alpha = 0.55f)
     }
 
-    Box(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
+            .iosSpringClick(pressedScale = 0.97f, onClick = onClick)
             .clip(rowShape)
             .background(bgColor)
             .border(1.dp, borderColor, rowShape)
-            .clickable(onClick = onClick)
-            .testTag(testTag)
+            .padding(horizontal = 14.dp, vertical = 14.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .size(42.dp)
+                .clip(CircleShape)
+                .background(
+                    if (granted) palette.emerald.copy(alpha = 0.18f) else palette.accent.copy(alpha = 0.16f)
+                ),
+            contentAlignment = Alignment.Center
         ) {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (granted) palette.emerald.copy(alpha = 0.18f) else palette.accent.copy(alpha = 0.16f)
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = if (granted) Icons.Rounded.Check else icon,
-                    contentDescription = null,
-                    tint = if (granted) palette.emerald else palette.accent,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
+            Icon(
+                imageVector = if (granted) Icons.Rounded.Check else icon,
+                contentDescription = null,
+                tint = if (granted) palette.emerald else palette.accent,
+                modifier = Modifier.size(20.dp)
+            )
+        }
 
-            Spacer(modifier = Modifier.width(12.dp))
+        Spacer(modifier = Modifier.width(12.dp))
 
-            Column(modifier = Modifier.weight(1f)) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = palette.inkPrimary
-                    )
-                    if (requiredBadge != null && !granted) {
-                        Text(
-                            text = requiredBadge,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = if (requiredBadge == "Required") palette.coral else palette.accent
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = palette.inkSecondary
-                )
-            }
-
-            Spacer(modifier = Modifier.width(10.dp))
-
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(
-                        if (granted) palette.emerald.copy(alpha = 0.18f) else palette.accent.copy(alpha = 0.20f)
-                    )
-                    .clickable(onClick = onClick)
+        Column(modifier = Modifier.weight(1f)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(
-                    text = if (granted) "Active" else "Enable",
-                    style = MaterialTheme.typography.labelMedium,
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (granted) palette.emerald else palette.inkPrimary,
-                    maxLines = 1,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                    color = palette.inkPrimary
                 )
+                if (requiredBadge != null && !granted) {
+                    Text(
+                        text = requiredBadge,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (requiredBadge == "Required") palette.coral else palette.accent
+                    )
+                }
             }
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = palette.inkSecondary
+            )
+        }
+
+        Spacer(modifier = Modifier.width(10.dp))
+
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(12.dp))
+                .background(
+                    if (granted) palette.emerald.copy(alpha = 0.18f) else palette.accent.copy(alpha = 0.20f)
+                )
+        ) {
+            Text(
+                text = if (granted) "Active" else "Enable",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = if (granted) palette.emerald else palette.accent,
+                maxLines = 1,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+            )
         }
     }
 }

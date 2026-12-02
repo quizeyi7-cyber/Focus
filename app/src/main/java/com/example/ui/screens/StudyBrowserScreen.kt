@@ -408,40 +408,6 @@ fun StudyBrowserScreen(
         statusBannerMessage = msg
     }
 
-    fun openDownloadedFile(entry: StudyBrowserDownloadEntry) {
-        try {
-            val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
-            val fileUri = if (entry.downloadId > 0L && dm != null) {
-                dm.getUriForDownloadedFile(entry.downloadId)
-            } else {
-                null
-            }
-            if (fileUri != null) {
-                val resolvedMime = dm?.getMimeTypeForDownloadedFile(entry.downloadId)
-                    ?.takeIf { it.isNotBlank() }
-                    ?: entry.mimeType.takeIf { it.isNotBlank() }
-                    ?: "*/*"
-                val openIntent = Intent(Intent.ACTION_VIEW).apply {
-                    setDataAndType(fileUri, resolvedMime)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                }
-                com.example.system.PermissionHelper.markExternalNavigation()
-                context.startActivity(openIntent)
-                return
-            }
-        } catch (_: Exception) {
-        }
-        try {
-            val viewDownloadsIntent = Intent(DownloadManager.ACTION_VIEW_DOWNLOADS).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            com.example.system.PermissionHelper.markExternalNavigation()
-            context.startActivity(viewDownloadsIntent)
-        } catch (_: Exception) {
-            showStatusMessage("Saved in device Downloads folder: ${entry.fileName}")
-        }
-    }
-
     fun enqueueSafeDownload(
         url: String,
         userAgent: String?,
@@ -1363,7 +1329,12 @@ fun StudyBrowserScreen(
                 )
             }
 
-            // Main WebView Viewport + Overlays (Blocked Site, Tab Switcher, History, Status Banner)
+            // Main WebView Viewport + Overlays (Blocked Site, Tab Switcher, History, Downloads, Status Banner)
+            val isAnyOverlayActive = activeTab.blockedVerdict != null ||
+                isTabSwitcherOpen ||
+                isHistorySheetOpen ||
+                isDownloadsSheetOpen
+
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -1382,7 +1353,16 @@ fun StudyBrowserScreen(
                         }
                     },
                     update = { container ->
+                        // Hide and pause WebView touch dispatch whenever an overlay sheet is open
+                        // so taps inside Downloads / History / Tabs never pass through to the web page!
+                        val desiredVisibility = if (isAnyOverlayActive) View.INVISIBLE else View.VISIBLE
+                        if (container.visibility != desiredVisibility) {
+                            container.visibility = desiredVisibility
+                        }
                         val targetWebView = getOrCreateTabWebView(activeTab)
+                        if (targetWebView.visibility != desiredVisibility) {
+                            targetWebView.visibility = desiredVisibility
+                        }
                         if (container.childCount != 1 || container.getChildAt(0) !== targetWebView) {
                             container.removeAllViews()
                             (targetWebView.parent as? ViewGroup)?.removeView(targetWebView)
@@ -1441,7 +1421,54 @@ fun StudyBrowserScreen(
                 if (isDownloadsSheetOpen) {
                     StudyBrowserDownloadsOverlay(
                         downloadEntries = downloadEntries,
-                        onOpenDownload = { entry -> openDownloadedFile(entry) },
+                        onOpenDownload = { entry ->
+                            isDownloadsSheetOpen = false
+                            var openedInSystemViewer = false
+                            try {
+                                val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
+                                val fileUri = if (entry.downloadId > 0L && dm != null) {
+                                    dm.getUriForDownloadedFile(entry.downloadId)
+                                } else {
+                                    null
+                                }
+                                if (fileUri != null) {
+                                    val resolvedMime = dm?.getMimeTypeForDownloadedFile(entry.downloadId)
+                                        ?.takeIf { it.isNotBlank() }
+                                        ?: entry.mimeType.takeIf { it.isNotBlank() }
+                                        ?: "*/*"
+                                    val openIntent = Intent(Intent.ACTION_VIEW).apply {
+                                        setDataAndType(fileUri, resolvedMime)
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    if (openIntent.resolveActivity(context.packageManager) != null) {
+                                        com.example.system.PermissionHelper.markExternalNavigation()
+                                        context.startActivity(openIntent)
+                                        openedInSystemViewer = true
+                                    }
+                                }
+                            } catch (_: Exception) {
+                            }
+
+                            if (!openedInSystemViewer) {
+                                val targetUrl = entry.url.trim()
+                                if (targetUrl.startsWith("https://", ignoreCase = true) ||
+                                    targetUrl.startsWith("http://", ignoreCase = true)
+                                ) {
+                                    val isPdfOrDoc = entry.fileName.endsWith(".pdf", ignoreCase = true) ||
+                                        targetUrl.endsWith(".pdf", ignoreCase = true) ||
+                                        entry.mimeType.contains("pdf", ignoreCase = true)
+                                    val viewerUrl = if (isPdfOrDoc && !targetUrl.contains("docs.google.com/gview")) {
+                                        "https://docs.google.com/gview?embedded=true&url=" +
+                                            java.net.URLEncoder.encode(targetUrl, "UTF-8")
+                                    } else {
+                                        targetUrl
+                                    }
+                                    navigateToInput(viewerUrl, activeTab)
+                                } else {
+                                    showStatusMessage("Saved in Downloads: ${entry.fileName}")
+                                }
+                            }
+                        },
                         onOpenSystemDownloadsFolder = {
                             try {
                                 val intent = Intent(DownloadManager.ACTION_VIEW_DOWNLOADS).apply {
@@ -1509,7 +1536,12 @@ private fun StudyBrowserDownloadsOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(palette.canvas.copy(alpha = 0.96f))
+            .background(palette.canvas.copy(alpha = 0.98f))
+            .clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+                onClick = {}
+            )
             .padding(16.dp)
             .testTag("study_browser_downloads_sheet"),
         contentAlignment = Alignment.TopCenter
@@ -1771,7 +1803,12 @@ private fun StudyBrowserTabSwitcherOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(palette.canvas.copy(alpha = 0.96f))
+            .background(palette.canvas.copy(alpha = 0.98f))
+            .clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+                onClick = {}
+            )
             .padding(16.dp)
             .testTag("study_browser_tab_switcher"),
         contentAlignment = Alignment.TopCenter
@@ -1910,7 +1947,12 @@ private fun StudyBrowserHistoryOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(palette.canvas.copy(alpha = 0.96f))
+            .background(palette.canvas.copy(alpha = 0.98f))
+            .clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+                onClick = {}
+            )
             .padding(16.dp)
             .testTag("study_browser_history_sheet"),
         contentAlignment = Alignment.TopCenter

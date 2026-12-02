@@ -215,6 +215,9 @@ class MainActivity : ComponentActivity() {
         val appCtx = applicationContext
         lifecycleScope.launch(Dispatchers.IO) {
             PermissionHelper.setFocusHomeLauncherEnabled(appCtx, enabled = active)
+            if (!active) {
+                FocusMonitorService.stopIfInactive(appCtx)
+            }
         }
         if (active) {
             suppressReturnTransition()

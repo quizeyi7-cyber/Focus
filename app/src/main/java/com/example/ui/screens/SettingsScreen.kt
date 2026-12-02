@@ -401,171 +401,207 @@ fun SettingsScreen(
                                 }
                             }
                         }
-                    }
-                }
-            }
 
-            // 3. Required Permissions Health Checklist
-            item(key = "settings_permissions_header") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Required Permissions",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = palette.inkPrimary
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (uiState.permissions.allRequiredGranted) {
-                            palette.emeraldContainer
-                        } else {
-                            palette.coralContainer
-                        }
-                    ) {
-                        Text(
-                            text = "${uiState.permissions.coreGrantedCount}/${uiState.permissions.coreTotalCount} Active",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = if (uiState.permissions.allRequiredGranted) palette.emerald else palette.coral,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                        )
-                    }
-                }
-            }
-
-            item(key = "settings_privacy_verified_card", contentType = "privacy_card") {
-                VerifiedPrivacySecurityCard()
-            }
-
-            item(key = "settings_perm_usage", contentType = "permission_row") {
-                PermissionSetupRow(
-                    icon = Icons.Rounded.QueryStats,
-                    title = "Usage Access",
-                    subtitle = "Detects & closes disallowed apps",
-                    granted = uiState.permissions.usageAccessGranted,
-                    testTag = "settings_perm_usage",
-                    onClick = {
-                        PermissionHelper.launchSafe(
-                            context,
-                            PermissionHelper.usageAccessIntent(context),
-                            Settings.ACTION_USAGE_ACCESS_SETTINGS
-                        )
-                    }
-                )
-            }
-
-            item(key = "settings_perm_overlay", contentType = "permission_row") {
-                PermissionSetupRow(
-                    icon = Icons.Rounded.Layers,
-                    title = "Display Over Other Apps",
-                    subtitle = "Instant Focus Shield overlay",
-                    granted = uiState.permissions.overlayGranted,
-                    testTag = "settings_perm_overlay",
-                    onClick = {
-                        PermissionHelper.launchSafe(
-                            context,
-                            PermissionHelper.overlaySettingsIntent(context),
-                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION
-                        )
-                    }
-                )
-            }
-
-            item(key = "settings_perm_accessibility", contentType = "permission_row") {
-                PermissionSetupRow(
-                    icon = Icons.Rounded.AccessibilityNew,
-                    title = "Accessibility Guard",
-                    subtitle = "Detects app switches only • Zero screen reading or gestures",
-                    granted = uiState.permissions.accessibilityGranted,
-                    testTag = "settings_perm_accessibility",
-                    onClick = {
-                        PermissionHelper.launchSafe(context, PermissionHelper.accessibilitySettingsIntent())
-                    }
-                )
-            }
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !uiState.permissions.accessibilityGranted) {
-                item(key = "settings_restricted_guide", contentType = "restricted_guide") {
-                    RestrictedSettingsGuideCard(
-                        onOpenAppInfo = {
-                            PermissionHelper.launchSafe(context, PermissionHelper.appInfoSettingsIntent(context))
-                        }
-                    )
-                }
-            }
-
-            item(key = "settings_perm_dnd", contentType = "permission_row") {
-                PermissionSetupRow(
-                    icon = Icons.Rounded.NotificationsPaused,
-                    title = "Call-Safe Do Not Disturb",
-                    subtitle = "Silences app alerts while keeping calls",
-                    granted = uiState.permissions.dndPolicyGranted,
-                    testTag = "settings_perm_dnd",
-                    onClick = {
-                        PermissionHelper.launchSafe(context, PermissionHelper.dndPolicySettingsIntent())
-                    }
-                )
-            }
-
-            item(key = "settings_perm_admin", contentType = "permission_row") {
-                PermissionSetupRow(
-                    icon = Icons.Rounded.AdminPanelSettings,
-                    title = "Device Admin",
-                    subtitle = if (uiState.permissions.deviceAdminActive) {
-                        "Uninstall protection active"
-                    } else {
-                        "Prevents uninstall during Focus"
-                    },
-                    granted = uiState.permissions.deviceAdminActive,
-                    testTag = "settings_perm_admin",
-                    onClick = {
                         if (uiState.permissions.deviceAdminActive) {
-                            showDeactivateAdminDialog = true
-                        } else {
-                            PermissionHelper.markExternalNavigation()
-                            try {
-                                adminLauncher.launch(PermissionHelper.deviceAdminIntent(context))
-                            } catch (_: Exception) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(homeLauncherShape)
+                                    .background(palette.elevated.copy(alpha = 0.72f))
+                                    .border(1.dp, palette.border.copy(alpha = 0.65f), homeLauncherShape)
+                                    .iosSpringClick { showDeactivateAdminDialog = true }
+                                    .testTag("settings_deactivate_admin_row")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AdminPanelSettings,
+                                        contentDescription = null,
+                                        tint = palette.inkSecondary,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Text(
+                                        text = "Uninstall Protection Active",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = palette.inkSecondary,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        text = "Deactivate",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = palette.coral
+                                    )
+                                }
                             }
                         }
                     }
-                )
+                }
             }
 
-            item(key = "settings_perm_battery", contentType = "permission_row") {
-                PermissionSetupRow(
-                    icon = Icons.Rounded.BatteryChargingFull,
-                    title = "Battery Protection",
-                    subtitle = "Keeps timer reliable while locked",
-                    granted = uiState.permissions.batteryUnrestricted,
-                    testTag = "settings_perm_battery",
-                    onClick = {
-                        PermissionHelper.launchSafe(
-                            context,
-                            PermissionHelper.batteryOptimizationIntent(context),
-                            Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS
+            // 3. Missing Permissions Only (Already-allowed permissions are hidden for a clean, distraction-free UI)
+            if (!uiState.permissions.allRequiredGranted) {
+                item(key = "settings_permissions_header") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Action Needed: Permissions",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.inkPrimary
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = palette.coralContainer
+                        ) {
+                            Text(
+                                text = "${uiState.permissions.remainingRequiredCount} Missing",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.coral,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+                }
+
+                if (!uiState.permissions.usageAccessGranted) {
+                    item(key = "settings_perm_usage", contentType = "permission_row") {
+                        PermissionSetupRow(
+                            icon = Icons.Rounded.QueryStats,
+                            title = "Usage Access",
+                            subtitle = "Detects & closes disallowed apps",
+                            granted = false,
+                            testTag = "settings_perm_usage",
+                            onClick = {
+                                PermissionHelper.launchSafe(
+                                    context,
+                                    PermissionHelper.usageAccessIntent(context),
+                                    Settings.ACTION_USAGE_ACCESS_SETTINGS
+                                )
+                            }
                         )
                     }
-                )
-            }
+                }
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                item(key = "settings_perm_notif", contentType = "permission_row") {
-                    PermissionSetupRow(
-                        icon = Icons.Rounded.Security,
-                        title = "Timer Status Notification",
-                        subtitle = "Shows live countdown while locked",
-                        granted = uiState.permissions.postNotificationsGranted,
-                        testTag = "settings_perm_notif",
-                        onClick = {
-                            PermissionHelper.markExternalNavigation()
-                            notificationsLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                if (!uiState.permissions.overlayGranted) {
+                    item(key = "settings_perm_overlay", contentType = "permission_row") {
+                        PermissionSetupRow(
+                            icon = Icons.Rounded.Layers,
+                            title = "Display Over Other Apps",
+                            subtitle = "Instant Focus Shield overlay",
+                            granted = false,
+                            testTag = "settings_perm_overlay",
+                            onClick = {
+                                PermissionHelper.launchSafe(
+                                    context,
+                                    PermissionHelper.overlaySettingsIntent(context),
+                                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION
+                                )
+                            }
+                        )
+                    }
+                }
+
+                if (!uiState.permissions.accessibilityGranted) {
+                    item(key = "settings_perm_accessibility", contentType = "permission_row") {
+                        PermissionSetupRow(
+                            icon = Icons.Rounded.AccessibilityNew,
+                            title = "Accessibility Guard",
+                            subtitle = "Detects app switches only • Zero screen reading or gestures",
+                            granted = false,
+                            testTag = "settings_perm_accessibility",
+                            onClick = {
+                                PermissionHelper.launchSafe(context, PermissionHelper.accessibilitySettingsIntent())
+                            }
+                        )
+                    }
+
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        item(key = "settings_restricted_guide", contentType = "restricted_guide") {
+                            RestrictedSettingsGuideCard(
+                                onOpenAppInfo = {
+                                    PermissionHelper.launchSafe(context, PermissionHelper.appInfoSettingsIntent(context))
+                                }
+                            )
                         }
-                    )
+                    }
+                }
+
+                if (!uiState.permissions.dndPolicyGranted) {
+                    item(key = "settings_perm_dnd", contentType = "permission_row") {
+                        PermissionSetupRow(
+                            icon = Icons.Rounded.NotificationsPaused,
+                            title = "Call-Safe Do Not Disturb",
+                            subtitle = "Silences app alerts while keeping calls",
+                            granted = false,
+                            testTag = "settings_perm_dnd",
+                            onClick = {
+                                PermissionHelper.launchSafe(context, PermissionHelper.dndPolicySettingsIntent())
+                            }
+                        )
+                    }
+                }
+
+                if (!uiState.permissions.deviceAdminActive) {
+                    item(key = "settings_perm_admin", contentType = "permission_row") {
+                        PermissionSetupRow(
+                            icon = Icons.Rounded.AdminPanelSettings,
+                            title = "Device Admin",
+                            subtitle = "Prevents uninstall during Focus",
+                            granted = false,
+                            testTag = "settings_perm_admin",
+                            onClick = {
+                                PermissionHelper.markExternalNavigation()
+                                try {
+                                    adminLauncher.launch(PermissionHelper.deviceAdminIntent(context))
+                                } catch (_: Exception) {
+                                }
+                            }
+                        )
+                    }
+                }
+
+                if (!uiState.permissions.batteryUnrestricted) {
+                    item(key = "settings_perm_battery", contentType = "permission_row") {
+                        PermissionSetupRow(
+                            icon = Icons.Rounded.BatteryChargingFull,
+                            title = "Battery Protection",
+                            subtitle = "Keeps timer reliable while locked",
+                            granted = false,
+                            testTag = "settings_perm_battery",
+                            onClick = {
+                                PermissionHelper.launchSafe(
+                                    context,
+                                    PermissionHelper.batteryOptimizationIntent(context),
+                                    Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS
+                                )
+                            }
+                        )
+                    }
+                }
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !uiState.permissions.postNotificationsGranted) {
+                    item(key = "settings_perm_notif", contentType = "permission_row") {
+                        PermissionSetupRow(
+                            icon = Icons.Rounded.Security,
+                            title = "Timer Status Notification",
+                            subtitle = "Shows live countdown while locked",
+                            granted = false,
+                            testTag = "settings_perm_notif",
+                            onClick = {
+                                PermissionHelper.markExternalNavigation()
+                                notificationsLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                        )
+                    }
                 }
             }
         }
