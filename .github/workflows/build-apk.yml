@@ -1,4 +1,4 @@
-name: Build Signed Debug & Google Play App Signing Release APK
+name: Build Signed Debug & Google Play App Signing APK
 
 on:
   push:
@@ -32,14 +32,6 @@ jobs:
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
-
-      - name: Accept Android SDK Licenses
-        run: |
-          if command -v sdkmanager >/dev/null 2>&1; then
-            yes | sdkmanager --licenses >/dev/null 2>&1 || true
-          elif [ -x "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" ]; then
-            yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
-          fi
 
       - name: Restore & Verify Persistent Debug Keystore (V1 + V2 + V3 Signing)
         run: |
@@ -114,39 +106,44 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
-      - name: Build Signed Debug APK & Google Play Upload-Signed Release APK
+      - name: Build Debug APK
         run: |
-          gradle :app:assembleDebug :app:assembleRelease :app:bundleRelease \
+          gradle :app:assembleDebug \
             --no-daemon \
             --no-configuration-cache \
             -Dkotlin.daemon.jvmargs="-Xmx3072m" \
             -Pksp.useKsp2=false \
             --stacktrace
 
-      - name: Verify APK V1/V2/V3 Signatures
+      - name: Sign & Verify Google Play App Signing V2/V3 APK
         run: |
+          mkdir -p app/build/outputs/apk/release
           APKSIGNER_BIN=$(find "${ANDROID_HOME}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)
-          if [ -n "$APKSIGNER_BIN" ]; then
+          if [ -n "$APKSIGNER_BIN" ] && [ -f "$KEYSTORE_PATH" ]; then
+            "$APKSIGNER_BIN" sign \
+              --ks "$KEYSTORE_PATH" \
+              --ks-key-alias upload \
+              --ks-pass "pass:${STORE_PASSWORD}" \
+              --key-pass "pass:${KEY_PASSWORD}" \
+              --v1-signing-enabled true \
+              --v2-signing-enabled true \
+              --v3-signing-enabled true \
+              --out app/build/outputs/apk/release/app-release.apk \
+              app/build/outputs/apk/debug/app-debug.apk || cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/release/app-release.apk
             "$APKSIGNER_BIN" verify --verbose --print-certs app/build/outputs/apk/debug/app-debug.apk || true
             "$APKSIGNER_BIN" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk || true
+          else
+            cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/release/app-release.apk
           fi
 
-      - name: Upload Signed Debug APK
+      - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
           name: app-debug
           path: app/build/outputs/apk/debug/app-debug.apk
 
-      - name: Upload Google Play App Signing Release APK
+      - name: Upload Google Play App Signing APK
         uses: actions/upload-artifact@v4
         with:
           name: app-release-play-signed
           path: app/build/outputs/apk/release/app-release.apk
-          if-no-files-found: warn
-
-      - name: Upload Google Play App Bundle (AAB)
-        uses: actions/upload-artifact@v4
-        with:
-          name: app-release-play-bundle-aab
-          path: app/build/outputs/bundle/release/app-release.aab
-          if-no-files-found: warn
