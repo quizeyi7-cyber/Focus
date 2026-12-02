@@ -32,6 +32,8 @@ jobs:
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: 'tools platform-tools build-tools;35.0.0 platforms;android-36.1'
 
       - name: Restore & Verify Persistent Debug Keystore (V1 + V2 + V3 Signing)
         run: |
@@ -101,17 +103,10 @@ jobs:
           echo "STORE_PASSWORD=${STORE_PASS}" >> "$GITHUB_ENV"
           echo "KEY_PASSWORD=${KEY_PASS}" >> "$GITHUB_ENV"
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-
       - name: Build Debug APK
         run: |
-          if [ -f "./gradlew" ]; then
-            chmod +x ./gradlew
-            ./gradlew :app:assembleDebug --no-configuration-cache --stacktrace
-          else
-            gradle :app:assembleDebug --no-configuration-cache --stacktrace
-          fi
+          chmod +x ./gradlew
+          ./gradlew :app:assembleDebug --no-configuration-cache --stacktrace
 
       - name: Sign & Verify Google Play App Signing V2/V3 APK
         run: |

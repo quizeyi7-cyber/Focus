@@ -155,6 +155,12 @@ object PermissionHelper {
     @Volatile
     private var lastExternalIntentAtElapsedMs: Long = 0L
 
+    @Volatile
+    private var lastAllowedAppLaunchAtElapsedMs: Long = 0L
+
+    @Volatile
+    private var currentlyAllowedForegroundPkg: String? = null
+
     /**
      * Marks that the user intentionally navigated to a system Settings/Permission/Role dialog
      * so MainActivity does not auto-close while they grant a permission and return.
@@ -163,13 +169,44 @@ object PermissionHelper {
         lastExternalIntentAtElapsedMs = SystemClock.elapsedRealtime()
     }
 
+    /**
+     * Marks that the user tapped an Allowed App or Phone Dialer tile on the Focus Home screen.
+     * Unlike [markExternalNavigation], this grace window is NOT cleared by [MainActivity.onResume]
+     * during multi-window/home launch transitions so Focus never re-intercepts an allowed app mid-launch.
+     */
+    fun markAllowedAppLaunched(packageName: String?) {
+        val now = SystemClock.elapsedRealtime()
+        lastAllowedAppLaunchAtElapsedMs = now
+        lastExternalIntentAtElapsedMs = now
+        if (!packageName.isNullOrBlank()) {
+            currentlyAllowedForegroundPkg = packageName
+        }
+    }
+
+    fun isInAllowedAppLaunchGrace(windowMs: Long = 5_500L): Boolean {
+        val elapsed = SystemClock.elapsedRealtime() - lastAllowedAppLaunchAtElapsedMs
+        return lastAllowedAppLaunchAtElapsedMs > 0L && elapsed in 0L..windowMs
+    }
+
+    fun setCurrentlyAllowedForegroundPackage(packageName: String?) {
+        currentlyAllowedForegroundPkg = packageName
+    }
+
+    fun getCurrentlyAllowedForegroundPackage(): String? = currentlyAllowedForegroundPkg
+
     fun isReturningFromExternalNavigation(windowMs: Long = 45_000L): Boolean {
+        if (isInAllowedAppLaunchGrace(minOf(windowMs, 5_500L))) return true
         val elapsed = SystemClock.elapsedRealtime() - lastExternalIntentAtElapsedMs
         return lastExternalIntentAtElapsedMs > 0L && elapsed in 0L..windowMs
     }
 
     fun clearExternalNavigationFlag() {
-        lastExternalIntentAtElapsedMs = 0L
+        // Only clear the external settings navigation flag if we are NOT within the initial 1.5s
+        // of launching an allowed app from the Focus Home screen.
+        val sinceAllowedLaunch = SystemClock.elapsedRealtime() - lastAllowedAppLaunchAtElapsedMs
+        if (lastAllowedAppLaunchAtElapsedMs == 0L || sinceAllowedLaunch > 1_500L) {
+            lastExternalIntentAtElapsedMs = 0L
+        }
     }
 
     fun checkAll(context: Context): StrictPermissionStatus {
@@ -214,7 +251,7 @@ object PermissionHelper {
     }
 
     /**
-     * Returns all installed packages that declare CATEGORY_HOME (plus common OEM launcher packages),
+     * Returns all installed packages that declare CATEGORY_HOME (excluding Focus itself),
      * cached for 60s so accessibility/monitor checks run in O(1) time with zero binder overhead.
      */
     fun getInstalledHomeLauncherPackages(context: Context): Set<String> {
@@ -231,10 +268,10 @@ object PermissionHelper {
                 homeIntent,
                 PackageManager.MATCH_ALL
             )
-            val pkgs = HashSet<String>(resolved.size + 8)
+            val pkgs = HashSet<String>(resolved.size + 4)
             for (info in resolved) {
                 val pkg = info.activityInfo?.packageName
-                if (!pkg.isNullOrBlank()) {
+                if (!pkg.isNullOrBlank() && pkg != context.packageName && pkg != "android" && pkg != "com.android.systemui") {
                     pkgs.add(pkg)
                 }
             }
@@ -248,14 +285,19 @@ object PermissionHelper {
 
     /**
      * Returns true if [packageName] is another Home Launcher (e.g. Realme UI Launcher, Pixel Launcher,
-     * One UI Home, MIUI Home, Nova, Lawnchair) and NOT Focus itself.
+     * One UI Home, MIUI Home, Nova, Lawnchair) and NOT Focus itself or a user-allowed study app.
      */
     fun isExternalHomeLauncher(context: Context, packageName: String): Boolean {
-        if (packageName.isBlank() || packageName == context.packageName) return false
-        if (getInstalledHomeLauncherPackages(context).contains(packageName)) return true
+        if (packageName.isBlank() ||
+            packageName == context.packageName ||
+            packageName == "android" ||
+            packageName == "com.android.systemui" ||
+            packageName == currentlyAllowedForegroundPkg
+        ) {
+            return false
+        }
         val lower = packageName.lowercase()
-        return lower.contains("launcher") ||
-            lower == "com.miui.home" ||
+        if (lower == "com.miui.home" ||
             lower == "com.bbk.launcher2" ||
             lower == "com.vivo.upslide" ||
             lower == "com.sec.android.app.launcher" ||
@@ -265,9 +307,15 @@ object PermissionHelper {
             lower == "com.android.launcher" ||
             lower == "com.android.launcher3" ||
             lower == "com.google.android.apps.nexuslauncher" ||
+            lower.endsWith(".launcher") ||
+            lower.contains(".launcher.") ||
             lower.contains("trebuchet") ||
             lower.contains("lawnchair") ||
             lower.contains("quickstep")
+        ) {
+            return true
+        }
+        return getInstalledHomeLauncherPackages(context).contains(packageName)
     }
 
     private const val HOME_LAUNCHER_ALIAS_CLASS = "com.example.FocusHomeLauncherAlias"
@@ -414,8 +462,8 @@ object PermissionHelper {
         return try {
             val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName)
                 ?: return false
-            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            markExternalNavigation()
+            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+            markAllowedAppLaunched(packageName)
             context.startActivity(launchIntent)
             true
         } catch (_: Exception) {
@@ -435,8 +483,9 @@ object PermissionHelper {
     fun launchDialer(context: Context) {
         try {
             val intent = Intent(Intent.ACTION_DIAL).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            if (intent.resolveActivity(context.packageManager) != null) {
-                markExternalNavigation()
+            val resolved = intent.resolveActivity(context.packageManager)
+            if (resolved != null) {
+                markAllowedAppLaunched(resolved.packageName)
                 context.startActivity(intent)
             }
         } catch (_: Exception) {

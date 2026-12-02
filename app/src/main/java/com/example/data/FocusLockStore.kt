@@ -202,13 +202,13 @@ class FocusLockStore(context: Context) {
 
     fun isPackageAllowed(packageName: String): Boolean {
         if (packageName.isBlank()) return false
-        if (com.example.system.PermissionHelper.isExternalHomeLauncher(appContext, packageName)) {
-            return false
-        }
         if (com.example.system.StudyBrowserFilter.isExternalBrowserPackage(packageName)) {
             return false
         }
-        return getAllowedPackages().contains(packageName)
+        if (getAllowedPackages().contains(packageName)) {
+            return true
+        }
+        return false
     }
 
     // Legacy compatibility aliases delegating cleanly to allowed packages
@@ -495,15 +495,16 @@ class FocusLockStore(context: Context) {
     fun shouldBlockPackage(packageName: String, ownPackageName: String): Boolean {
         if (!isSessionActive()) return false
         if (packageName.isBlank() || packageName == ownPackageName) return false
-        if (com.example.system.PermissionHelper.isExternalHomeLauncher(appContext, packageName)) {
+        if (com.example.system.StudyBrowserFilter.isExternalBrowserPackage(packageName)) {
             return true
         }
-        if (com.example.system.StudyBrowserFilter.isExternalBrowserPackage(packageName)) {
+        if (getAllowedPackages().contains(packageName)) return false
+        if (com.example.system.PermissionHelper.isExternalHomeLauncher(appContext, packageName)) {
             return true
         }
         if (isCallOrKeyboardPackage(packageName)) return false
         if (isCoreSystemUiOrEssential(packageName)) return false
-        return !getAllowedPackages().contains(packageName)
+        return true
     }
 
     private data class InMemorySessionState(

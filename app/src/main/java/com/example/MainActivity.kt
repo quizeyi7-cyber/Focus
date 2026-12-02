@@ -208,6 +208,9 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         FocusOverlayController.onMainActivityResumed(this)
+        if (!PermissionHelper.isInAllowedAppLaunchGrace(windowMs = 1_200L)) {
+            PermissionHelper.setCurrentlyAllowedForegroundPackage(null)
+        }
         val active = viewModel.repository.lockStore.isSessionActiveFast()
         val appCtx = applicationContext
         lifecycleScope.launch(Dispatchers.IO) {
@@ -234,22 +237,34 @@ class MainActivity : ComponentActivity() {
         super.onWindowFocusChanged(hasFocus)
         FocusOverlayController.onMainActivityWindowFocusChanged(this, hasFocus)
         if (hasFocus && viewModel.repository.lockStore.isSessionActiveFast()) {
+            if (!PermissionHelper.isInAllowedAppLaunchGrace(windowMs = 1_200L)) {
+                PermissionHelper.setCurrentlyAllowedForegroundPackage(null)
+            }
             if (FocusOverlayController.consumePendingOpenStudyBrowserRequest()) {
                 viewModel.openStudyBrowser()
             }
         } else if (!hasFocus && viewModel.repository.lockStore.isSessionActiveFast()) {
             // In Android Multi-Resume, MainActivity stays in onResume() when an OEM Floating Bar,
             // Edge Panel, or Pop-up Freeform Window appears on top, but loses window focus immediately.
+            // Do not trigger if the user just tapped an Allowed App on the Focus Home screen.
+            if (PermissionHelper.isInAllowedAppLaunchGrace() ||
+                PermissionHelper.isReturningFromExternalNavigation(windowMs = 4_500L)
+            ) {
+                return
+            }
             window.decorView.postDelayed({
                 if (!hasWindowFocus() &&
+                    FocusOverlayController.isMainActivityResumed &&
                     viewModel.repository.lockStore.isSessionActiveFast() &&
                     !PermissionHelper.isPhoneCallActiveOrRinging(applicationContext) &&
-                    !PermissionHelper.isReturningFromExternalNavigation(windowMs = 3_500L)
+                    !PermissionHelper.isInAllowedAppLaunchGrace() &&
+                    !PermissionHelper.isReturningFromExternalNavigation(windowMs = 4_500L) &&
+                    PermissionHelper.getCurrentlyAllowedForegroundPackage() == null
                 ) {
                     com.example.system.FocusGuardAccessibilityService.activeInstance
                         ?.inspectAndCloseFloatingOrDisallowedWindows(forceScan = true)
                 }
-            }, 60L)
+            }, 90L)
         }
     }
 
@@ -311,21 +326,28 @@ class MainActivity : ComponentActivity() {
             FocusMonitorService.start(applicationContext)
             val isOpeningAllowedAppOrCall =
                 PermissionHelper.isPhoneCallActiveOrRinging(applicationContext) ||
-                    PermissionHelper.isReturningFromExternalNavigation(windowMs = 3_500L)
+                    PermissionHelper.isInAllowedAppLaunchGrace() ||
+                    PermissionHelper.isReturningFromExternalNavigation(windowMs = 4_500L) ||
+                    PermissionHelper.getCurrentlyAllowedForegroundPackage() != null
 
-            if (!isOpeningAllowedAppOrCall) {
+            // When Focus is already set as Default Home Launcher, pressing Home routes straight back to Focus,
+            // and tapping an Allowed App tile launches that allowed app. Only schedule a fallback intercept
+            // when Focus is NOT the Default Home Launcher and the user pressed Home to escape to an external launcher.
+            if (!isOpeningAllowedAppOrCall && !PermissionHelper.isDefaultHomeLauncher(applicationContext)) {
                 window.decorView.postDelayed({
                     if (!FocusOverlayController.isMainActivityResumed &&
                         store.isSessionActiveFast() &&
                         !PermissionHelper.isPhoneCallActiveOrRinging(applicationContext) &&
-                        !PermissionHelper.isReturningFromExternalNavigation(windowMs = 3_500L)
+                        !PermissionHelper.isInAllowedAppLaunchGrace() &&
+                        !PermissionHelper.isReturningFromExternalNavigation(windowMs = 4_500L) &&
+                        PermissionHelper.getCurrentlyAllowedForegroundPackage() == null
                     ) {
                         FocusOverlayController.interceptDisallowedApp(
                             context = applicationContext,
                             blockedPackage = "external_home_leave"
                         )
                     }
-                }, 110L)
+                }, 140L)
             }
         } else if (!PermissionHelper.isReturningFromExternalNavigation(windowMs = 45_000L)) {
             // Focus has ended and user is leaving/closing the app -> auto-close from background

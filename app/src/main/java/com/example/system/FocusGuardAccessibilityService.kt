@@ -165,6 +165,7 @@ class FocusGuardAccessibilityService : AccessibilityService() {
         // 3. Verify no split-screen or multi-window bypass is active when Focus is foregrounded
         if (pkg == packageName) {
             if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+                PermissionHelper.setCurrentlyAllowedForegroundPackage(null)
                 if (!hasDisallowedFloatingOrMultiWindowOnScreen()) {
                     FocusOverlayController.onMainActivityResumed(applicationContext)
                 } else {
@@ -174,7 +175,14 @@ class FocusGuardAccessibilityService : AccessibilityService() {
             return
         }
 
-        // 4. Immediately block & collapse any OEM Floating Bar, Smart Sidebar, Edge Panel, or Pop-up Manager
+        // 4. Explicitly allowed apps (manually enabled by user in Shield) are ALWAYS allowed
+        if (lockStore.isPackageAllowed(pkg)) {
+            PermissionHelper.setCurrentlyAllowedForegroundPackage(pkg)
+            cachedHasDisallowedFloatingWindow = false
+            return
+        }
+
+        // 5. Immediately block & collapse any OEM Floating Bar, Smart Sidebar, Edge Panel, or Pop-up Manager
         if (FocusLockStore.isFloatingBarOrMultiWindowPackage(pkg, className)) {
             cachedHasDisallowedFloatingWindow = true
             dismissFloatingAndPopUpWindows(pkg)
@@ -191,18 +199,20 @@ class FocusGuardAccessibilityService : AccessibilityService() {
             return
         }
 
-        // 5. Block Recents / Overview / Split-Screen / Multi-Window Task Switchers
+        // 6. Block Recents / Overview / Split-Screen / Multi-Window Task Switchers
         if (isRecentsOrTaskSwitcher(pkg, className)) {
-            dismissFloatingAndPopUpWindows(pkg)
-            FocusOverlayController.interceptDisallowedApp(
-                context = this,
-                blockedPackage = null,
-                isFloatingOrMultiWindow = true
-            )
+            if (!PermissionHelper.isInAllowedAppLaunchGrace()) {
+                dismissFloatingAndPopUpWindows(pkg)
+                FocusOverlayController.interceptDisallowedApp(
+                    context = this,
+                    blockedPackage = null,
+                    isFloatingOrMultiWindow = true
+                )
+            }
             return
         }
 
-        // 6. SystemUI checks: Notification Shade, Quick Settings, Chat Bubbles, PiP & Multi-Window Controls
+        // 7. SystemUI checks: Notification Shade, Quick Settings, Chat Bubbles, PiP & Multi-Window Controls
         if (pkg == "com.android.systemui") {
             if (isNotificationShadeOrQuickSettings(className, type)) {
                 dismissNotificationShadeSafe()
@@ -223,9 +233,9 @@ class FocusGuardAccessibilityService : AccessibilityService() {
             return
         }
 
-        // 7. Block Settings / PackageInstaller during active Focus session
+        // 8. Block Settings / PackageInstaller during active Focus session
         if (isSettingsOrInstallerPackage(pkg)) {
-            if (!PermissionHelper.isReturningFromExternalNavigation(windowMs = 3_500L) &&
+            if (!PermissionHelper.isReturningFromExternalNavigation(windowMs = 4_500L) &&
                 (lockStore.lockInsideFocusApp || isTamperScreenDetected(pkg, className))
             ) {
                 val isFloating = FocusOverlayController.isMainActivityResumed
@@ -241,10 +251,11 @@ class FocusGuardAccessibilityService : AccessibilityService() {
             return
         }
 
-        // 8. Block external Home Launchers immediately during Focus Mode
+        // 9. Block external Home Launchers immediately during Focus Mode
         if (PermissionHelper.isExternalHomeLauncher(this, pkg)) {
-            if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
-                !FocusOverlayController.isMainActivitySoloAndFocused()
+            if (!PermissionHelper.isInAllowedAppLaunchGrace() &&
+                (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+                    !FocusOverlayController.isMainActivitySoloAndFocused())
             ) {
                 FocusOverlayController.interceptDisallowedApp(
                     context = this,
@@ -254,13 +265,9 @@ class FocusGuardAccessibilityService : AccessibilityService() {
             return
         }
 
-        // 9. Explicitly allowed apps (manually enabled by user in Shield) are ALWAYS allowed
-        if (lockStore.isPackageAllowed(pkg)) {
-            return
-        }
-
         // 10. Disallowed Third-Party / Built-in App Event
         if (lockStore.shouldBlockPackage(pkg, packageName)) {
+            PermissionHelper.setCurrentlyAllowedForegroundPackage(null)
             val isFloatingOverFocus = FocusOverlayController.isMainActivityResumed ||
                 type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
 
@@ -312,7 +319,8 @@ class FocusGuardAccessibilityService : AccessibilityService() {
         lastWindowScanElapsedMs = now
 
         if (PermissionHelper.isPhoneCallActiveOrRinging(this) ||
-            PermissionHelper.isReturningFromExternalNavigation(windowMs = 3_500L)
+            PermissionHelper.isReturningFromExternalNavigation(windowMs = 4_500L) ||
+            PermissionHelper.isInAllowedAppLaunchGrace()
         ) {
             cachedHasDisallowedFloatingWindow = false
             return false
@@ -362,13 +370,53 @@ class FocusGuardAccessibilityService : AccessibilityService() {
             return WindowScanResult(false)
         }
 
-        // Check if MainActivity lost window focus while still resumed (e.g. floating pop-up or sidebar over Focus)
-        if (FocusOverlayController.isMainActivityResumed && !FocusOverlayController.hasMainActivityWindowFocus) {
-            cachedHasDisallowedFloatingWindow = true
-            return WindowScanResult(
-                hasDisallowedWindow = true,
-                offendingPackage = "floating_window_bypass"
-            )
+        if (PermissionHelper.isInAllowedAppLaunchGrace() ||
+            PermissionHelper.isReturningFromExternalNavigation(windowMs = 4_500L)
+        ) {
+            cachedHasDisallowedFloatingWindow = false
+            return WindowScanResult(false)
+        }
+
+        // If an allowed study app is currently in the foreground (and Focus is in the background),
+        // only check for split-screen divider or PiP so dialogs/menus inside the allowed app are never blocked.
+        val allowedFg = PermissionHelper.getCurrentlyAllowedForegroundPackage()
+        if (!allowedFg.isNullOrBlank() && !FocusOverlayController.isMainActivityResumed) {
+            val windowList = try {
+                windows
+            } catch (_: Exception) {
+                null
+            }
+            if (windowList != null) {
+                val rect = Rect()
+                for (win in windowList) {
+                    if (win.type == AccessibilityWindowInfo.TYPE_SPLIT_SCREEN_DIVIDER) {
+                        cachedHasDisallowedFloatingWindow = true
+                        return WindowScanResult(
+                            hasDisallowedWindow = true,
+                            offendingPackage = "floating_window_bypass",
+                            hasSplitScreenDivider = true
+                        )
+                    }
+                    val isPip = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        try {
+                            win.isInPictureInPictureMode
+                        } catch (_: Exception) {
+                            false
+                        }
+                    } else false
+                    if (isPip) {
+                        win.getBoundsInScreen(rect)
+                        cachedHasDisallowedFloatingWindow = true
+                        return WindowScanResult(
+                            hasDisallowedWindow = true,
+                            offendingPackage = "pip_window",
+                            floatingBounds = Rect(rect)
+                        )
+                    }
+                }
+            }
+            cachedHasDisallowedFloatingWindow = false
+            return WindowScanResult(false)
         }
 
         val windowList = try {
@@ -426,18 +474,17 @@ class FocusGuardAccessibilityService : AccessibilityService() {
                 if (winW > 16 && winH > 16) {
                     appWindowCount++
                     val isSubScreenFloatingBounds =
-                        winW < (screenW * 0.94f).toInt() ||
-                            winH < (screenH * 0.84f).toInt() ||
-                            rect.left > (screenW * 0.04f).toInt() ||
-                            rect.top > (screenH * 0.08f).toInt()
-                    if (isSubScreenFloatingBounds) {
+                        winW < (screenW * 0.90f).toInt() &&
+                            winH < (screenH * 0.80f).toInt()
+                    if (isSubScreenFloatingBounds && FocusOverlayController.isMainActivityResumed) {
                         detectedFloatingBounds = Rect(rect)
                     }
                 }
             }
         }
 
-        val hasViolation = hasSplitDivider || appWindowCount > 1 || detectedFloatingBounds != null
+        val hasViolation = hasSplitDivider ||
+            (FocusOverlayController.isMainActivityResumed && (appWindowCount > 1 || detectedFloatingBounds != null))
         cachedHasDisallowedFloatingWindow = hasViolation
         return WindowScanResult(
             hasDisallowedWindow = hasViolation,

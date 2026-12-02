@@ -283,7 +283,11 @@ class FocusMonitorService : Service() {
 
     private fun checkForegroundViaUsageStats() {
         if (PermissionHelper.isPhoneCallActiveOrRinging(this)) return
-        if (PermissionHelper.isReturningFromExternalNavigation(windowMs = 3_500L)) return
+        if (PermissionHelper.isReturningFromExternalNavigation(windowMs = 4_500L) ||
+            PermissionHelper.isInAllowedAppLaunchGrace()
+        ) {
+            return
+        }
 
         // 1. Trigger Accessibility interactive multi-window / pop-up window scan if service is connected
         val a11y = FocusGuardAccessibilityService.activeInstance
@@ -325,14 +329,24 @@ class FocusMonitorService : Service() {
         } else if (FocusOverlayController.isMainActivitySoloAndFocused()) {
             lastKnownForegroundPkg = packageName
             lastKnownForegroundAtMs = end
+            PermissionHelper.setCurrentlyAllowedForegroundPackage(null)
             return
         } else if (end - lastKnownForegroundAtMs > 2_800L) {
             lastKnownForegroundPkg = null
         }
 
         val activePkg = detectedPkg ?: lastKnownForegroundPkg ?: return
-        if (activePkg == packageName) return
+        if (activePkg == packageName) {
+            PermissionHelper.setCurrentlyAllowedForegroundPackage(null)
+            return
+        }
         if (FocusLockStore.isCallOrKeyboardPackage(activePkg)) return
+
+        // 2. Always respect apps manually allowed by the user in Shield first
+        if (lockStore.isPackageAllowed(activePkg)) {
+            PermissionHelper.setCurrentlyAllowedForegroundPackage(activePkg)
+            return
+        }
 
         // If MainActivity is solo & focused and no newer external ACTIVITY_RESUMED occurred, do not interrupt
         if (detectedPkg == null && FocusOverlayController.isMainActivitySoloAndFocused()) {
@@ -342,8 +356,9 @@ class FocusMonitorService : Service() {
         val isFloatingOverFocus = FocusOverlayController.isMainActivityResumed ||
             (FocusGuardAccessibilityService.activeInstance?.hasDisallowedFloatingOrMultiWindowOnScreen() == true)
 
-        // 2. Block OEM Floating Bars, Smart Sidebars, Edge Panels & Freeform Pop-up Managers
+        // 3. Block OEM Floating Bars, Smart Sidebars, Edge Panels & Freeform Pop-up Managers
         if (FocusLockStore.isFloatingBarOrMultiWindowPackage(activePkg, detectedClass ?: "")) {
+            PermissionHelper.setCurrentlyAllowedForegroundPackage(null)
             triggerStrictBlock(
                 blockedPackage = activePkg,
                 title = "Floating Bar & Pop-up Blocked",
@@ -353,8 +368,9 @@ class FocusMonitorService : Service() {
             return
         }
 
-        // 3. Strict Anti-Uninstall, Anti-Clear-Data, Anti-Force-Stop & Settings Guard
+        // 4. Strict Anti-Uninstall, Anti-Clear-Data, Anti-Force-Stop & Settings Guard
         if (isProtectedSettingsOrInstaller(activePkg, detectedClass)) {
+            PermissionHelper.setCurrentlyAllowedForegroundPackage(null)
             triggerStrictBlock(
                 blockedPackage = activePkg,
                 title = "Strict Protection Active",
@@ -364,8 +380,9 @@ class FocusMonitorService : Service() {
             return
         }
 
-        // 4. Block any external Home Launcher immediately during active Focus Mode
+        // 5. Block any external Home Launcher immediately during active Focus Mode
         if (PermissionHelper.isExternalHomeLauncher(this, activePkg)) {
+            PermissionHelper.setCurrentlyAllowedForegroundPackage(null)
             FocusOverlayController.interceptDisallowedApp(
                 context = this,
                 blockedPackage = activePkg,
@@ -374,11 +391,9 @@ class FocusMonitorService : Service() {
             return
         }
 
-        // 5. Always respect apps manually allowed by the user in Shield
-        if (lockStore.isPackageAllowed(activePkg)) return
-
         // 6. Block & auto-close all other apps (including Pop-up Windows / Freeform / Split-Screen apps)
         if (activePkg != "com.android.systemui" && lockStore.shouldBlockPackage(activePkg, packageName)) {
+            PermissionHelper.setCurrentlyAllowedForegroundPackage(null)
             triggerStrictBlock(
                 blockedPackage = activePkg,
                 title = if (isFloatingOverFocus) "Pop-up App Auto-Closed" else "App Auto-Closed",

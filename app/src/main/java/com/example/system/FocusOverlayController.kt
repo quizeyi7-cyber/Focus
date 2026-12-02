@@ -186,7 +186,21 @@ object FocusOverlayController {
         }
 
         // Respect intentional external navigation (e.g., launching a user-allowed study app)
-        if (PermissionHelper.isReturningFromExternalNavigation(windowMs = 3_500L)) {
+        if (PermissionHelper.isInAllowedAppLaunchGrace() ||
+            PermissionHelper.isReturningFromExternalNavigation(windowMs = 4_500L)
+        ) {
+            return false
+        }
+
+        // If an allowed study app is currently in the foreground and no explicit disallowed package was detected,
+        // do not pull Focus back over the allowed app.
+        val currentAllowedFg = PermissionHelper.getCurrentlyAllowedForegroundPackage()
+        if (!currentAllowedFg.isNullOrBlank() &&
+            (blockedPackage.isNullOrBlank() ||
+                blockedPackage == "external_home_leave" ||
+                blockedPackage == "floating_window_bypass" ||
+                blockedPackage == currentAllowedFg)
+        ) {
             return false
         }
 
@@ -197,6 +211,7 @@ object FocusOverlayController {
             !FocusLockStore.isFloatingBarOrMultiWindowPackage(blockedPackage) &&
             isPackageAllowedDuringFocus(appContext, lockStore, blockedPackage)
         ) {
+            PermissionHelper.setCurrentlyAllowedForegroundPackage(blockedPackage)
             return false
         }
 
