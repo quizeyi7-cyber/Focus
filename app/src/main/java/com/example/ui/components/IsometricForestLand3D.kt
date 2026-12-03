@@ -23,10 +23,10 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -65,9 +65,11 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -196,44 +198,63 @@ private data class IsometricPlotSlot(
     val scale: Float
 )
 
-// 18 scenic 3D terrain plots across both river banks & terraced hills
+// 18 scenic 3D terrain plots arranged across terraced hills & river banks
+// Ordered so the first 3-6 trees populate balanced, prominent landmarks across both banks
 private val ISOMETRIC_PLOT_SLOTS = arrayOf(
-    IsometricPlotSlot(-0.56f, -0.56f, 0.16f, 0.84f),
-    IsometricPlotSlot(0.54f, -0.54f, 0.15f, 0.85f),
-    IsometricPlotSlot(-0.28f, -0.62f, 0.15f, 0.82f),
-    IsometricPlotSlot(0.28f, -0.58f, 0.14f, 0.84f),
-    IsometricPlotSlot(-0.66f, -0.24f, 0.13f, 0.88f),
-    IsometricPlotSlot(0.66f, -0.22f, 0.12f, 0.88f),
-    IsometricPlotSlot(-0.36f, -0.28f, 0.12f, 0.90f),
-    IsometricPlotSlot(0.36f, -0.24f, 0.11f, 0.92f),
-    IsometricPlotSlot(-0.62f, 0.14f, 0.09f, 0.94f),
-    IsometricPlotSlot(0.62f, 0.16f, 0.09f, 0.94f),
-    IsometricPlotSlot(-0.32f, 0.06f, 0.08f, 0.95f),
-    IsometricPlotSlot(0.34f, 0.08f, 0.08f, 0.96f),
-    IsometricPlotSlot(-0.54f, 0.48f, 0.06f, 0.98f),
-    IsometricPlotSlot(0.52f, 0.48f, 0.06f, 0.98f),
-    IsometricPlotSlot(-0.26f, 0.42f, 0.05f, 1.01f),
-    IsometricPlotSlot(0.26f, 0.44f, 0.05f, 1.02f),
-    IsometricPlotSlot(-0.36f, 0.68f, 0.03f, 1.04f),
-    IsometricPlotSlot(0.30f, 0.66f, 0.03f, 1.05f)
+    IsometricPlotSlot(-0.46f, 0.14f, 0.10f, 1.06f),  // 0: West river overlook (front-left hero)
+    IsometricPlotSlot(0.46f, -0.18f, 0.13f, 1.04f),  // 1: East ridge overlook (mid-right hero)
+    IsometricPlotSlot(-0.44f, -0.44f, 0.16f, 0.98f), // 2: Northwest high terrace
+    IsometricPlotSlot(0.42f, 0.36f, 0.08f, 1.05f),   // 3: Southeast meadow grove
+    IsometricPlotSlot(-0.66f, -0.14f, 0.14f, 0.94f), // 4: Far west ridge
+    IsometricPlotSlot(0.64f, 0.10f, 0.11f, 0.96f),   // 5: Far east ridge
+    IsometricPlotSlot(-0.28f, -0.66f, 0.17f, 0.90f), // 6: North shrine left guard tree
+    IsometricPlotSlot(0.28f, -0.66f, 0.17f, 0.90f),  // 7: North shrine right guard tree
+    IsometricPlotSlot(-0.56f, 0.50f, 0.07f, 1.00f),  // 8: Southwest corner grove
+    IsometricPlotSlot(0.56f, -0.52f, 0.15f, 0.92f),  // 9: Northeast corner grove
+    IsometricPlotSlot(-0.26f, 0.56f, 0.05f, 1.02f),  // 10: South river west bank
+    IsometricPlotSlot(0.28f, 0.62f, 0.05f, 1.02f),   // 11: South river east bank
+    IsometricPlotSlot(-0.68f, -0.58f, 0.16f, 0.88f), // 12: Northwest peak
+    IsometricPlotSlot(0.68f, -0.24f, 0.13f, 0.91f),  // 13: East cliff edge
+    IsometricPlotSlot(-0.32f, -0.20f, 0.11f, 0.95f), // 14: Inner west terrace
+    IsometricPlotSlot(0.32f, 0.12f, 0.09f, 0.96f),   // 15: Inner east terrace
+    IsometricPlotSlot(-0.64f, 0.24f, 0.09f, 0.94f),  // 16: Mid-southwest terrace
+    IsometricPlotSlot(0.60f, 0.46f, 0.07f, 0.97f)    // 17: Far southeast cliff overlook
 )
 
 private data class ScenicPropSpec(
     val worldX: Float,
     val worldY: Float,
     val elevation: Float,
-    val type: Int // 0 = Mossy Rock, 1 = Sanctuary Lantern, 2 = Wildflower Cluster
+    val type: Int // 0 = Mossy Boulder, 1 = Stone Lantern, 2 = Wildflower Patch, 3 = Glowing Crystal
 )
 
 private val SCENIC_PROPS = arrayOf(
-    ScenicPropSpec(-0.18f, -0.14f, 0.06f, 1), // Sanctuary stone lantern near west bridge approach
-    ScenicPropSpec(0.18f, 0.12f, 0.06f, 1),   // Sanctuary stone lantern near east bridge approach
-    ScenicPropSpec(-0.72f, -0.04f, 0.11f, 0), // Mossy boulder on west ridge
-    ScenicPropSpec(0.70f, -0.38f, 0.12f, 0),  // Mossy boulder on north-east ridge
-    ScenicPropSpec(-0.44f, 0.28f, 0.07f, 2),  // Golden wildflower patch
-    ScenicPropSpec(0.45f, -0.06f, 0.09f, 2),  // Sakura wildflower patch
-    ScenicPropSpec(-0.16f, 0.56f, 0.03f, 0),  // Riverbank mossy stone
-    ScenicPropSpec(0.42f, 0.28f, 0.06f, 2)    // Luminous mushroom & flower cluster
+    ScenicPropSpec(-0.20f, -0.06f, 0.06f, 1), // Sanctuary stone lantern near west bridge approach
+    ScenicPropSpec(0.20f, 0.06f, 0.06f, 1),   // Sanctuary stone lantern near east bridge approach
+    ScenicPropSpec(-0.14f, -0.48f, 0.15f, 1), // Shrine approach lantern left
+    ScenicPropSpec(0.14f, -0.48f, 0.15f, 1),  // Shrine approach lantern right
+    ScenicPropSpec(-0.74f, 0.02f, 0.11f, 0),  // Mossy boulder on west ridge
+    ScenicPropSpec(0.72f, -0.36f, 0.13f, 0),  // Mossy boulder on north-east ridge
+    ScenicPropSpec(-0.16f, 0.74f, 0.03f, 0),  // Waterfall west boulder
+    ScenicPropSpec(0.16f, 0.74f, 0.03f, 0),   // Waterfall east boulder
+    ScenicPropSpec(-0.40f, 0.34f, 0.07f, 2),  // Golden wildflower patch
+    ScenicPropSpec(0.42f, -0.04f, 0.10f, 2),  // Sakura wildflower patch
+    ScenicPropSpec(0.36f, 0.48f, 0.06f, 2),   // Luminous blossom cluster
+    ScenicPropSpec(-0.54f, -0.30f, 0.14f, 3), // Emerald crystal cluster on NW hill
+    ScenicPropSpec(0.52f, -0.34f, 0.14f, 3)   // Cyan crystal cluster on NE hill
+)
+
+// Stepping stones path from southern meadow across the bridge to the northern shrine
+private val STEPPING_STONES = arrayOf(
+    Offset(-0.34f, 0.72f),
+    Offset(-0.30f, 0.52f),
+    Offset(-0.26f, 0.34f),
+    Offset(-0.22f, 0.14f),
+    Offset(-0.18f, 0.02f),
+    Offset(0.18f, -0.02f),
+    Offset(0.16f, -0.18f),
+    Offset(0.10f, -0.34f),
+    Offset(0.04f, -0.48f)
 )
 
 private class ForestLandScratch {
@@ -244,9 +265,12 @@ private class ForestLandScratch {
     val bridgePath = Path()
     val treePath = Path()
     val animalPath = Path()
+    val pavilionPath = Path()
     val cornerScreenX = FloatArray(4)
     val cornerScreenY = FloatArray(4)
     val cornerDepth = FloatArray(4)
+    val riverPtsX = FloatArray(15)
+    val riverPtsY = FloatArray(15)
     val sortOrder = IntArray(ISOMETRIC_PLOT_SLOTS.size) { it }
     val sortDepths = FloatArray(ISOMETRIC_PLOT_SLOTS.size)
 }
@@ -277,7 +301,7 @@ private fun projectIsoY(
     isoHalfH: Float
 ): Float {
     val ry = wx * sinYaw + wy * cosYaw
-    return cy + ry * isoHalfH - wz * isoHalfH * 0.45f
+    return cy + ry * isoHalfH - wz * isoHalfH * 0.48f
 }
 
 private fun cameraDepth(wx: Float, wy: Float, cosYaw: Float, sinYaw: Float): Float {
@@ -285,26 +309,44 @@ private fun cameraDepth(wx: Float, wy: Float, cosYaw: Float, sinYaw: Float): Flo
 }
 
 /**
+ * Evaluates the winding 3D river centerline at parameter t in [0, 1].
+ */
+private fun riverWorldX(t: Float): Float {
+    return sin(t * 2f * PI.toFloat()) * 0.16f * (1f - 0.25f * abs(2f * t - 1f))
+}
+
+private fun riverWorldY(t: Float): Float {
+    return -0.96f + t * 1.96f // From -0.96 (North Spring) to +1.00 (South Cliff Rim)
+}
+
+private fun riverWorldZ(t: Float): Float {
+    return (1f - t) * 0.05f
+}
+
+/**
  * Interactive 3D Isometric Forest Viewport with:
  * - Full 360° 1-finger drag rotation, 2-finger pinch zoom & pan, and tap-to-breeze shockwave.
- * - Quick on-screen HUD buttons (`-`, `+`, `Rotate 45°`, `Reset`) so rotation and zoom work effortlessly on any device.
- * - Dynamic depth-sorted 3D terrain slab, crystal roots, river, arched wooden bridge, stone lanterns, boulders,
- *   trees, regrowable stumps, wildlife (Fireflies, Songbirds, Red Fox, Forest Deer), and Lumberjack.
+ * - Zero-clipping adaptive HUD buttons (`Rotate 45°`, `-`, `+`, `Reset`) that stay 100% visible on all screen widths and font scales.
+ * - True 360° backface-culled cliff geometry, crystal under-island spire, 3D terraced hills, wooden sanctuary shrine pavilion,
+ *   glowing campfire hearth, koi river & waterfall cascade, arched bridge with handrails, lush saplings/bushes, hero 3D trees,
+ *   regrowable stumps, wildlife (Fireflies, Songbirds, Red Fox, Forest Deer), and Lumberjack.
  */
 @Composable
 fun InteractiveForest3DViewport(
     ecosystem: ForestEcosystemSnapshot,
     primarySpecies: FocusTreeSpecies,
     modifier: Modifier = Modifier,
-    viewportHeight: Dp = 252.dp
+    viewportHeight: Dp = 264.dp
 ) {
     val palette = LocalFocusPalette.current
     val haptics = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val fontScale = density.fontScale
     val scope = rememberCoroutineScope()
     val scratch = remember { ForestLandScratch() }
 
-    // Camera state: 360° yaw rotation, zoom scale (0.75x..2.20x), and pan offset
-    var yawRadians by remember { mutableFloatStateOf(0.7853982f) } // 45° classic isometric angle
+    // Camera state: 360° yaw rotation, zoom scale (0.75x..2.25x), and pan offset
+    var yawRadians by remember { mutableFloatStateOf(0.72f) } // Classic scenic isometric angle
     var zoomScale by remember { mutableFloatStateOf(1.0f) }
     var panOffsetX by remember { mutableFloatStateOf(0f) }
     var panOffsetY by remember { mutableFloatStateOf(0f) }
@@ -345,9 +387,9 @@ fun InteractiveForest3DViewport(
             .border(
                 width = 1.dp,
                 color = if (ecosystem.isLumberjackActive) {
-                    palette.coral.copy(alpha = 0.38f)
+                    palette.coral.copy(alpha = 0.42f)
                 } else {
-                    palette.emerald.copy(alpha = 0.36f)
+                    palette.emerald.copy(alpha = 0.40f)
                 },
                 shape = RoundedCornerShape(22.dp)
             )
@@ -409,29 +451,29 @@ fun InteractiveForest3DViewport(
                 val skyBrush = Brush.verticalGradient(
                     colors = if (ecosystem.isLumberjackActive) {
                         listOf(
-                            Color(0xFF1D0D13),
-                            Color(0xFF0E1816),
-                            Color(0xFF030807)
+                            Color(0xFF1E0D14),
+                            Color(0xFF0E1B18),
+                            Color(0xFF030907)
                         )
                     } else {
                         listOf(
-                            Color(0xFF041A16),
-                            Color(0xFF07261E),
-                            Color(0xFF020907)
+                            Color(0xFF041D18),
+                            Color(0xFF072B22),
+                            Color(0xFF020B08)
                         )
                     }
                 )
                 val sunGlowBrush = Brush.radialGradient(
                     colors = listOf(
                         (if (ecosystem.isLumberjackActive) Color(0xFFFB7185) else Color(0xFFF5C451))
-                            .copy(alpha = 0.26f),
-                        Color(0xFF10B981).copy(alpha = 0.09f),
+                            .copy(alpha = 0.28f),
+                        Color(0xFF10B981).copy(alpha = 0.11f),
                         Color.Transparent
                     ),
-                    center = Offset(w * 0.80f, h * 0.17f),
-                    radius = (w * 0.48f).coerceAtLeast(1f)
+                    center = Offset(w * 0.82f, h * 0.16f),
+                    radius = (w * 0.52f).coerceAtLeast(1f)
                 )
-                val topRimStroke = Stroke(width = 1.5.dp.toPx(), join = StrokeJoin.Round)
+                val topRimStroke = Stroke(width = 1.6.dp.toPx(), join = StrokeJoin.Round)
 
                 onDrawBehind {
                     val phase = ambientPhase
@@ -444,53 +486,59 @@ fun InteractiveForest3DViewport(
 
                     val zScale = zoomScale
                     val cx = w * 0.5f + panOffsetX
-                    val cy = h * 0.50f + panOffsetY
-                    val isoHalfW = w * 0.36f * zScale
-                    val isoHalfH = h * 0.21f * zScale
-                    val slabDepth = h * 0.125f * zScale
+                    val cy = h * 0.48f + panOffsetY
+                    val isoHalfW = w * 0.35f * zScale
+                    val isoHalfH = h * 0.205f * zScale
+                    val slabDepth = h * 0.115f * zScale
                     val cosYaw = cos(yawRadians)
                     val sinYaw = sin(yawRadians)
 
-                    // 1. Deep Atmospheric 3D Sky, Starlight & Celestial Sun/Moon
+                    // 1. Deep Atmospheric 3D Sky, Aurora Horizon & Celestial Sun/Moon
                     drawRect(brush = skyBrush)
                     drawCircle(
                         brush = sunGlowBrush,
-                        radius = w * 0.48f,
-                        center = Offset(w * 0.80f, h * 0.17f)
+                        radius = w * 0.52f,
+                        center = Offset(w * 0.82f, h * 0.16f)
                     )
-                    val orbCenter = Offset(w * 0.80f, h * 0.17f)
+                    val orbCenter = Offset(w * 0.82f, h * 0.16f)
                     drawCircle(
                         color = (if (ecosystem.isLumberjackActive) Color(0xFFFB7185) else Color(0xFFFDE68A))
-                            .copy(alpha = 0.90f),
-                        radius = min(w, h) * 0.062f,
+                            .copy(alpha = 0.22f),
+                        radius = min(w, h) * 0.088f,
+                        center = orbCenter
+                    )
+                    drawCircle(
+                        color = (if (ecosystem.isLumberjackActive) Color(0xFFFB7185) else Color(0xFFFDE68A))
+                            .copy(alpha = 0.92f),
+                        radius = min(w, h) * 0.056f,
                         center = orbCenter
                     )
 
-                    // Subtle starlight motes in the upper sky
-                    for (s in 0 until 8) {
-                        val sx = w * (0.08f + (s * 0.11f) % 0.84f)
-                        val sy = h * (0.07f + (s % 3) * 0.055f)
-                        val twinkle = 0.35f + 0.45f * sin(phase * 2f + s)
+                    // Twinkling starlight motes in the upper sky
+                    for (s in 0 until 10) {
+                        val sx = w * (0.07f + (s * 0.095f) % 0.86f)
+                        val sy = h * (0.06f + (s % 3) * 0.052f)
+                        val twinkle = 0.32f + 0.48f * sin(phase * 2f + s)
                         drawCircle(
                             color = Color.White.copy(alpha = twinkle),
-                            radius = (1.1f + (s % 2) * 0.5f) * densityPx,
+                            radius = (1.0f + (s % 2) * 0.55f) * densityPx,
                             center = Offset(sx, sy)
                         )
                     }
 
-                    // 2. Floating 3D Island Shadow & Crystal Root Under-Core
+                    // 2. Floating 3D Island Abyssal Shadow & Bioluminescent Halo
                     drawOval(
-                        color = Color.Black.copy(alpha = 0.50f),
-                        topLeft = Offset(cx - isoHalfW * 0.95f, cy + isoHalfH * 0.65f + slabDepth * 0.55f),
-                        size = Size(isoHalfW * 1.90f, isoHalfH * 1.25f)
+                        color = Color.Black.copy(alpha = 0.52f),
+                        topLeft = Offset(cx - isoHalfW * 0.96f, cy + isoHalfH * 0.68f + slabDepth * 0.58f),
+                        size = Size(isoHalfW * 1.92f, isoHalfH * 1.24f)
                     )
                     drawOval(
-                        color = Color(0xFF10B981).copy(alpha = 0.12f),
-                        topLeft = Offset(cx - isoHalfW * 0.72f, cy + isoHalfH * 0.78f + slabDepth * 0.65f),
-                        size = Size(isoHalfW * 1.44f, isoHalfH * 0.95f)
+                        color = Color(0xFF10B981).copy(alpha = 0.15f),
+                        topLeft = Offset(cx - isoHalfW * 0.72f, cy + isoHalfH * 0.82f + slabDepth * 0.68f),
+                        size = Size(isoHalfW * 1.44f, isoHalfH * 0.92f)
                     )
 
-                    // Compute the 4 rotated 3D island corners: (-1,-1), (1,-1), (1,1), (-1,1)
+                    // Compute the 4 rotated 3D island corners: 0:(-1,-1), 1:(1,-1), 2:(1,1), 3:(-1,1)
                     val cornersWX = floatArrayOf(-1f, 1f, 1f, -1f)
                     val cornersWY = floatArrayOf(-1f, -1f, 1f, 1f)
                     for (c in 0 until 4) {
@@ -499,67 +547,105 @@ fun InteractiveForest3DViewport(
                         scratch.cornerDepth[c] = cameraDepth(cornersWX[c], cornersWY[c], cosYaw, sinYaw)
                     }
 
-                    // tapered under-island crystal root spire
-                    val underApex = Offset(cx, cy + isoHalfH * 0.55f + slabDepth * 1.72f)
+                    // Outward normals for the 4 edges:
+                    // Edge 0 (0->1): (0, -1), Edge 1 (1->2): (1, 0), Edge 2 (2->3): (0, 1), Edge 3 (3->0): (-1, 0)
+                    val edgeNormalWX = floatArrayOf(0f, 1f, 0f, -1f)
+                    val edgeNormalWY = floatArrayOf(-1f, 0f, 1f, 0f)
+
+                    // Tapered under-island crystal root spire (strictly front-facing faces only!)
+                    val underApex = Offset(cx, cy + isoHalfH * 0.50f + slabDepth * 1.78f)
                     for (c in 0 until 4) {
                         val next = (c + 1) % 4
-                        if (scratch.cornerDepth[c] + scratch.cornerDepth[next] > -0.25f) {
+                        val edgeFacing = cameraDepth(edgeNormalWX[c], edgeNormalWY[c], cosYaw, sinYaw)
+                        if (edgeFacing > 0.001f) {
+                            val topLeftX = scratch.cornerScreenX[c] * 0.94f + cx * 0.06f
+                            val topLeftY = scratch.cornerScreenY[c] + slabDepth * 0.96f
+                            val topRightX = scratch.cornerScreenX[next] * 0.94f + cx * 0.06f
+                            val topRightY = scratch.cornerScreenY[next] + slabDepth * 0.96f
+
                             scratch.underCorePath.reset()
-                            scratch.underCorePath.moveTo(
-                                scratch.cornerScreenX[c],
-                                scratch.cornerScreenY[c] + slabDepth * 0.85f
-                            )
-                            scratch.underCorePath.lineTo(
-                                scratch.cornerScreenX[next],
-                                scratch.cornerScreenY[next] + slabDepth * 0.85f
-                            )
+                            scratch.underCorePath.moveTo(topLeftX, topLeftY)
+                            scratch.underCorePath.lineTo(topRightX, topRightY)
                             scratch.underCorePath.lineTo(underApex.x, underApex.y)
                             scratch.underCorePath.close()
                             drawPath(
                                 path = scratch.underCorePath,
-                                color = if (c % 2 == 0) Color(0xFF12100E) else Color(0xFF1B1613)
+                                color = if (c % 2 == 0) Color(0xFF14110F) else Color(0xFF1D1714)
+                            )
+
+                            // Glowing emerald energy vein running down the crystal root spire
+                            val midEdgeX = (topLeftX + topRightX) * 0.5f
+                            val midEdgeY = (topLeftY + topRightY) * 0.5f
+                            drawLine(
+                                color = Color(0xFF10B981).copy(alpha = 0.25f),
+                                start = Offset(midEdgeX, midEdgeY),
+                                end = underApex,
+                                strokeWidth = 1.4f * densityPx
                             )
                         }
                     }
 
-                    // Draw visible front-facing 3D rock cliff sides of the rotating island
+                    // Glowing crystal tip at the bottom apex of the floating island
+                    drawCircle(
+                        color = Color(0xFF34D399).copy(alpha = 0.35f),
+                        radius = 5.5f * densityPx * zScale,
+                        center = underApex
+                    )
+                    drawCircle(
+                        color = Color(0xFFA7F3D0),
+                        radius = 2.4f * densityPx * zScale,
+                        center = underApex
+                    )
+
+                    // Draw strictly front-facing 3D rock cliff walls (never inside-out at any 0°..360° angle!)
                     for (c in 0 until 4) {
                         val next = (c + 1) % 4
-                        val edgeMidDepth = (scratch.cornerDepth[c] + scratch.cornerDepth[next]) * 0.5f
-                        if (edgeMidDepth > -0.05f) {
+                        val edgeFacing = cameraDepth(edgeNormalWX[c], edgeNormalWY[c], cosYaw, sinYaw)
+                        if (edgeFacing > 0.001f) {
+                            val x0 = scratch.cornerScreenX[c]
+                            val y0 = scratch.cornerScreenY[c]
+                            val x1 = scratch.cornerScreenX[next]
+                            val y1 = scratch.cornerScreenY[next]
+                            val bx1 = x1 * 0.94f + cx * 0.06f
+                            val by1 = y1 + slabDepth
+                            val bx0 = x0 * 0.94f + cx * 0.06f
+                            val by0 = y0 + slabDepth
+
                             scratch.cliffFacePath.reset()
-                            scratch.cliffFacePath.moveTo(scratch.cornerScreenX[c], scratch.cornerScreenY[c])
-                            scratch.cliffFacePath.lineTo(scratch.cornerScreenX[next], scratch.cornerScreenY[next])
-                            scratch.cliffFacePath.lineTo(
-                                scratch.cornerScreenX[next] * 0.94f + cx * 0.06f,
-                                scratch.cornerScreenY[next] + slabDepth
-                            )
-                            scratch.cliffFacePath.lineTo(
-                                scratch.cornerScreenX[c] * 0.94f + cx * 0.06f,
-                                scratch.cornerScreenY[c] + slabDepth
-                            )
+                            scratch.cliffFacePath.moveTo(x0, y0)
+                            scratch.cliffFacePath.lineTo(x1, y1)
+                            scratch.cliffFacePath.lineTo(bx1, by1)
+                            scratch.cliffFacePath.lineTo(bx0, by0)
                             scratch.cliffFacePath.close()
 
-                            val cliffColor = if (scratch.cornerScreenX[c] < scratch.cornerScreenX[next]) {
-                                if (c % 2 == 0) Color(0xFF2C221C) else Color(0xFF211915)
-                            } else {
-                                Color(0xFF18120F)
-                            }
+                            val cliffColor = if (c % 2 == 0) Color(0xFF2B211B) else Color(0xFF1F1713)
                             drawPath(path = scratch.cliffFacePath, color = cliffColor)
 
-                            // Sub-layer rock stratum line
-                            drawLine(
-                                color = Color(0xFF6EE7B7).copy(alpha = 0.14f),
-                                start = Offset(
-                                    scratch.cornerScreenX[c],
-                                    scratch.cornerScreenY[c] + slabDepth * 0.42f
-                                ),
-                                end = Offset(
-                                    scratch.cornerScreenX[next],
-                                    scratch.cornerScreenY[next] + slabDepth * 0.42f
-                                ),
-                                strokeWidth = 1.2f * densityPx
-                            )
+                            // Geological rock strata lines
+                            for (layer in 1..2) {
+                                val frac = layer * 0.34f
+                                drawLine(
+                                    color = Color(0xFF6EE7B7).copy(alpha = if (layer == 1) 0.16f else 0.10f),
+                                    start = Offset(x0 + (bx0 - x0) * frac, y0 + slabDepth * frac),
+                                    end = Offset(x1 + (bx1 - x1) * frac, y1 + slabDepth * frac),
+                                    strokeWidth = 1.2f * densityPx
+                                )
+                            }
+
+                            // Hanging emerald moss vines draping over the 3D cliff rim
+                            for (v in 1..4) {
+                                val vf = v / 5f
+                                val vx = x0 + (x1 - x0) * vf
+                                val vy = y0 + (y1 - y0) * vf
+                                val vineLen = slabDepth * (0.24f + (v % 2) * 0.16f)
+                                drawLine(
+                                    color = Color(0xFF10B981).copy(alpha = 0.55f),
+                                    start = Offset(vx, vy),
+                                    end = Offset(vx, vy + vineLen),
+                                    strokeWidth = 1.8f * densityPx,
+                                    cap = StrokeCap.Round
+                                )
+                            }
                         }
                     }
 
@@ -573,98 +659,177 @@ fun InteractiveForest3DViewport(
 
                     drawPath(
                         path = scratch.topSlabPath,
-                        color = if (ecosystem.isLumberjackActive) Color(0xFF113528) else Color(0xFF0E4F3B)
+                        color = if (ecosystem.isLumberjackActive) Color(0xFF12382A) else Color(0xFF0E523D)
                     )
+                    // Inner lush meadow highlight
                     drawPath(
                         path = scratch.topSlabPath,
-                        color = Color(0xFF6EE7B7).copy(alpha = 0.42f),
+                        color = Color(0xFF6EE7B7).copy(alpha = 0.45f),
                         style = topRimStroke
                     )
 
-                    // Elevated 3D Terraced Hill Mounds on West (-X) and East (+X) sides
-                    val westHillCenter = Offset(
-                        projectIsoX(-0.48f, -0.15f, cosYaw, sinYaw, cx, isoHalfW),
-                        projectIsoY(-0.48f, -0.15f, 0.12f, cosYaw, sinYaw, cy, isoHalfH)
-                    )
-                    drawOval(
+                    // Multi-tiered 3D Terraced Hill Mounds (NW Ridge, NE Peak, SW Meadow Knoll, North Shrine Terrace)
+                    drawTerraced3DHill(
+                        wx = -0.48f,
+                        wy = -0.26f,
+                        wz = 0.12f,
+                        rxRatio = 0.34f,
+                        ryRatio = 0.28f,
                         color = Color(0xFF10B981).copy(alpha = 0.18f),
-                        topLeft = Offset(westHillCenter.x - isoHalfW * 0.34f, westHillCenter.y - isoHalfH * 0.28f),
-                        size = Size(isoHalfW * 0.68f, isoHalfH * 0.56f)
+                        rimColor = Color(0xFF6EE7B7).copy(alpha = 0.22f),
+                        cosYaw = cosYaw,
+                        sinYaw = sinYaw,
+                        cx = cx,
+                        cy = cy,
+                        isoHalfW = isoHalfW,
+                        isoHalfH = isoHalfH
                     )
-                    val eastHillCenter = Offset(
-                        projectIsoX(0.48f, -0.10f, cosYaw, sinYaw, cx, isoHalfW),
-                        projectIsoY(0.48f, -0.10f, 0.11f, cosYaw, sinYaw, cy, isoHalfH)
+                    drawTerraced3DHill(
+                        wx = 0.48f,
+                        wy = -0.22f,
+                        wz = 0.11f,
+                        rxRatio = 0.32f,
+                        ryRatio = 0.26f,
+                        color = Color(0xFF34D399).copy(alpha = 0.16f),
+                        rimColor = Color(0xFF6EE7B7).copy(alpha = 0.20f),
+                        cosYaw = cosYaw,
+                        sinYaw = sinYaw,
+                        cx = cx,
+                        cy = cy,
+                        isoHalfW = isoHalfW,
+                        isoHalfH = isoHalfH
                     )
-                    drawOval(
-                        color = Color(0xFF34D399).copy(alpha = 0.15f),
-                        topLeft = Offset(eastHillCenter.x - isoHalfW * 0.32f, eastHillCenter.y - isoHalfH * 0.26f),
-                        size = Size(isoHalfW * 0.64f, isoHalfH * 0.52f)
-                    )
-
-                    // 4. Winding Bioluminescent River & Waterfall (Rotates in 3D with the Island!)
-                    val rStart = Offset(
-                        projectIsoX(0.0f, -0.94f, cosYaw, sinYaw, cx, isoHalfW),
-                        projectIsoY(0.0f, -0.94f, 0.04f, cosYaw, sinYaw, cy, isoHalfH)
-                    )
-                    val rCtrl1 = Offset(
-                        projectIsoX(-0.22f, -0.32f, cosYaw, sinYaw, cx, isoHalfW),
-                        projectIsoY(-0.22f, -0.32f, 0.02f, cosYaw, sinYaw, cy, isoHalfH)
-                    )
-                    val rCtrl2 = Offset(
-                        projectIsoX(0.20f, 0.34f, cosYaw, sinYaw, cx, isoHalfW),
-                        projectIsoY(0.20f, 0.34f, 0.02f, cosYaw, sinYaw, cy, isoHalfH)
-                    )
-                    val rEnd = Offset(
-                        projectIsoX(0.0f, 0.96f, cosYaw, sinYaw, cx, isoHalfW),
-                        projectIsoY(0.0f, 0.96f, 0.0f, cosYaw, sinYaw, cy, isoHalfH)
-                    )
-                    scratch.riverPath.reset()
-                    scratch.riverPath.moveTo(rStart.x, rStart.y)
-                    scratch.riverPath.cubicTo(rCtrl1.x, rCtrl1.y, rCtrl2.x, rCtrl2.y, rEnd.x, rEnd.y)
-
-                    val riverWidth = (w * 0.036f * zScale).coerceAtLeast(7f)
-                    drawPath(
-                        path = scratch.riverPath,
-                        color = Color(0xFF22D3EE).copy(alpha = 0.22f),
-                        style = Stroke(width = riverWidth * 1.75f, cap = StrokeCap.Round)
-                    )
-                    drawPath(
-                        path = scratch.riverPath,
-                        color = Color(0xFF38BDF8).copy(alpha = 0.86f),
-                        style = Stroke(width = riverWidth, cap = StrokeCap.Round)
+                    drawTerraced3DHill(
+                        wx = 0.0f,
+                        wy = -0.64f,
+                        wz = 0.15f,
+                        rxRatio = 0.28f,
+                        ryRatio = 0.22f,
+                        color = Color(0xFF059669).copy(alpha = 0.26f),
+                        rimColor = Color(0xFFF5C451).copy(alpha = 0.28f),
+                        cosYaw = cosYaw,
+                        sinYaw = sinYaw,
+                        cx = cx,
+                        cy = cy,
+                        isoHalfW = isoHalfW,
+                        isoHalfH = isoHalfH
                     )
 
-                    // Waterfall cascade & mist if the river mouth faces the camera
-                    val waterfallDepth = cameraDepth(0f, 0.96f, cosYaw, sinYaw)
-                    if (waterfallDepth > -0.15f) {
-                        val wfW = riverWidth * 0.95f
-                        drawRoundRect(
-                            color = Color(0xFF38BDF8).copy(alpha = 0.76f),
-                            topLeft = Offset(rEnd.x - wfW * 0.5f, rEnd.y - 1f),
-                            size = Size(wfW, slabDepth * 0.98f),
-                            cornerRadius = CornerRadius(wfW * 0.4f, wfW * 0.4f)
+                    // 3D Stepping Stone Trail across the Meadow
+                    val unitScale = min(w, h) * 0.115f * zScale
+                    for (st in STEPPING_STONES) {
+                        val sx = projectIsoX(st.x, st.y, cosYaw, sinYaw, cx, isoHalfW)
+                        val sy = projectIsoY(st.x, st.y, 0.04f, cosYaw, sinYaw, cy, isoHalfH)
+                        drawOval(
+                            color = Color(0xFF94A3B8).copy(alpha = 0.65f),
+                            topLeft = Offset(sx - unitScale * 0.11f, sy - unitScale * 0.05f),
+                            size = Size(unitScale * 0.22f, unitScale * 0.10f)
                         )
-                        // Animated waterfall splash mist bubbles
-                        for (m in 0..3) {
-                            val mistPulse = sin(phase * 3f + m * 1.4f)
-                            val mx = rEnd.x + (m - 1.5f) * wfW * 0.48f
-                            val my = rEnd.y + slabDepth * 0.92f + mistPulse * 3f * densityPx
+                    }
+
+                    // 4. True 3D Sampled Bioluminescent River, Golden Koi Fish & Waterfall Cascade
+                    val riverSteps = 14
+                    for (step in 0..riverSteps) {
+                        val t = step.toFloat() / riverSteps.toFloat()
+                        val rwx = riverWorldX(t)
+                        val rwy = riverWorldY(t)
+                        val rwz = riverWorldZ(t)
+                        scratch.riverPtsX[step] = projectIsoX(rwx, rwy, cosYaw, sinYaw, cx, isoHalfW)
+                        scratch.riverPtsY[step] = projectIsoY(rwx, rwy, rwz, cosYaw, sinYaw, cy, isoHalfH)
+                    }
+                    scratch.riverPath.reset()
+                    scratch.riverPath.moveTo(scratch.riverPtsX[0], scratch.riverPtsY[0])
+                    for (step in 1..riverSteps) {
+                        scratch.riverPath.lineTo(scratch.riverPtsX[step], scratch.riverPtsY[step])
+                    }
+
+                    val riverWidth = (w * 0.038f * zScale).coerceAtLeast(7.5f)
+                    // Mossy/golden river bank rim
+                    drawPath(
+                        path = scratch.riverPath,
+                        color = Color(0xFF34D399).copy(alpha = 0.28f),
+                        style = Stroke(width = riverWidth * 1.95f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    )
+                    // Deep water channel
+                    drawPath(
+                        path = scratch.riverPath,
+                        color = Color(0xFF0284C7).copy(alpha = 0.88f),
+                        style = Stroke(width = riverWidth * 1.15f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    )
+                    // Luminous surface stream
+                    drawPath(
+                        path = scratch.riverPath,
+                        color = Color(0xFF38BDF8).copy(alpha = 0.92f),
+                        style = Stroke(width = riverWidth * 0.78f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    )
+
+                    // Animated flowing water shimmer ripples & 2 swimming golden Koi fish
+                    for (r in 0..3) {
+                        val flowT = ((phase / (2f * PI.toFloat())) + r * 0.25f) % 1f
+                        val rwx = riverWorldX(flowT)
+                        val rwy = riverWorldY(flowT)
+                        val rwz = riverWorldZ(flowT)
+                        val rx = projectIsoX(rwx, rwy, cosYaw, sinYaw, cx, isoHalfW)
+                        val ry = projectIsoY(rwx, rwy, rwz, cosYaw, sinYaw, cy, isoHalfH)
+                        drawCircle(
+                            color = Color(0xFFE0F2FE).copy(alpha = 0.65f),
+                            radius = riverWidth * 0.16f,
+                            center = Offset(rx, ry)
+                        )
+                    }
+                    // 2 Golden Koi Fish gliding in the river
+                    for (k in 0..1) {
+                        val koiT = 0.28f + k * 0.36f + sin(phase * 1.2f + k * 2f) * 0.08f
+                        val kwx = riverWorldX(koiT) + (k * 2 - 1) * 0.025f
+                        val kwy = riverWorldY(koiT)
+                        val kx = projectIsoX(kwx, kwy, cosYaw, sinYaw, cx, isoHalfW)
+                        val ky = projectIsoY(kwx, kwy, 0.02f, cosYaw, sinYaw, cy, isoHalfH)
+                        drawOval(
+                            color = if (k == 0) Color(0xFFFB923C) else Color(0xFFFBBF24),
+                            topLeft = Offset(kx - riverWidth * 0.22f, ky - riverWidth * 0.10f),
+                            size = Size(riverWidth * 0.44f, riverWidth * 0.20f)
+                        )
+                    }
+
+                    // Waterfall cascade on Edge 2 (wy = +1.0f) when Edge 2 is front-facing
+                    val southEdgeFacing = cameraDepth(0f, 1f, cosYaw, sinYaw)
+                    if (southEdgeFacing > 0.005f) {
+                        val wfTopX = scratch.riverPtsX[riverSteps]
+                        val wfTopY = scratch.riverPtsY[riverSteps]
+                        val wfW = riverWidth * 0.96f
+                        drawRoundRect(
+                            color = Color(0xFF0284C7).copy(alpha = 0.85f),
+                            topLeft = Offset(wfTopX - wfW * 0.55f, wfTopY - 1f),
+                            size = Size(wfW * 1.10f, slabDepth * 1.02f),
+                            cornerRadius = CornerRadius(wfW * 0.35f, wfW * 0.35f)
+                        )
+                        drawRoundRect(
+                            color = Color(0xFF7DD3FC).copy(alpha = 0.90f),
+                            topLeft = Offset(wfTopX - wfW * 0.35f, wfTopY),
+                            size = Size(wfW * 0.70f, slabDepth * 0.98f),
+                            cornerRadius = CornerRadius(wfW * 0.3f, wfW * 0.3f)
+                        )
+                        // Animated waterfall splash mist clouds at the base of the cliff
+                        for (m in 0..4) {
+                            val mistPulse = sin(phase * 3.2f + m * 1.3f)
+                            val mx = wfTopX + (m - 2f) * wfW * 0.38f
+                            val my = wfTopY + slabDepth * 0.95f + mistPulse * 2.5f * densityPx
                             drawCircle(
-                                color = Color(0xFFE0F2FE).copy(alpha = 0.45f),
-                                radius = wfW * (0.28f + (m % 2) * 0.10f),
+                                color = Color(0xFFE0F2FE).copy(alpha = 0.52f),
+                                radius = wfW * (0.26f + (m % 2) * 0.12f),
                                 center = Offset(mx, my)
                             )
                         }
                     }
 
-                    // 5. Sculpted 3D Wooden Arched Sanctuary Bridge Across the Center River
+                    // 5. Sculpted 3D Wooden Arched Sanctuary Bridge with Handrail Posts
                     val bridgeWest = Offset(
                         projectIsoX(-0.18f, 0.0f, cosYaw, sinYaw, cx, isoHalfW),
                         projectIsoY(-0.18f, 0.0f, 0.03f, cosYaw, sinYaw, cy, isoHalfH)
                     )
                     val bridgeApex = Offset(
                         projectIsoX(0.0f, 0.0f, cosYaw, sinYaw, cx, isoHalfW),
-                        projectIsoY(0.0f, 0.0f, 0.16f, cosYaw, sinYaw, cy, isoHalfH)
+                        projectIsoY(0.0f, 0.0f, 0.17f, cosYaw, sinYaw, cy, isoHalfH)
                     )
                     val bridgeEast = Offset(
                         projectIsoX(0.18f, 0.0f, cosYaw, sinYaw, cx, isoHalfW),
@@ -676,17 +841,57 @@ fun InteractiveForest3DViewport(
                     drawPath(
                         path = scratch.bridgePath,
                         color = Color(0xFF78350F),
-                        style = Stroke(width = riverWidth * 0.85f, cap = StrokeCap.Round)
+                        style = Stroke(width = riverWidth * 0.92f, cap = StrokeCap.Round)
                     )
                     drawPath(
                         path = scratch.bridgePath,
                         color = Color(0xFFD97706),
-                        style = Stroke(width = riverWidth * 0.48f, cap = StrokeCap.Round)
+                        style = Stroke(width = riverWidth * 0.56f, cap = StrokeCap.Round)
+                    )
+                    // 3D Crimson & Gold Bridge Posts along the arch
+                    for (p in 0..2) {
+                        val bt = p * 0.5f
+                        val oneMinus = 1f - bt
+                        val bpx = oneMinus * oneMinus * bridgeWest.x + 2f * oneMinus * bt * bridgeApex.x + bt * bt * bridgeEast.x
+                        val bpy = oneMinus * oneMinus * bridgeWest.y + 2f * oneMinus * bt * bridgeApex.y + bt * bt * bridgeEast.y
+                        val postH = unitScale * 0.22f
+                        drawLine(
+                            color = Color(0xFFB91C1C),
+                            start = Offset(bpx, bpy),
+                            end = Offset(bpx, bpy - postH),
+                            strokeWidth = max(1.8f, unitScale * 0.06f),
+                            cap = StrokeCap.Round
+                        )
+                        drawCircle(
+                            color = Color(0xFFFBBF24),
+                            radius = max(1.5f, unitScale * 0.045f),
+                            center = Offset(bpx, bpy - postH)
+                        )
+                    }
+
+                    // 6. 3D Sanctuary Shrine Pavilion on the Northern Overlook & Campfire Hearth
+                    val shrinePos = Offset(
+                        projectIsoX(0.0f, -0.64f, cosYaw, sinYaw, cx, isoHalfW),
+                        projectIsoY(0.0f, -0.64f, 0.16f, cosYaw, sinYaw, cy, isoHalfH)
+                    )
+                    drawIsometric3DSanctuaryPavilion(
+                        base = shrinePos,
+                        scale = unitScale * 0.95f,
+                        phase = phase,
+                        scratch = scratch
                     )
 
-                    val unitScale = min(w, h) * 0.112f * zScale
+                    val campfirePos = Offset(
+                        projectIsoX(-0.18f, 0.26f, cosYaw, sinYaw, cx, isoHalfW),
+                        projectIsoY(-0.18f, 0.26f, 0.06f, cosYaw, sinYaw, cy, isoHalfH)
+                    )
+                    drawIsometric3DCampfireHearth(
+                        base = campfirePos,
+                        scale = unitScale * 0.55f,
+                        phase = phase
+                    )
 
-                    // 6. Scenic Sanctuary Props (Mossy Boulders, Glowing Stone Lanterns & Wildflowers)
+                    // 7. Scenic Sanctuary Props (Mossy Boulders, Glowing Stone Lanterns, Wildflowers & Crystals)
                     for (pIdx in SCENIC_PROPS.indices) {
                         val prop = SCENIC_PROPS[pIdx]
                         val px = projectIsoX(prop.worldX, prop.worldY, cosYaw, sinYaw, cx, isoHalfW)
@@ -694,55 +899,90 @@ fun InteractiveForest3DViewport(
                         when (prop.type) {
                             0 -> {
                                 // 3D Mossy Boulder
-                                val rW = unitScale * 0.36f
-                                val rH = unitScale * 0.24f
+                                val rW = unitScale * 0.38f
+                                val rH = unitScale * 0.25f
                                 drawOval(
-                                    color = Color(0xFF334155),
-                                    topLeft = Offset(px - rW * 0.5f, py - rH * 0.8f),
+                                    color = Color.Black.copy(alpha = 0.28f),
+                                    topLeft = Offset(px - rW * 0.52f, py - rH * 0.35f),
+                                    size = Size(rW * 1.04f, rH * 0.65f)
+                                )
+                                drawOval(
+                                    color = Color(0xFF475569),
+                                    topLeft = Offset(px - rW * 0.5f, py - rH * 0.85f),
                                     size = Size(rW, rH)
                                 )
                                 drawOval(
-                                    color = Color(0xFF10B981).copy(alpha = 0.55f),
-                                    topLeft = Offset(px - rW * 0.35f, py - rH * 0.82f),
-                                    size = Size(rW * 0.65f, rH * 0.48f)
+                                    color = Color(0xFF10B981).copy(alpha = 0.62f),
+                                    topLeft = Offset(px - rW * 0.36f, py - rH * 0.88f),
+                                    size = Size(rW * 0.68f, rH * 0.50f)
                                 )
                             }
                             1 -> {
                                 // Glowing Japanese-style Sanctuary Stone Lantern
-                                val lScale = unitScale * 0.38f
+                                val lScale = unitScale * 0.40f
                                 drawRoundRect(
                                     color = Color(0xFF64748B),
-                                    topLeft = Offset(px - lScale * 0.16f, py - lScale * 0.72f),
-                                    size = Size(lScale * 0.32f, lScale * 0.72f),
+                                    topLeft = Offset(px - lScale * 0.16f, py - lScale * 0.74f),
+                                    size = Size(lScale * 0.32f, lScale * 0.74f),
                                     cornerRadius = CornerRadius(2f, 2f)
+                                )
+                                // Lantern pagoda cap
+                                drawOval(
+                                    color = Color(0xFF94A3B8),
+                                    topLeft = Offset(px - lScale * 0.34f, py - lScale * 0.84f),
+                                    size = Size(lScale * 0.68f, lScale * 0.20f)
                                 )
                                 // Warm glowing lantern chamber
                                 drawCircle(
-                                    color = Color(0xFFF5C451).copy(alpha = 0.38f),
+                                    color = Color(0xFFF5C451).copy(alpha = 0.36f),
                                     radius = lScale * 0.58f,
-                                    center = Offset(px, py - lScale * 0.54f)
+                                    center = Offset(px, py - lScale * 0.56f)
                                 )
                                 drawCircle(
                                     color = Color(0xFFFDE68A),
                                     radius = lScale * 0.18f,
-                                    center = Offset(px, py - lScale * 0.54f)
+                                    center = Offset(px, py - lScale * 0.56f)
                                 )
                             }
-                            else -> {
+                            2 -> {
                                 // Wildflower & Bioluminescent Blossom Patch
                                 val fColor = if (pIdx % 2 == 0) Color(0xFFF472B6) else Color(0xFFFBBF24)
                                 for (fl in -1..1) {
                                     drawCircle(
-                                        color = fColor.copy(alpha = 0.88f),
-                                        radius = max(1.6f * densityPx, unitScale * 0.065f),
+                                        color = fColor.copy(alpha = 0.90f),
+                                        radius = max(1.8f * densityPx, unitScale * 0.072f),
                                         center = Offset(px + fl * unitScale * 0.14f, py - (fl % 2) * unitScale * 0.08f)
                                     )
                                 }
                             }
+                            else -> {
+                                // Glowing Bioluminescent Crystal Cluster
+                                val cColor = if (pIdx % 2 == 0) Color(0xFF34D399) else Color(0xFF38BDF8)
+                                val cH = unitScale * 0.34f
+                                drawCircle(
+                                    color = cColor.copy(alpha = 0.26f),
+                                    radius = cH * 0.95f,
+                                    center = Offset(px, py - cH * 0.4f)
+                                )
+                                drawLine(
+                                    color = cColor,
+                                    start = Offset(px, py),
+                                    end = Offset(px, py - cH),
+                                    strokeWidth = max(2f, unitScale * 0.09f),
+                                    cap = StrokeCap.Round
+                                )
+                                drawLine(
+                                    color = Color.White.copy(alpha = 0.85f),
+                                    start = Offset(px - unitScale * 0.08f, py),
+                                    end = Offset(px - unitScale * 0.14f, py - cH * 0.68f),
+                                    strokeWidth = max(1.5f, unitScale * 0.06f),
+                                    cap = StrokeCap.Round
+                                )
+                            }
                         }
                     }
 
-                    // 7. Depth-Sorted 3D Trees & Regrowable Cut Stumps (Dynamic Camera Painter's Order)
+                    // 8. Depth-Sorted 3D Hero Trees, Regrowable Stumps & Lush Sapling/Shrub Flora
                     val totalSlots = ISOMETRIC_PLOT_SLOTS.size
                     val visibleHealthy = if (ecosystem.healthyTrees > 0) {
                         ecosystem.healthyTrees.coerceIn(1, totalSlots)
@@ -763,7 +1003,7 @@ fun InteractiveForest3DViewport(
                         scratch.sortOrder[i] = i
                         scratch.sortDepths[i] = cameraDepth(s.worldX, s.worldY, cosYaw, sinYaw)
                     }
-                    // Insertion sort on 18 elements (zero allocation, < 50 nanoseconds)
+                    // Insertion sort on 18 elements (zero allocation)
                     for (i in 1 until totalSlots) {
                         val keySlot = scratch.sortOrder[i]
                         val keyDepth = scratch.sortDepths[keySlot]
@@ -794,7 +1034,7 @@ fun InteractiveForest3DViewport(
                             val treeSway = (sin(phase + slotIdx * 0.55f) * 0.26f + tapWave * 1.25f) * treeScale * 0.14f
                             drawIsometric3DTree(
                                 base = plotPos,
-                                scale = treeScale,
+                                scale = treeScale * 1.14f,
                                 swayX = treeSway,
                                 species = plotSpecies,
                                 scratch = scratch
@@ -806,45 +1046,48 @@ fun InteractiveForest3DViewport(
                             )
                             latestStumpPos = plotPos
                         } else {
-                            drawOval(
-                                color = Color(0xFF6EE7B7).copy(alpha = 0.14f),
-                                topLeft = Offset(plotX - treeScale * 0.22f, plotY - treeScale * 0.08f),
-                                size = Size(treeScale * 0.44f, treeScale * 0.16f)
+                            // Lush 3D Young Forest Shrub, Fern & Blooming Sapling Plot so the island always looks rich & alive!
+                            val shrubSway = sin(phase + slotIdx * 0.7f) * treeScale * 0.04f
+                            drawIsometric3DLushFloraPlot(
+                                base = plotPos,
+                                scale = treeScale * 0.72f,
+                                swayX = shrubSway,
+                                slotIdx = slotIdx
                             )
                         }
                     }
 
                     if (adjustedHealthy == 0 && visibleStumps == 0) {
                         val seedPos = Offset(
-                            projectIsoX(-0.22f, 0.08f, cosYaw, sinYaw, cx, isoHalfW),
-                            projectIsoY(-0.22f, 0.08f, 0.08f, cosYaw, sinYaw, cy, isoHalfH)
+                            projectIsoX(-0.26f, 0.12f, cosYaw, sinYaw, cx, isoHalfW),
+                            projectIsoY(-0.26f, 0.12f, 0.09f, cosYaw, sinYaw, cy, isoHalfH)
                         )
                         drawCircle(
                             color = Color(0xFFF5C451).copy(alpha = 0.28f),
-                            radius = unitScale * 0.72f,
+                            radius = unitScale * 0.76f,
                             center = seedPos
                         )
                         drawIsometric3DTree(
                             base = seedPos,
-                            scale = unitScale * 0.65f,
+                            scale = unitScale * 0.85f,
                             swayX = sin(phase) * 2f + tapWave * 6f,
                             species = primarySpecies,
                             scratch = scratch
                         )
                     }
 
-                    // 8. Progressive Wildlife (Rotates in 3D space with the Terrain)
+                    // 9. Progressive Wildlife (Rotates in 3D space with the Terrain)
                     val unlockedSet = ecosystem.unlockedAnimals
                     if (unlockedSet.contains(ForestAnimalType.RED_FOX)) {
-                        val foxWX = -0.32f + sin(phase * 0.8f) * 0.07f
-                        val foxWY = 0.30f
+                        val foxWX = -0.30f + sin(phase * 0.8f) * 0.07f
+                        val foxWY = 0.34f
                         val foxPos = Offset(
                             projectIsoX(foxWX, foxWY, cosYaw, sinYaw, cx, isoHalfW),
                             projectIsoY(foxWX, foxWY, 0.06f, cosYaw, sinYaw, cy, isoHalfH)
                         )
                         drawIsometricRedFox(
                             pos = foxPos,
-                            scale = unitScale * 0.56f,
+                            scale = unitScale * 0.58f,
                             phase = phase + tapWave * 2f,
                             scratch = scratch
                         )
@@ -852,25 +1095,25 @@ fun InteractiveForest3DViewport(
 
                     if (unlockedSet.contains(ForestAnimalType.FOREST_DEER)) {
                         val deerWX = 0.30f + cos(phase * 0.5f) * 0.05f
-                        val deerWY = 0.18f
+                        val deerWY = 0.20f
                         val deerPos = Offset(
                             projectIsoX(deerWX, deerWY, cosYaw, sinYaw, cx, isoHalfW),
                             projectIsoY(deerWX, deerWY, 0.07f, cosYaw, sinYaw, cy, isoHalfH)
                         )
                         drawIsometricForestDeer(
                             pos = deerPos,
-                            scale = unitScale * 0.70f,
+                            scale = unitScale * 0.72f,
                             phase = phase,
                             scratch = scratch
                         )
                     }
 
                     if (unlockedSet.contains(ForestAnimalType.SONGBIRDS) || tapP > 0f) {
-                        val birdCount = if (tapP > 0f) 5 else 3
+                        val birdCount = if (tapP > 0f) 6 else 3
                         for (b in 0 until birdCount) {
-                            val birdAngle = phase * 1.15f + b * 1.45f + tapP * 2.8f
-                            val bx = cx + cos(birdAngle) * isoHalfW * (0.32f + (b % 3) * 0.16f)
-                            val by = (cy - isoHalfH * (0.52f + tapP * 0.25f)) + sin(birdAngle * 1.6f) * isoHalfH * 0.22f
+                            val birdAngle = phase * 1.15f + b * 1.35f + tapP * 2.8f
+                            val bx = cx + cos(birdAngle) * isoHalfW * (0.30f + (b % 3) * 0.16f)
+                            val by = (cy - isoHalfH * (0.54f + tapP * 0.25f)) + sin(birdAngle * 1.6f) * isoHalfH * 0.22f
                             drawSoaringSongbird(
                                 center = Offset(bx, by),
                                 wingSpan = unitScale * (0.42f + (b % 2) * 0.09f),
@@ -881,11 +1124,11 @@ fun InteractiveForest3DViewport(
                     }
 
                     if (unlockedSet.contains(ForestAnimalType.FIREFLIES) || adjustedHealthy > 0) {
-                        val fireflyCount = if (unlockedSet.contains(ForestAnimalType.FIREFLIES)) 10 else 5
+                        val fireflyCount = if (unlockedSet.contains(ForestAnimalType.FIREFLIES)) 12 else 6
                         for (f in 0 until fireflyCount) {
-                            val fAngle = phase + f * 0.75f
-                            val fx = cx + cos(fAngle * 0.9f + f) * isoHalfW * (0.20f + (f % 4) * 0.18f)
-                            val fy = cy - isoHalfH * 0.14f + sin(fAngle * 1.3f + f) * isoHalfH * 0.54f
+                            val fAngle = phase + f * 0.68f
+                            val fx = cx + cos(fAngle * 0.9f + f) * isoHalfW * (0.18f + (f % 4) * 0.19f)
+                            val fy = cy - isoHalfH * 0.16f + sin(fAngle * 1.3f + f) * isoHalfH * 0.56f
                             val r = (1.6f + (f % 3) * 0.65f) * densityPx * zScale.coerceIn(0.85f, 1.35f)
                             drawCircle(
                                 color = Color(0xFFF5C451).copy(alpha = 0.34f),
@@ -900,7 +1143,7 @@ fun InteractiveForest3DViewport(
                         }
                     }
 
-                    // 9. Animated Lumberjack Human (Appears beside cut stump when a focus day is missed)
+                    // 10. Animated Lumberjack Human (Appears beside cut stump when a focus day is missed)
                     if (ecosystem.isLumberjackActive || latestStumpPos != null) {
                         val targetStump = latestStumpPos ?: Offset(
                             projectIsoX(0.22f, 0.32f, cosYaw, sinYaw, cx, isoHalfW),
@@ -915,11 +1158,11 @@ fun InteractiveForest3DViewport(
                         )
                     }
 
-                    // 10. Tap Breeze Shockwave & Drifting Canopy Leaves/Fruits on User Tap
+                    // 11. Tap Breeze Shockwave & Drifting Canopy Leaves/Fruits on User Tap
                     if (tapP > 0f) {
                         val waveAlpha = (1f - tapP).coerceIn(0f, 1f)
                         drawOval(
-                            color = Color(0xFF6EE7B7).copy(alpha = 0.36f * waveAlpha),
+                            color = Color(0xFF6EE7B7).copy(alpha = 0.38f * waveAlpha),
                             topLeft = Offset(
                                 cx - isoHalfW * (0.25f + 0.76f * tapP),
                                 cy - isoHalfH * (0.25f + 0.76f * tapP)
@@ -946,6 +1189,8 @@ fun InteractiveForest3DViewport(
             }
             .testTag("isometric_forest_3d_canvas")
     ) {
+        val hudFontSp = (9.5f / fontScale.coerceAtLeast(1f)).coerceIn(8f, 10f).sp
+
         // Top-Left 3D Camera Angle & Zoom Status Pill
         val angleDeg = (((Math.toDegrees(yawRadians.toDouble()).toInt()) % 360) + 360) % 360
         val zoomPercent = (zoomScale * 100f).toInt()
@@ -954,21 +1199,21 @@ fun InteractiveForest3DViewport(
                 .align(Alignment.TopStart)
                 .padding(10.dp),
             shape = RoundedCornerShape(10.dp),
-            color = Color(0xFF041410).copy(alpha = 0.78f),
+            color = Color(0xFF041410).copy(alpha = 0.80f),
             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
         ) {
             Text(
                 text = "3D View • ${angleDeg}° • ${zoomPercent}%",
                 fontFamily = JetBrainsMonoFamily,
-                fontSize = 10.sp,
+                fontSize = hudFontSp,
                 fontWeight = FontWeight.SemiBold,
-                color = Color.White.copy(alpha = 0.88f),
+                color = Color.White.copy(alpha = 0.90f),
                 maxLines = 1,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
             )
         }
 
-        // Bottom Controls Bar: Drag/Pinch Hint + One-Tap Rotate & Zoom HUD Buttons
+        // Bottom Controls Bar: Weighted Drag/Pinch Hint + Never-Clipped One-Tap Rotate & Zoom HUD Buttons
         Row(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -978,20 +1223,23 @@ fun InteractiveForest3DViewport(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Surface(
+                modifier = Modifier.weight(1f, fill = false),
                 shape = RoundedCornerShape(10.dp),
-                color = Color(0xFF041410).copy(alpha = 0.78f),
+                color = Color(0xFF041410).copy(alpha = 0.80f),
                 border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
             ) {
                 Text(
-                    text = "Drag to rotate • Pinch to zoom",
-                    fontSize = 10.sp,
+                    text = "Drag rotate • Pinch zoom",
+                    fontSize = hudFontSp,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color.White.copy(alpha = 0.86f),
+                    color = Color.White.copy(alpha = 0.88f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
                 )
             }
+
+            Spacer(modifier = Modifier.width(6.dp))
 
             Row(
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -1032,14 +1280,14 @@ fun InteractiveForest3DViewport(
                     }
                 )
                 // Reset 3D Camera button
-                if (zoomScale != 1.0f || abs(yawRadians - 0.7853982f) > 0.05f || panOffsetX != 0f || panOffsetY != 0f) {
+                if (zoomScale != 1.0f || abs(yawRadians - 0.72f) > 0.05f || panOffsetX != 0f || panOffsetY != 0f) {
                     Forest3DHudButton(
                         icon = Icons.Rounded.CenterFocusStrong,
                         contentDescription = "Reset 3D View",
                         tag = "forest_3d_reset_button",
                         onClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            yawRadians = 0.7853982f
+                            yawRadians = 0.72f
                             zoomScale = 1.0f
                             panOffsetX = 0f
                             panOffsetY = 0f
@@ -1061,10 +1309,10 @@ private fun Forest3DHudButton(
     val palette = LocalFocusPalette.current
     Box(
         modifier = Modifier
-            .size(30.dp)
+            .requiredSize(30.dp)
             .clip(RoundedCornerShape(9.dp))
-            .background(Color(0xFF041410).copy(alpha = 0.86f))
-            .border(1.dp, palette.emerald.copy(alpha = 0.42f), RoundedCornerShape(9.dp))
+            .background(Color(0xFF041410).copy(alpha = 0.88f))
+            .border(1.dp, palette.emerald.copy(alpha = 0.48f), RoundedCornerShape(9.dp))
             .iosSpringClick(onClick = onClick)
             .testTag(tag),
         contentAlignment = Alignment.Center
@@ -1080,6 +1328,7 @@ private fun Forest3DHudButton(
 
 /**
  * Hardware-accelerated 3D Isometric Forest Sanctuary Land Card for the Insights screen.
+ * Designed with adaptive typography & layout so titles, subtitles, HUD buttons, and stats never truncate on any screen size or font scale.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -1092,6 +1341,10 @@ fun IsometricForestLand3DCard(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalFocusPalette.current
+    val fontScale = LocalDensity.current.fontScale
+    val titleSp = (16.5f / fontScale.coerceAtLeast(1f)).coerceIn(13.5f, 17f).sp
+    val subtitleSp = (12f / fontScale.coerceAtLeast(1f)).coerceIn(10f, 12.5f).sp
+    val badgeSp = (10.5f / fontScale.coerceAtLeast(1f)).coerceIn(9f, 11f).sp
 
     GlassObsidianCard(
         modifier = modifier
@@ -1110,91 +1363,94 @@ fun IsometricForestLand3DCard(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 1. Header Row with Ecosystem Status Badge
+            // 1. Adaptive Header Block (Title + Badge on top row, full-width subtitle below so nothing ever truncates!)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
+                MiniSanctuaryTreeIcon(
+                    growth = 1f,
+                    species = primarySpecies,
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(13.dp))
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
-                    MiniSanctuaryTreeIcon(
-                        growth = 1f,
-                        species = primarySpecies,
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(13.dp))
-                    )
-                    Spacer(modifier = Modifier.width(11.dp))
-                    Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Text(
                             text = "3D Forest Sanctuary",
-                            style = MaterialTheme.typography.titleMedium,
+                            fontSize = titleSp,
                             fontWeight = FontWeight.Bold,
                             color = palette.inkPrimary,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
                         )
-                        Text(
-                            text = when {
-                                ecosystem.isLumberjackActive ->
-                                    "${ecosystem.cutStumps} tree${if (ecosystem.cutStumps == 1) "" else "s"} cut • Focus today to regrow!"
-                                ecosystem.cutStumps > 0 ->
-                                    "${ecosystem.healthyTrees} standing • ${ecosystem.cutStumps} stump${if (ecosystem.cutStumps == 1) "" else "s"} ready to regrow"
-                                ecosystem.healthyTrees > 0 ->
-                                    "${ecosystem.healthyTrees} healthy tree${if (ecosystem.healthyTrees == 1) "" else "s"} • ${ecosystem.unlockedAnimals.size}/4 wildlife unlocked"
-                                else ->
-                                    "Complete a focus session to grow your 3D forest"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (ecosystem.isLumberjackActive) palette.coral else palette.inkSecondary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.width(8.dp))
-
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (ecosystem.isLumberjackActive) {
-                        palette.coralContainer.copy(alpha = 0.85f)
-                    } else {
-                        palette.emeraldContainer.copy(alpha = 0.78f)
-                    },
-                    border = BorderStroke(
-                        1.dp,
-                        if (ecosystem.isLumberjackActive) palette.coral.copy(alpha = 0.45f)
-                        else palette.emerald.copy(alpha = 0.40f)
-                    )
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = if (ecosystem.isLumberjackActive) {
-                                Icons.Rounded.WarningAmber
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (ecosystem.isLumberjackActive) {
+                                palette.coralContainer.copy(alpha = 0.85f)
                             } else {
-                                Icons.Rounded.AutoAwesome
+                                palette.emeraldContainer.copy(alpha = 0.78f)
                             },
-                            contentDescription = null,
-                            tint = if (ecosystem.isLumberjackActive) palette.coral else palette.emerald,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text(
-                            text = if (ecosystem.isLumberjackActive) "Logger Alert" else "Thriving 3D",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = if (ecosystem.isLumberjackActive) palette.coral else palette.emerald,
-                            maxLines = 1,
-                            softWrap = false
-                        )
+                            border = BorderStroke(
+                                1.dp,
+                                if (ecosystem.isLumberjackActive) palette.coral.copy(alpha = 0.45f)
+                                else palette.emerald.copy(alpha = 0.40f)
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = if (ecosystem.isLumberjackActive) {
+                                        Icons.Rounded.WarningAmber
+                                    } else {
+                                        Icons.Rounded.AutoAwesome
+                                    },
+                                    contentDescription = null,
+                                    tint = if (ecosystem.isLumberjackActive) palette.coral else palette.emerald,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = if (ecosystem.isLumberjackActive) "Logger Alert" else "Thriving 3D",
+                                    fontSize = badgeSp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (ecosystem.isLumberjackActive) palette.coral else palette.emerald,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
                     }
+
+                    Text(
+                        text = when {
+                            ecosystem.isLumberjackActive ->
+                                "${ecosystem.cutStumps} tree${if (ecosystem.cutStumps == 1) "" else "s"} cut • Focus today to regrow!"
+                            ecosystem.cutStumps > 0 ->
+                                "${ecosystem.healthyTrees} standing • ${ecosystem.cutStumps} stump${if (ecosystem.cutStumps == 1) "" else "s"} ready to regrow"
+                            ecosystem.healthyTrees > 0 ->
+                                "${ecosystem.healthyTrees} healthy tree${if (ecosystem.healthyTrees == 1) "" else "s"} • ${ecosystem.unlockedAnimals.size}/4 wildlife active"
+                            else ->
+                                "Complete a focus session to grow your 3D forest"
+                        },
+                        fontSize = subtitleSp,
+                        color = if (ecosystem.isLumberjackActive) palette.coral else palette.inkSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
 
@@ -1202,7 +1458,7 @@ fun IsometricForestLand3DCard(
             InteractiveForest3DViewport(
                 ecosystem = ecosystem,
                 primarySpecies = primarySpecies,
-                viewportHeight = 252.dp
+                viewportHeight = 264.dp
             )
 
             // 3. Missed-Day Lumberjack Warning / Regrowth Action Strip (shown when stumps exist)
@@ -1253,7 +1509,7 @@ fun IsometricForestLand3DCard(
                         ) {
                             Text(
                                 text = "Regrow",
-                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = badgeSp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -1266,6 +1522,7 @@ fun IsometricForestLand3DCard(
             }
 
             // 4. Progressive Wildlife Unlock Badges (Fireflies, Songbirds, Red Fox, Forest Deer)
+            val chipTextSp = (11f / fontScale.coerceAtLeast(1f)).coerceIn(9.5f, 11.5f).sp
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1306,7 +1563,7 @@ fun IsometricForestLand3DCard(
                                 } else {
                                     "${animal.displayName} (${animal.requiredTrees} trees)"
                                 },
-                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = chipTextSp,
                                 fontWeight = if (isUnlocked) FontWeight.Bold else FontWeight.Medium,
                                 color = if (isUnlocked) palette.inkPrimary else palette.inkSecondary,
                                 maxLines = 1,
@@ -1317,14 +1574,14 @@ fun IsometricForestLand3DCard(
                 }
             }
 
-            // 5. Four Sanctuary Metrics Row (Trees, Stumps, Total Focus, Streak)
+            // 5. Four Sanctuary Metrics Row (Trees, Stumps, Focus, Streak) - evenly weighted & never colliding
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
                     .background(palette.elevated.copy(alpha = 0.72f))
                     .border(1.dp, palette.border.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
-                    .padding(vertical = 11.dp, horizontal = 6.dp),
+                    .padding(vertical = 11.dp, horizontal = 4.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -1332,6 +1589,7 @@ fun IsometricForestLand3DCard(
                     value = "${ecosystem.healthyTrees}",
                     label = "Trees",
                     valueColor = palette.emerald,
+                    fontScale = fontScale,
                     modifier = Modifier.weight(1f)
                 )
                 VerticalMetricDivider(color = palette.border.copy(alpha = 0.55f))
@@ -1339,13 +1597,15 @@ fun IsometricForestLand3DCard(
                     value = "${ecosystem.cutStumps}",
                     label = "Stumps",
                     valueColor = if (ecosystem.cutStumps > 0) palette.coral else palette.inkSecondary,
+                    fontScale = fontScale,
                     modifier = Modifier.weight(1f)
                 )
                 VerticalMetricDivider(color = palette.border.copy(alpha = 0.55f))
                 ForestMetricPillar(
                     value = allTimeFocusMinutesText,
-                    label = "Total Time",
+                    label = "Focus",
                     valueColor = palette.inkPrimary,
+                    fontScale = fontScale,
                     modifier = Modifier.weight(1f)
                 )
                 VerticalMetricDivider(color = palette.border.copy(alpha = 0.55f))
@@ -1353,6 +1613,7 @@ fun IsometricForestLand3DCard(
                     value = "${streakDays}d",
                     label = "Streak",
                     valueColor = palette.gold,
+                    fontScale = fontScale,
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -1365,11 +1626,14 @@ private fun ForestMetricPillar(
     value: String,
     label: String,
     valueColor: Color,
+    fontScale: Float,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalFocusPalette.current
+    val valSp = (16.5f / fontScale.coerceAtLeast(1f)).coerceIn(13.5f, 17f).sp
+    val labelSp = (11f / fontScale.coerceAtLeast(1f)).coerceIn(9.5f, 11.5f).sp
     Column(
-        modifier = modifier,
+        modifier = modifier.padding(horizontal = 3.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
@@ -1377,15 +1641,19 @@ private fun ForestMetricPillar(
             text = value,
             fontFamily = JetBrainsMonoFamily,
             fontWeight = FontWeight.Bold,
-            fontSize = 17.sp,
+            fontSize = valSp,
             color = valueColor,
-            maxLines = 1
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
         )
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall,
+            fontSize = labelSp,
             color = palette.inkSecondary,
-            maxLines = 1
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
         )
     }
 }
@@ -1401,7 +1669,245 @@ private fun VerticalMetricDivider(color: Color) {
 }
 
 /**
- * Draws a volumetric 3D-shaded botanical tree with glowing fruits/blossoms on the isometric terrain island.
+ * Draws a multi-tier 3D terraced hill mound with subtle contour elevation rims.
+ */
+private fun DrawScope.drawTerraced3DHill(
+    wx: Float,
+    wy: Float,
+    wz: Float,
+    rxRatio: Float,
+    ryRatio: Float,
+    color: Color,
+    rimColor: Color,
+    cosYaw: Float,
+    sinYaw: Float,
+    cx: Float,
+    cy: Float,
+    isoHalfW: Float,
+    isoHalfH: Float
+) {
+    val baseCenter = Offset(
+        projectIsoX(wx, wy, cosYaw, sinYaw, cx, isoHalfW),
+        projectIsoY(wx, wy, wz * 0.5f, cosYaw, sinYaw, cy, isoHalfH)
+    )
+    val w1 = isoHalfW * rxRatio * 2f
+    val h1 = isoHalfH * ryRatio * 2f
+    drawOval(
+        color = color,
+        topLeft = Offset(baseCenter.x - w1 * 0.5f, baseCenter.y - h1 * 0.5f),
+        size = Size(w1, h1)
+    )
+    drawOval(
+        color = rimColor,
+        topLeft = Offset(baseCenter.x - w1 * 0.5f, baseCenter.y - h1 * 0.5f),
+        size = Size(w1, h1),
+        style = Stroke(width = 1.dp.toPx())
+    )
+
+    val upperCenter = Offset(
+        projectIsoX(wx, wy, cosYaw, sinYaw, cx, isoHalfW),
+        projectIsoY(wx, wy, wz, cosYaw, sinYaw, cy, isoHalfH)
+    )
+    val w2 = w1 * 0.65f
+    val h2 = h1 * 0.65f
+    drawOval(
+        color = color,
+        topLeft = Offset(upperCenter.x - w2 * 0.5f, upperCenter.y - h2 * 0.5f),
+        size = Size(w2, h2)
+    )
+}
+
+/**
+ * Draws a sculpted 3D Wooden Sanctuary Pavilion / Shrine on the Northern Ridge Overlook.
+ */
+private fun DrawScope.drawIsometric3DSanctuaryPavilion(
+    base: Offset,
+    scale: Float,
+    phase: Float,
+    scratch: ForestLandScratch
+) {
+    // Stone foundation platform shadow & base
+    drawOval(
+        color = Color.Black.copy(alpha = 0.36f),
+        topLeft = Offset(base.x - scale * 0.62f, base.y - scale * 0.16f),
+        size = Size(scale * 1.24f, scale * 0.36f)
+    )
+    drawRoundRect(
+        color = Color(0xFF475569),
+        topLeft = Offset(base.x - scale * 0.50f, base.y - scale * 0.14f),
+        size = Size(scale * 1.00f, scale * 0.20f),
+        cornerRadius = CornerRadius(scale * 0.06f, scale * 0.06f)
+    )
+
+    // Crimson sanctuary pillars
+    val pillarH = scale * 0.52f
+    val pillarStroke = max(2f, scale * 0.08f)
+    val pillarOffsets = floatArrayOf(-0.34f, -0.14f, 0.14f, 0.34f)
+    for (po in pillarOffsets) {
+        val px = base.x + po * scale
+        drawLine(
+            color = Color(0xFFDC2626),
+            start = Offset(px, base.y - scale * 0.10f),
+            end = Offset(px, base.y - scale * 0.10f - pillarH),
+            strokeWidth = pillarStroke,
+            cap = StrokeCap.Round
+        )
+    }
+
+    // Warm glowing sanctuary lantern suspended in the center of the pavilion
+    val lanternPulse = 0.85f + 0.15f * sin(phase * 2.4f)
+    val lanternCenter = Offset(base.x, base.y - scale * 0.36f)
+    drawCircle(
+        color = Color(0xFFF5C451).copy(alpha = 0.38f * lanternPulse),
+        radius = scale * 0.34f,
+        center = lanternCenter
+    )
+    drawCircle(
+        color = Color(0xFFFDE68A),
+        radius = scale * 0.10f,
+        center = lanternCenter
+    )
+
+    // Lower curved pagoda roof eave
+    val roofBaseY = base.y - scale * 0.58f
+    scratch.pavilionPath.reset()
+    scratch.pavilionPath.moveTo(base.x - scale * 0.68f, roofBaseY)
+    scratch.pavilionPath.quadraticTo(base.x, roofBaseY - scale * 0.32f, base.x + scale * 0.68f, roofBaseY)
+    scratch.pavilionPath.quadraticTo(base.x, roofBaseY - scale * 0.06f, base.x - scale * 0.68f, roofBaseY)
+    scratch.pavilionPath.close()
+    drawPath(path = scratch.pavilionPath, color = Color(0xFF1E293B))
+    drawPath(
+        path = scratch.pavilionPath,
+        color = Color(0xFFF59E0B).copy(alpha = 0.72f),
+        style = Stroke(width = max(1.2f, scale * 0.04f))
+    )
+
+    // Upper pagoda roof tier & golden spire finial
+    val upperRoofY = roofBaseY - scale * 0.20f
+    scratch.pavilionPath.reset()
+    scratch.pavilionPath.moveTo(base.x - scale * 0.44f, upperRoofY)
+    scratch.pavilionPath.quadraticTo(base.x, upperRoofY - scale * 0.28f, base.x + scale * 0.44f, upperRoofY)
+    scratch.pavilionPath.close()
+    drawPath(path = scratch.pavilionPath, color = Color(0xFF334155))
+    drawCircle(
+        color = Color(0xFFFBBF24),
+        radius = max(1.8f, scale * 0.065f),
+        center = Offset(base.x, upperRoofY - scale * 0.20f)
+    )
+}
+
+/**
+ * Draws a warm flickering 3D Sanctuary Campfire Hearth near the river bend.
+ */
+private fun DrawScope.drawIsometric3DCampfireHearth(
+    base: Offset,
+    scale: Float,
+    phase: Float
+) {
+    val flicker = 0.88f + 0.12f * sin(phase * 5.2f)
+    // Warm ground firelight halo
+    drawOval(
+        color = Color(0xFFF59E0B).copy(alpha = 0.24f * flicker),
+        topLeft = Offset(base.x - scale * 0.90f, base.y - scale * 0.36f),
+        size = Size(scale * 1.80f, scale * 0.72f)
+    )
+    // Crossed wooden logs
+    drawLine(
+        color = Color(0xFF78350F),
+        start = Offset(base.x - scale * 0.32f, base.y + scale * 0.05f),
+        end = Offset(base.x + scale * 0.32f, base.y - scale * 0.12f),
+        strokeWidth = max(2f, scale * 0.14f),
+        cap = StrokeCap.Round
+    )
+    drawLine(
+        color = Color(0xFF92400E),
+        start = Offset(base.x - scale * 0.30f, base.y - scale * 0.12f),
+        end = Offset(base.x + scale * 0.30f, base.y + scale * 0.05f),
+        strokeWidth = max(2f, scale * 0.14f),
+        cap = StrokeCap.Round
+    )
+    // Stone ring around hearth
+    for (s in 0..4) {
+        val ang = s * (PI.toFloat() / 2.5f)
+        drawCircle(
+            color = Color(0xFF64748B),
+            radius = scale * 0.11f,
+            center = Offset(base.x + cos(ang) * scale * 0.36f, base.y + sin(ang) * scale * 0.14f)
+        )
+    }
+    // Outer & inner flickering flames
+    val flameSway = sin(phase * 4.5f) * scale * 0.08f
+    drawCircle(
+        color = Color(0xFFF97316).copy(alpha = 0.88f),
+        radius = scale * 0.26f * flicker,
+        center = Offset(base.x + flameSway * 0.5f, base.y - scale * 0.22f)
+    )
+    drawCircle(
+        color = Color(0xFFFDE047),
+        radius = scale * 0.15f * flicker,
+        center = Offset(base.x + flameSway, base.y - scale * 0.26f)
+    )
+}
+
+/**
+ * Draws a lush 3D young forest shrub, fern & blooming sapling cluster on unplanted plots
+ * so the 3D forest island looks rich, detailed, and alive even when the user only has 1-3 mature trees.
+ */
+private fun DrawScope.drawIsometric3DLushFloraPlot(
+    base: Offset,
+    scale: Float,
+    swayX: Float,
+    slotIdx: Int
+) {
+    // Soft ground shadow
+    drawOval(
+        color = Color.Black.copy(alpha = 0.24f),
+        topLeft = Offset(base.x - scale * 0.36f, base.y - scale * 0.12f),
+        size = Size(scale * 0.72f, scale * 0.24f)
+    )
+    // Layered 3D botanical bush spheres
+    val deepShrub = if (slotIdx % 2 == 0) Color(0xFF065F46) else Color(0xFF115E59)
+    val midShrub = if (slotIdx % 2 == 0) Color(0xFF10B981) else Color(0xFF14B8A6)
+    val lightShrub = Color(0xFF6EE7B7)
+
+    val r = scale * 0.24f
+    drawCircle(
+        color = deepShrub,
+        radius = r * 0.92f,
+        center = Offset(base.x - r * 0.55f + swayX * 0.5f, base.y - r * 0.70f)
+    )
+    drawCircle(
+        color = deepShrub,
+        radius = r * 0.90f,
+        center = Offset(base.x + r * 0.55f + swayX * 0.5f, base.y - r * 0.68f)
+    )
+    drawCircle(
+        color = midShrub,
+        radius = r * 1.05f,
+        center = Offset(base.x + swayX, base.y - r * 0.95f)
+    )
+    drawCircle(
+        color = lightShrub.copy(alpha = 0.72f),
+        radius = r * 0.52f,
+        center = Offset(base.x + r * 0.22f + swayX, base.y - r * 1.22f)
+    )
+
+    // Tiny berry or blossom accent on the shrub
+    val blossomColor = when (slotIdx % 3) {
+        0 -> Color(0xFFF472B6)
+        1 -> Color(0xFFFBBF24)
+        else -> Color(0xFF38BDF8)
+    }
+    drawCircle(
+        color = blossomColor,
+        radius = max(1.4f, r * 0.22f),
+        center = Offset(base.x - r * 0.28f + swayX, base.y - r * 0.92f)
+    )
+}
+
+/**
+ * Draws a grand volumetric 3D-shaded botanical tree with flared root buttresses, visible branches,
+ * multi-cluster foliage domes, and glowing fruits/blossoms on the isometric terrain island.
  */
 private fun DrawScope.drawIsometric3DTree(
     base: Offset,
@@ -1410,55 +1916,88 @@ private fun DrawScope.drawIsometric3DTree(
     species: FocusTreeSpecies,
     scratch: ForestLandScratch
 ) {
-    // Isometric ground cast shadow
+    // Isometric ground cast shadow & mossy root ring
     drawOval(
-        color = Color.Black.copy(alpha = 0.36f),
-        topLeft = Offset(base.x - scale * 0.44f, base.y - scale * 0.14f),
-        size = Size(scale * 0.88f, scale * 0.30f)
+        color = Color.Black.copy(alpha = 0.38f),
+        topLeft = Offset(base.x - scale * 0.46f, base.y - scale * 0.15f),
+        size = Size(scale * 0.92f, scale * 0.32f)
+    )
+    drawOval(
+        color = species.badgeAccent.copy(alpha = 0.18f),
+        topLeft = Offset(base.x - scale * 0.34f, base.y - scale * 0.11f),
+        size = Size(scale * 0.68f, scale * 0.22f)
     )
 
     // Tapered 3D trunk with root buttresses
-    val trunkH = scale * 0.54f
-    val trunkBaseW = scale * 0.14f
+    val trunkH = scale * 0.56f
+    val trunkBaseW = scale * 0.15f
     val topX = base.x + swayX * 0.6f
     val topY = base.y - trunkH
 
     scratch.treePath.reset()
-    scratch.treePath.moveTo(base.x - trunkBaseW * 1.25f, base.y + scale * 0.02f)
-    scratch.treePath.lineTo(topX - trunkBaseW * 0.45f, topY)
+    scratch.treePath.moveTo(base.x - trunkBaseW * 1.35f, base.y + scale * 0.02f)
+    scratch.treePath.quadraticTo(
+        base.x - trunkBaseW * 0.65f,
+        base.y - trunkH * 0.45f,
+        topX - trunkBaseW * 0.45f,
+        topY
+    )
     scratch.treePath.lineTo(topX + trunkBaseW * 0.45f, topY)
-    scratch.treePath.lineTo(base.x + trunkBaseW * 1.25f, base.y + scale * 0.02f)
+    scratch.treePath.quadraticTo(
+        base.x + trunkBaseW * 0.65f,
+        base.y - trunkH * 0.45f,
+        base.x + trunkBaseW * 1.35f,
+        base.y + scale * 0.02f
+    )
     scratch.treePath.close()
     drawPath(path = scratch.treePath, color = Color(0xFF4A372B))
 
-    // Key-lit right bark edge
+    // Forked 3D lower branches extending into the canopy
+    val branchStroke = max(1.6f, scale * 0.055f)
     drawLine(
-        color = Color(0xFF9C7E5E),
+        color = Color(0xFF5C4333),
+        start = Offset(topX, topY + trunkH * 0.22f),
+        end = Offset(topX - scale * 0.24f, topY - scale * 0.06f),
+        strokeWidth = branchStroke,
+        cap = StrokeCap.Round
+    )
+    drawLine(
+        color = Color(0xFF7C5D46),
+        start = Offset(topX, topY + trunkH * 0.22f),
+        end = Offset(topX + scale * 0.24f, topY - scale * 0.06f),
+        strokeWidth = branchStroke,
+        cap = StrokeCap.Round
+    )
+
+    // Key-lit right bark ridge
+    drawLine(
+        color = Color(0xFFA68666),
         start = Offset(base.x + trunkBaseW * 0.55f, base.y),
         end = Offset(topX + trunkBaseW * 0.35f, topY),
-        strokeWidth = max(1.5f, scale * 0.045f)
+        strokeWidth = max(1.5f, scale * 0.048f),
+        cap = StrokeCap.Round
     )
 
     val primaryColor = species.badgeAccent
     val deepColor = Color(
-        red = (primaryColor.red * 0.54f).coerceIn(0f, 1f),
-        green = (primaryColor.green * 0.54f).coerceIn(0f, 1f),
-        blue = (primaryColor.blue * 0.54f).coerceIn(0f, 1f),
+        red = (primaryColor.red * 0.52f).coerceIn(0f, 1f),
+        green = (primaryColor.green * 0.52f).coerceIn(0f, 1f),
+        blue = (primaryColor.blue * 0.52f).coerceIn(0f, 1f),
         alpha = 1f
     )
     val highlightColor = Color(
-        red = (primaryColor.red + (1f - primaryColor.red) * 0.50f).coerceIn(0f, 1f),
-        green = (primaryColor.green + (1f - primaryColor.green) * 0.50f).coerceIn(0f, 1f),
-        blue = (primaryColor.blue + (1f - primaryColor.blue) * 0.50f).coerceIn(0f, 1f),
+        red = (primaryColor.red + (1f - primaryColor.red) * 0.52f).coerceIn(0f, 1f),
+        green = (primaryColor.green + (1f - primaryColor.green) * 0.52f).coerceIn(0f, 1f),
+        blue = (primaryColor.blue + (1f - primaryColor.blue) * 0.52f).coerceIn(0f, 1f),
         alpha = 1f
     )
 
     if (species == FocusTreeSpecies.MYSTIC_PINE) {
-        for (tier in 0 until 3) {
-            val tierBaseY = topY + scale * (0.14f - tier * 0.24f)
-            val tierApexY = tierBaseY - scale * (0.48f - tier * 0.06f)
-            val halfW = scale * (0.44f - tier * 0.09f)
-            val tierSway = swayX * (0.5f + tier * 0.25f)
+        for (tier in 0 until 4) {
+            val tierBaseY = topY + scale * (0.16f - tier * 0.21f)
+            val tierApexY = tierBaseY - scale * (0.44f - tier * 0.05f)
+            val halfW = scale * (0.46f - tier * 0.08f)
+            val tierSway = swayX * (0.45f + tier * 0.22f)
 
             scratch.treePath.reset()
             scratch.treePath.moveTo(base.x + tierSway, tierApexY)
@@ -1477,60 +2016,75 @@ private fun DrawScope.drawIsometric3DTree(
             scratch.treePath.lineTo(base.x + tierSway * 0.6f, tierBaseY + scale * 0.04f)
             scratch.treePath.lineTo(base.x + halfW * 0.85f + tierSway * 0.6f, tierBaseY - scale * 0.01f)
             scratch.treePath.close()
-            drawPath(path = scratch.treePath, color = highlightColor.copy(alpha = 0.56f))
+            drawPath(path = scratch.treePath, color = highlightColor.copy(alpha = 0.58f))
         }
     } else {
-        val crownCenter = Offset(topX + swayX * 0.4f, topY - scale * 0.17f)
-        val mainR = scale * 0.43f
+        val crownCenter = Offset(topX + swayX * 0.4f, topY - scale * 0.19f)
+        val mainR = scale * 0.45f
 
-        // Back shadow lobes
+        // 1. Deep ambient occlusion lower canopy lobes
         drawCircle(
             color = deepColor,
-            radius = mainR * 0.85f,
-            center = Offset(crownCenter.x - mainR * 0.46f, crownCenter.y + mainR * 0.18f)
+            radius = mainR * 0.86f,
+            center = Offset(crownCenter.x - mainR * 0.50f, crownCenter.y + mainR * 0.20f)
         )
         drawCircle(
             color = deepColor,
-            radius = mainR * 0.87f,
-            center = Offset(crownCenter.x + mainR * 0.44f, crownCenter.y + mainR * 0.16f)
+            radius = mainR * 0.88f,
+            center = Offset(crownCenter.x + mainR * 0.48f, crownCenter.y + mainR * 0.18f)
         )
 
-        // Primary volumetric canopy spheres
+        // 2. Mid-tone volumetric foliage clusters (left, right, center, apex)
+        drawCircle(
+            color = primaryColor,
+            radius = mainR * 0.78f,
+            center = Offset(crownCenter.x - mainR * 0.42f, crownCenter.y + mainR * 0.04f)
+        )
+        drawCircle(
+            color = primaryColor,
+            radius = mainR * 0.80f,
+            center = Offset(crownCenter.x + mainR * 0.42f, crownCenter.y + mainR * 0.02f)
+        )
         drawCircle(color = primaryColor, radius = mainR, center = crownCenter)
         drawCircle(
             color = primaryColor,
             radius = mainR * 0.74f,
-            center = Offset(crownCenter.x - mainR * 0.36f, crownCenter.y + mainR * 0.06f)
-        )
-        drawCircle(
-            color = primaryColor,
-            radius = mainR * 0.76f,
-            center = Offset(crownCenter.x + mainR * 0.36f, crownCenter.y + mainR * 0.04f)
+            center = Offset(crownCenter.x, crownCenter.y - mainR * 0.34f)
         )
 
-        // Top-right sunlit 3D specular highlight dome
+        // 3. Sunlit 3D specular highlight domes (top-right key light)
         drawCircle(
-            color = highlightColor.copy(alpha = 0.78f),
-            radius = mainR * 0.52f,
-            center = Offset(crownCenter.x + mainR * 0.18f, crownCenter.y - mainR * 0.24f)
+            color = highlightColor.copy(alpha = 0.82f),
+            radius = mainR * 0.54f,
+            center = Offset(crownCenter.x + mainR * 0.20f, crownCenter.y - mainR * 0.28f)
         )
         drawCircle(
-            color = Color.White.copy(alpha = 0.34f),
+            color = highlightColor.copy(alpha = 0.64f),
+            radius = mainR * 0.38f,
+            center = Offset(crownCenter.x - mainR * 0.26f, crownCenter.y - mainR * 0.12f)
+        )
+        drawCircle(
+            color = Color.White.copy(alpha = 0.38f),
             radius = mainR * 0.24f,
-            center = Offset(crownCenter.x + mainR * 0.24f, crownCenter.y - mainR * 0.32f)
+            center = Offset(crownCenter.x + mainR * 0.26f, crownCenter.y - mainR * 0.38f)
         )
 
-        // Ripe golden-amber sanctuary fruits nestled in the canopy
-        val fruitR = max(1.6f, mainR * 0.14f)
+        // 4. Ripe golden & ruby sanctuary fruits nestled in the 3D canopy
+        val fruitR = max(1.8f, mainR * 0.15f)
         drawCircle(
             color = Color(0xFFF59E0B),
             radius = fruitR,
-            center = Offset(crownCenter.x - mainR * 0.34f, crownCenter.y + mainR * 0.12f)
+            center = Offset(crownCenter.x - mainR * 0.38f, crownCenter.y + mainR * 0.14f)
         )
         drawCircle(
             color = Color(0xFFFB7185),
-            radius = fruitR * 0.92f,
-            center = Offset(crownCenter.x + mainR * 0.28f, crownCenter.y + mainR * 0.20f)
+            radius = fruitR * 0.94f,
+            center = Offset(crownCenter.x + mainR * 0.32f, crownCenter.y + mainR * 0.20f)
+        )
+        drawCircle(
+            color = Color(0xFFFDE047),
+            radius = fruitR * 0.85f,
+            center = Offset(crownCenter.x - mainR * 0.06f, crownCenter.y - mainR * 0.18f)
         )
     }
 }

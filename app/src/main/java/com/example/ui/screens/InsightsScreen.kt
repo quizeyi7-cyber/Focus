@@ -180,6 +180,7 @@ fun InsightsScreen(
         ) {
             // 1. Clean Top Header + 7D / 14D Range Switcher
             item(key = "insights_header") {
+                val fontScale = LocalDensity.current.fontScale
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -191,22 +192,22 @@ fun InsightsScreen(
                     ) {
                         Text(
                             text = "Insights",
-                            style = MaterialTheme.typography.titleLarge,
+                            fontSize = (22f / fontScale.coerceAtLeast(1f)).coerceIn(17f, 22f).sp,
                             fontWeight = FontWeight.Bold,
                             color = palette.inkPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Your focus progress & forest",
-                            style = MaterialTheme.typography.bodySmall,
+                            text = "Focus progress & 3D sanctuary",
+                            fontSize = (12.5f / fontScale.coerceAtLeast(1f)).coerceIn(10.5f, 13f).sp,
                             color = palette.inkSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
 
-                    Spacer(modifier = Modifier.width(12.dp))
+                    Spacer(modifier = Modifier.width(10.dp))
 
                     Row(
                         modifier = Modifier
