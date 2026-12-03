@@ -694,6 +694,8 @@ private fun FocusAppTabContent(
                 onTogglePomodoro = viewModel::togglePomodoro,
                 onStepPomodoroWork = viewModel::stepPomodoroWorkMinutes,
                 onStepPomodoroBreak = viewModel::stepPomodoroBreakMinutes,
+                onSetPomodoroWork = viewModel::setPomodoroWorkMinutes,
+                onSetPomodoroBreak = viewModel::setPomodoroBreakMinutes,
                 onApplyPomodoroPreset = viewModel::applyPomodoroRhythmPreset,
                 onSelectTask = viewModel::selectTaskForSession,
                 onDismissCompletion = viewModel::dismissCompletionBanner,
@@ -719,6 +721,7 @@ private fun FocusAppTabContent(
                 tasks = tasks,
                 todayMinutes = todayMinutes,
                 todaySessions = todaySessions,
+                selectedTreeSpecies = uiState.selectedTreeSpecies,
                 onOpenTasksTab = { viewModel.selectTab(MainTab.TASKS) },
                 onOpenFocusTab = { viewModel.selectTab(MainTab.FOCUS) }
             )

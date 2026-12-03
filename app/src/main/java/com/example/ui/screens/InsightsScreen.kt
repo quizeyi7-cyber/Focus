@@ -67,8 +67,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.FocusSessionLog
 import com.example.data.StudyTask
+import com.example.ui.components.FocusTreeSpecies
 import com.example.ui.components.GlassObsidianCard
-import com.example.ui.components.MiniSanctuaryTreeIcon
+import com.example.ui.components.IsometricForestLand3DCard
+import com.example.ui.components.computeForestEcosystemSnapshot
 import com.example.ui.components.iosSpringClick
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalFocusPalette
@@ -100,6 +102,7 @@ fun InsightsScreen(
     tasks: List<StudyTask>,
     todayMinutes: Int,
     todaySessions: Int,
+    selectedTreeSpecies: FocusTreeSpecies = FocusTreeSpecies.EMERALD_OAK,
     onOpenTasksTab: () -> Unit = {},
     onOpenFocusTab: () -> Unit = {}
 ) {
@@ -131,8 +134,12 @@ fun InsightsScreen(
         (periodTotalMinutes.toFloat() / activeDaysInPeriod.toFloat()).roundToInt()
     }
 
-    val healthyTreesCount = remember(sessions, todaySessions) {
-        maxOf(sessions.count { it.completedNaturally }, todaySessions)
+    val ecosystem = remember(sessions, todayMinutes, todaySessions) {
+        computeForestEcosystemSnapshot(
+            sessions = sessions,
+            todayMinutes = todayMinutes,
+            todaySessions = todaySessions
+        )
     }
     val allTimeFocusMinutes = remember(sessions, todayMinutes) {
         maxOf(sessions.sumOf { it.actualDurationMinutes }, todayMinutes)
@@ -235,99 +242,15 @@ fun InsightsScreen(
                 }
             }
 
-            // 2. Hero Personal Forest Sanctuary Card
+            // 2. Hero 3D Living Forest Sanctuary Land Card (Trees, Animals & Missed-Day Lumberjack Stumps)
             item(key = "insights_forest_card") {
-                GlassObsidianCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("personal_forest_sanctuary_card"),
-                    cornerRadius = 24.dp,
-                    accentBorderColor = palette.emerald.copy(alpha = 0.45f)
-                ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        MiniSanctuaryTreeIcon(
-                            growth = 1f,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Personal Forest",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = palette.inkPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = if (healthyTreesCount > 0) {
-                                    "$healthyTreesCount healthy tree${if (healthyTreesCount == 1) "" else "s"} grown"
-                                } else {
-                                    "Complete a focus session to grow your first tree"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = palette.inkSecondary,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    // 3 Clean Sanctuary Stat Pillars inside the card
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(palette.elevated.copy(alpha = 0.72f))
-                            .border(1.dp, palette.border.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
-                            .padding(vertical = 12.dp, horizontal = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        SanctuaryStatColumn(
-                            value = "$healthyTreesCount",
-                            label = "Trees",
-                            valueColor = palette.emerald,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Box(
-                            modifier = Modifier
-                                .width(1.dp)
-                                .height(28.dp)
-                                .background(palette.border.copy(alpha = 0.55f))
-                        )
-                        SanctuaryStatColumn(
-                            value = formatCompactMinutes(allTimeFocusMinutes),
-                            label = "Total Time",
-                            valueColor = palette.inkPrimary,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Box(
-                            modifier = Modifier
-                                .width(1.dp)
-                                .height(28.dp)
-                                .background(palette.border.copy(alpha = 0.55f))
-                        )
-                        SanctuaryStatColumn(
-                            value = "${streakDays}d",
-                            label = "Streak",
-                            valueColor = palette.gold,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-                }
+                IsometricForestLand3DCard(
+                    ecosystem = ecosystem,
+                    primarySpecies = selectedTreeSpecies,
+                    streakDays = streakDays,
+                    allTimeFocusMinutesText = formatCompactMinutes(allTimeFocusMinutes),
+                    onStartFocusClick = onOpenFocusTab
+                )
             }
 
             // 3. Two Spacious Summary KPI Cards (Today & Period Total)

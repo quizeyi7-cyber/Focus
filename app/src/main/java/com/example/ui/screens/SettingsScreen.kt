@@ -415,6 +415,7 @@ fun SettingsScreen(
                                 enter = expandVertically() + fadeIn(),
                                 exit = shrinkVertically() + fadeOut()
                             ) {
+                                val maxBreakAllowed = com.example.viewmodel.FocusViewModel.maxBreakMinutesForWork(uiState.pomodoroWorkMinutes)
                                 if (isLargeScreen) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -445,7 +446,7 @@ fun SettingsScreen(
                                                 label = "Rest",
                                                 minutes = uiState.pomodoroBreakMinutes,
                                                 minAllowed = 1,
-                                                maxAllowed = 45,
+                                                maxAllowed = maxBreakAllowed,
                                                 accentColor = palette.gold,
                                                 minusTag = "pomodoro_break_minus",
                                                 plusTag = "pomodoro_break_plus",
@@ -490,7 +491,7 @@ fun SettingsScreen(
                                             label = "Rest",
                                             minutes = uiState.pomodoroBreakMinutes,
                                             minAllowed = 1,
-                                            maxAllowed = 45,
+                                            maxAllowed = maxBreakAllowed,
                                             accentColor = palette.gold,
                                             minusTag = "pomodoro_break_minus",
                                             plusTag = "pomodoro_break_plus",

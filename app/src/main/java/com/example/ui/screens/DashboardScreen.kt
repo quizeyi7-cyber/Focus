@@ -89,7 +89,20 @@ import com.example.ui.components.iosSpringClick
 import com.example.ui.components.treeStageForElapsedFraction
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalFocusPalette
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import com.example.viewmodel.FocusUiState
+import com.example.viewmodel.FocusViewModel
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -111,6 +124,8 @@ fun FocusSanctuaryScreen(
     onTogglePomodoro: (Boolean) -> Unit = {},
     onStepPomodoroWork: (Int) -> Unit = {},
     onStepPomodoroBreak: (Int) -> Unit = {},
+    onSetPomodoroWork: (Int) -> Unit = {},
+    onSetPomodoroBreak: (Int) -> Unit = {},
     onApplyPomodoroPreset: (Int, Int) -> Unit = { _, _ -> },
     onSelectTask: (Long?) -> Unit,
     onDismissCompletion: () -> Unit,
@@ -385,7 +400,14 @@ fun FocusSanctuaryScreen(
                         }
                     }
 
-                    // Centerpiece Optimized 3D Living Focus Tree Preview
+                    // Centerpiece Optimized 3D Living Focus Tree Preview (Tap to sway canopy & shower leaves)
+                    var treeTapGeneration by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+                    LaunchedEffect(treeTapGeneration) {
+                        if (treeTapGeneration > 0) {
+                            kotlinx.coroutines.delay(2200L)
+                            treeTapGeneration = 0
+                        }
+                    }
                     LivingFocusTreeDial(
                         elapsedFraction = previewGrowth,
                         ringProgress = previewRing,
@@ -394,8 +416,33 @@ fun FocusSanctuaryScreen(
                         dialSize = adaptiveDialSize,
                         species = uiState.selectedTreeSpecies,
                         animateAmbience = false,
-                        interactiveRing = false
+                        interactiveRing = false,
+                        onTreeTapped = {
+                            focusManager.clearFocus()
+                            treeTapGeneration++
+                        }
                     )
+                    AnimatedVisibility(
+                        visible = treeTapGeneration > 0,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut()
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = uiState.selectedTreeSpecies.badgeAccent.copy(alpha = 0.18f),
+                            border = BorderStroke(1.dp, uiState.selectedTreeSpecies.badgeAccent.copy(alpha = 0.50f))
+                        ) {
+                            Text(
+                                text = "${uiState.selectedTreeSpecies.displayName} • Canopy rustling in sanctuary breeze",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = uiState.selectedTreeSpecies.badgeAccent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
 
                     // Botanical Tree Species Customizer Strip (6 Handcrafted 3D Trees)
                     Column(
@@ -644,6 +691,7 @@ fun FocusSanctuaryScreen(
                                 enter = expandVertically() + fadeIn(),
                                 exit = shrinkVertically() + fadeOut()
                             ) {
+                                val maxBreakAllowed = FocusViewModel.maxBreakMinutesForWork(uiState.pomodoroWorkMinutes)
                                 Column(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalArrangement = Arrangement.spacedBy(7.dp)
@@ -651,35 +699,45 @@ fun FocusSanctuaryScreen(
                                     DashboardPomodoroMiniStepper(
                                         label = "Focus",
                                         minutes = uiState.pomodoroWorkMinutes,
+                                        minAllowed = 5,
+                                        maxAllowed = 120,
                                         canMinus = uiState.pomodoroWorkMinutes > 5,
                                         canPlus = uiState.pomodoroWorkMinutes < 120,
                                         accentColor = palette.emerald,
                                         onMinus = {
+                                            focusManager.clearFocus()
                                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             onStepPomodoroWork(-5)
                                         },
                                         onPlus = {
+                                            focusManager.clearFocus()
                                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             onStepPomodoroWork(5)
                                         },
+                                        onCommitMinutes = onSetPomodoroWork,
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                     DashboardPomodoroMiniStepper(
                                         label = "Rest",
                                         minutes = uiState.pomodoroBreakMinutes,
+                                        minAllowed = 1,
+                                        maxAllowed = maxBreakAllowed,
                                         canMinus = uiState.pomodoroBreakMinutes > 1,
-                                        canPlus = uiState.pomodoroBreakMinutes < 45,
+                                        canPlus = uiState.pomodoroBreakMinutes < maxBreakAllowed,
                                         accentColor = palette.gold,
                                         onMinus = {
+                                            focusManager.clearFocus()
                                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             val step = if (uiState.pomodoroBreakMinutes <= 5) -1 else -5
                                             onStepPomodoroBreak(step)
                                         },
                                         onPlus = {
+                                            focusManager.clearFocus()
                                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             val step = if (uiState.pomodoroBreakMinutes < 5) 1 else 5
                                             onStepPomodoroBreak(step)
                                         },
+                                        onCommitMinutes = onSetPomodoroBreak,
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                 }
@@ -964,15 +1022,35 @@ private fun formatHoursMinutes(hours: Int, minutes: Int): String {
 private fun DashboardPomodoroMiniStepper(
     label: String,
     minutes: Int,
+    minAllowed: Int,
+    maxAllowed: Int,
     canMinus: Boolean,
     canPlus: Boolean,
     accentColor: Color,
     onMinus: () -> Unit,
     onPlus: () -> Unit,
+    onCommitMinutes: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalFocusPalette.current
+    val focusManager = LocalFocusManager.current
     val shape = RoundedCornerShape(12.dp)
+    var isEditing by remember { mutableStateOf(false) }
+    var replaceOnFirstKey by remember { mutableStateOf(false) }
+    var fieldValue by remember {
+        val initStr = minutes.toString()
+        mutableStateOf(TextFieldValue(text = initStr, selection = TextRange(initStr.length)))
+    }
+
+    LaunchedEffect(minutes, isEditing) {
+        if (!isEditing) {
+            val s = minutes.toString()
+            if (fieldValue.text != s) {
+                fieldValue = TextFieldValue(text = s, selection = TextRange(s.length))
+            }
+        }
+    }
+
     Row(
         modifier = modifier
             .clip(shape)
@@ -994,11 +1072,11 @@ private fun DashboardPomodoroMiniStepper(
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(32.dp)
+                    .size(34.dp)
                     .clip(RoundedCornerShape(9.dp))
                     .background(if (canMinus) palette.elevated else palette.elevated.copy(alpha = 0.35f))
                     .border(
@@ -1017,21 +1095,109 @@ private fun DashboardPomodoroMiniStepper(
                 )
             }
 
-            Text(
-                text = "${minutes}m",
-                fontFamily = JetBrainsMonoFamily,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold,
-                color = accentColor,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                softWrap = false,
-                modifier = Modifier.widthIn(min = 42.dp)
-            )
+            // Direct keyboard input pill for Focus / Rest minutes
+            val maxDigits = if (maxAllowed >= 100) 3 else 2
+            Box(
+                modifier = Modifier
+                    .widthIn(min = 52.dp)
+                    .height(34.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(
+                        if (isEditing) accentColor.copy(alpha = 0.16f)
+                        else palette.elevated.copy(alpha = 0.55f)
+                    )
+                    .border(
+                        width = 1.dp,
+                        color = if (isEditing) accentColor else palette.border.copy(alpha = 0.45f),
+                        shape = RoundedCornerShape(9.dp)
+                    )
+                    .padding(horizontal = 6.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                BasicTextField(
+                    value = fieldValue,
+                    onValueChange = { incoming ->
+                        val rawDigits = incoming.text.filter { it.isDigit() }
+                        val digits = if (replaceOnFirstKey && rawDigits.isNotEmpty()) {
+                            replaceOnFirstKey = false
+                            if (rawDigits.length > fieldValue.text.length) {
+                                rawDigits.last().toString()
+                            } else {
+                                rawDigits.take(maxDigits)
+                            }
+                        } else {
+                            replaceOnFirstKey = false
+                            rawDigits.take(maxDigits)
+                        }
+                        fieldValue = TextFieldValue(
+                            text = digits,
+                            selection = TextRange(digits.length)
+                        )
+                    },
+                    singleLine = true,
+                    textStyle = TextStyle(
+                        fontFamily = JetBrainsMonoFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.5.sp,
+                        color = accentColor,
+                        textAlign = TextAlign.Center
+                    ),
+                    cursorBrush = SolidColor(accentColor),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Number,
+                        imeAction = ImeAction.Done
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            val parsed = (fieldValue.text.toIntOrNull() ?: minutes).coerceIn(minAllowed, maxAllowed)
+                            onCommitMinutes(parsed)
+                            val s = parsed.toString()
+                            fieldValue = TextFieldValue(text = s, selection = TextRange(s.length))
+                            focusManager.clearFocus()
+                        }
+                    ),
+                    decorationBox = { innerTextField ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                innerTextField()
+                            }
+                            if (!isEditing) {
+                                Text(
+                                    text = "m",
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                    color = accentColor.copy(alpha = 0.85f)
+                                )
+                            }
+                        }
+                    },
+                    modifier = Modifier
+                        .widthIn(min = 40.dp)
+                        .onFocusChanged { state ->
+                            val focused = state.isFocused
+                            if (focused && !isEditing) {
+                                replaceOnFirstKey = true
+                                val current = fieldValue.text
+                                fieldValue = fieldValue.copy(selection = TextRange(0, current.length))
+                            } else if (!focused && isEditing) {
+                                replaceOnFirstKey = false
+                                val parsed = (fieldValue.text.toIntOrNull() ?: minutes).coerceIn(minAllowed, maxAllowed)
+                                onCommitMinutes(parsed)
+                                val s = parsed.toString()
+                                fieldValue = TextFieldValue(text = s, selection = TextRange(s.length))
+                            }
+                            isEditing = focused
+                        }
+                )
+            }
 
             Box(
                 modifier = Modifier
-                    .size(32.dp)
+                    .size(34.dp)
                     .clip(RoundedCornerShape(9.dp))
                     .background(if (canPlus) palette.elevated else palette.elevated.copy(alpha = 0.35f))
                     .border(

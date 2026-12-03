@@ -572,26 +572,29 @@ fun DurationStepperUnit(
                             },
                         contentAlignment = Alignment.Center
                     ) {
+                        val maxDigits = if (maxValue >= 100) 3 else 2
                         BasicTextField(
                             value = textFieldValue,
                             onValueChange = { incoming ->
                                 val rawDigits = incoming.text.filter { it.isDigit() }
-                                val digits = if (replaceOnFirstType && rawDigits.length > textFieldValue.text.length) {
+                                val digits = if (replaceOnFirstType && rawDigits.isNotEmpty()) {
                                     replaceOnFirstType = false
-                                    rawDigits.last().toString()
+                                    if (rawDigits.length > textFieldValue.text.length) {
+                                        rawDigits.last().toString()
+                                    } else {
+                                        rawDigits.take(maxDigits)
+                                    }
                                 } else {
                                     replaceOnFirstType = false
-                                    rawDigits.takeLast(2)
+                                    rawDigits.take(maxDigits)
                                 }
                                 textFieldValue = TextFieldValue(
                                     text = digits,
                                     selection = TextRange(digits.length)
                                 )
-                                if (digits.isNotEmpty()) {
-                                    val parsed = (digits.toIntOrNull() ?: 0).coerceAtMost(maxValue)
-                                    if (parsed >= minValue) {
-                                        onValueCommit(parsed)
-                                    }
+                                if (digits.length >= maxDigits) {
+                                    val parsed = (digits.toIntOrNull() ?: minValue).coerceIn(minValue, maxValue)
+                                    onValueCommit(parsed)
                                 }
                             },
                             singleLine = true,

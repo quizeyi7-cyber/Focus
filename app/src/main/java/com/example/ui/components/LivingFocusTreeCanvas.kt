@@ -1,10 +1,12 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -13,7 +15,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -338,14 +342,36 @@ fun LivingFocusTreeDial(
     @Suppress("UNUSED_PARAMETER") animateAmbience: Boolean = false,
     interactiveRing: Boolean = false,
     onRingDurationMinutesChanged: ((Int) -> Unit)? = null,
-    onRingDragStateChanged: ((Boolean) -> Unit)? = null
+    onRingDragStateChanged: ((Boolean) -> Unit)? = null,
+    onTreeTapped: (() -> Unit)? = null
 ) {
     val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
     val currentOnDurationChanged by rememberUpdatedState(onRingDurationMinutesChanged)
     val currentOnDragStateChanged by rememberUpdatedState(onRingDragStateChanged)
+    val currentOnTreeTapped by rememberUpdatedState(onTreeTapped)
     val isDraggingRingState = remember { mutableStateOf(false) }
     val lastSnappedMinutes = remember { mutableIntStateOf(-1) }
+    val tapBurstAnim = remember { Animatable(0f) }
     val scratch = remember { TreeDrawScratch() }
+
+    val triggerTreeTapReaction: () -> Unit = remember(haptics, scope) {
+        {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            currentOnTreeTapped?.invoke()
+            scope.launch {
+                tapBurstAnim.snapTo(0.01f)
+                tapBurstAnim.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(
+                        durationMillis = 920,
+                        easing = FastOutSlowInEasing
+                    )
+                )
+                tapBurstAnim.snapTo(0f)
+            }
+        }
+    }
 
     val smoothGrowthState: State<Float> = animateFloatAsState(
         targetValue = elapsedFraction.coerceIn(0f, 1f),
@@ -416,17 +442,34 @@ fun LivingFocusTreeDial(
                         isDraggingRingState.value = false
                         currentOnDragStateChanged?.invoke(false)
                     }
+                } else if (distFromCenter < minDim * 0.34f) {
+                    down.consume()
+                    triggerTreeTapReaction()
                 }
             }
         }
     } else {
-        Modifier
+        Modifier.pointerInput(Unit) {
+            detectTapGestures {
+                triggerTreeTapReaction()
+            }
+        }
     }
 
     Box(
         modifier = modifier
             .size(dialSize)
-            .graphicsLayer()
+            .graphicsLayer {
+                val tapP = tapBurstAnim.value
+                if (tapP > 0f) {
+                    val bounce = 1f + 0.036f * sin(tapP * PI.toFloat()) * (1f - tapP)
+                    scaleX = bounce
+                    scaleY = bounce
+                } else {
+                    scaleX = 1f
+                    scaleY = 1f
+                }
+            }
             .then(ringGestureModifier)
             .drawWithCache {
                 val sp = species.palette()
@@ -554,8 +597,10 @@ fun LivingFocusTreeDial(
                     val smoothGrowth = smoothGrowthState.value
                     val smoothRing = smoothRingState.value
                     val dragging = isDraggingRingState.value
+                    val tapBurst = tapBurstAnim.value
                     val windPhase = 0.42f + (smoothRing * 4f * PI.toFloat()) + (smoothGrowth * 6f * PI.toFloat()) + (cycleNumber * 0.35f)
-                    val auraPulse = if (dragging) 1.0f else (0.88f + 0.12f * sin((smoothGrowth + smoothRing) * PI.toFloat() * 3f))
+                    val basePulse = if (dragging) 1.0f else (0.88f + 0.12f * sin((smoothGrowth + smoothRing) * PI.toFloat() * 3f))
+                    val auraPulse = (basePulse + 0.22f * sin(tapBurst * PI.toFloat())).coerceAtMost(1.25f)
 
                     // 1. Deep AMOLED Sanctuary Dome + Inner Glass Rim
                     drawCircle(
@@ -567,7 +612,7 @@ fun LivingFocusTreeDial(
                         brush = innerRimBrush,
                         radius = innerSanctuaryRadius,
                         center = center,
-                        alpha = auraPulse,
+                        alpha = auraPulse.coerceIn(0f, 1f),
                         style = innerRimStroke
                     )
 
@@ -576,8 +621,8 @@ fun LivingFocusTreeDial(
                         drawPeacefulBreakForestSceneCached(
                             center = center,
                             radius = innerSanctuaryRadius,
-                            windPhase = windPhase,
-                            auraPulse = auraPulse,
+                            windPhase = windPhase + tapBurst * 2.6f,
+                            auraPulse = auraPulse.coerceIn(0f, 1f),
                             moonCenter = moonCenter,
                             moonRadius = moonRadius,
                             moonGlowBrush = moonGlowBrush,
@@ -594,7 +639,7 @@ fun LivingFocusTreeDial(
                             baseY = baseY,
                             growth = smoothGrowth,
                             windPhase = windPhase,
-                            auraPulse = auraPulse,
+                            auraPulse = auraPulse.coerceIn(0f, 1f),
                             auraCenter = auraCenter,
                             baseAuraRadius = baseAuraRadius,
                             baseAuraBrush = baseAuraBrush,
@@ -606,7 +651,8 @@ fun LivingFocusTreeDial(
                             trunkBarkBrush = trunkBarkBrush,
                             minBranchStroke = minBranchStroke,
                             densityPx = densityPx,
-                            scratch = scratch
+                            scratch = scratch,
+                            tapBurstProgress = tapBurst
                         )
                     }
 
@@ -842,9 +888,15 @@ private fun DrawScope.drawLivingFocusTree3DCached(
     minBranchStroke: Float,
     densityPx: Float,
     scratch: TreeDrawScratch,
-    drawParticles: Boolean = true
+    drawParticles: Boolean = true,
+    tapBurstProgress: Float = 0f
 ) {
-    val sway = sin(windPhase) * radius * 0.020f * growth
+    val tapSway = if (tapBurstProgress > 0f) {
+        sin(tapBurstProgress * 3.5f * PI.toFloat()) * (1f - tapBurstProgress) * radius * 0.095f
+    } else {
+        0f
+    }
+    val sway = sin(windPhase) * radius * 0.020f * growth + tapSway
 
     // 1. Subterranean life energy & terraced sanctuary mound
     drawCircle(
@@ -1250,6 +1302,56 @@ private fun DrawScope.drawLivingFocusTree3DCached(
                 color = sp.blossomCore.copy(alpha = 0.88f * auraPulse),
                 radius = moteRadius * 0.72f,
                 center = moteCenter
+            )
+        }
+    }
+
+    // 7. Interactive Tree Tap Reaction: Expanding Golden-Emerald Energy Wave & Falling Leaves/Petals
+    if (tapBurstProgress > 0f) {
+        val fadeOut = (1f - tapBurstProgress).coerceIn(0f, 1f)
+        val crownCenter = Offset(center.x + tapSway * 0.5f, center.y - radius * 0.14f)
+
+        // Expanding glowing aura ring from the tree canopy
+        drawCircle(
+            color = sp.canopyHighlight.copy(alpha = 0.42f * fadeOut),
+            radius = radius * (0.18f + 0.72f * tapBurstProgress),
+            center = crownCenter,
+            style = Stroke(width = 2.0f * densityPx)
+        )
+        drawCircle(
+            color = SubtleGold.copy(alpha = 0.30f * fadeOut),
+            radius = radius * (0.10f + 0.54f * tapBurstProgress),
+            center = crownCenter,
+            style = Stroke(width = 1.4f * densityPx)
+        )
+
+        // 12 Falling Species-Tinted Leaves / Blossom Petals & Rising Sparkle Burst
+        for (i in 0 until 12) {
+            val spreadNorm = ((i - 5.5f) / 5.5f)
+            val startX = center.x + spreadNorm * radius * 0.48f
+            val startY = center.y - radius * (0.34f - (i % 3) * 0.12f)
+            val flutterX = sin(tapBurstProgress * 6.5f + i * 1.1f) * radius * 0.085f
+            val fallDistance = radius * (0.42f + (i % 4) * 0.11f) * tapBurstProgress
+            val lx = startX + flutterX + tapSway * 0.4f
+            val ly = (startY + fallDistance).coerceAtMost(baseY + radius * 0.04f)
+
+            val leafColor = when (i % 3) {
+                0 -> sp.canopyHighlight
+                1 -> sp.blossomOuter
+                else -> sp.canopyPrimary
+            }
+            val leafW = radius * (0.064f - (i % 3) * 0.008f)
+            val leafH = leafW * 0.52f
+
+            drawOval(
+                color = leafColor.copy(alpha = 0.90f * fadeOut),
+                topLeft = Offset(lx - leafW * 0.5f, ly - leafH * 0.5f),
+                size = Size(leafW, leafH)
+            )
+            drawCircle(
+                color = WarmGoldCore.copy(alpha = 0.85f * fadeOut),
+                radius = max(1.2f * densityPx, leafH * 0.32f),
+                center = Offset(lx, ly)
             )
         }
     }

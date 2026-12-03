@@ -148,8 +148,17 @@ data class StudyBrowserSiteDataEntry(
     val cookiePreview: String,
     val visitCount: Int,
     val lastVisitedMs: Long,
-    val isActiveTab: Boolean
+    val isActiveTab: Boolean,
+    val isGoogleProtected: Boolean
 )
+
+private fun isProtectedGoogleHost(rawHost: String): Boolean {
+    val h = rawHost.trim().lowercase(Locale.US).removePrefix("www.")
+    return h == "google.com" ||
+        h.endsWith(".google.com") ||
+        h.startsWith("google.") ||
+        h.contains(".google.")
+}
 
 data class StudyBrowserDownloadEntry(
     val downloadId: Long,
@@ -567,6 +576,10 @@ fun StudyBrowserScreen(
     fun clearSiteCookiesAndHistory(host: String) {
         val cleanHost = host.trim().lowercase(Locale.US).removePrefix("www.")
         if (cleanHost.isBlank()) return
+        if (isProtectedGoogleHost(cleanHost)) {
+            showStatusMessage("Google Account cookies are protected to keep Google working")
+            return
+        }
         try {
             val cm = CookieManager.getInstance()
             val candidateUrls = listOf(
@@ -603,7 +616,7 @@ fun StudyBrowserScreen(
             }
             StudyBrowserHistoryStore.removeHostHistory(context, historyEntries, cleanHost)
             cookieRefreshVersion++
-            showStatusMessage("Cleared cookies & site data for $cleanHost")
+            showStatusMessage("Cleared cookies & data for $cleanHost")
         } catch (_: Exception) {
             showStatusMessage("Cleared site data for $cleanHost")
         }
@@ -730,22 +743,32 @@ fun StudyBrowserScreen(
                     }
                 }
             }
-            val cookiePreview = if (cookieStrings.isEmpty()) {
-                "Visited site • No active cookies"
-            } else {
-                "Cookies: " + cookieStrings.take(4).joinToString(", ") +
-                    if (cookieStrings.size > 4) " +${cookieStrings.size - 4} more" else ""
+            val googleProtected = isProtectedGoogleHost(host)
+            val cookieCount = cookieStrings.size
+            val cookieLabel = when {
+                cookieCount == 0 -> "No cookies"
+                cookieCount == 1 -> "1 cookie stored"
+                else -> "$cookieCount cookies stored"
             }
+            val statusSuffix = when {
+                googleProtected -> "Google Account protected"
+                acc.isActiveTab -> "Active tab"
+                acc.visitCount > 1 -> "${acc.visitCount} visits"
+                acc.visitCount == 1 -> "Visited"
+                else -> "Saved"
+            }
+            val cookiePreview = "$cookieLabel • $statusSuffix"
             results.add(
                 StudyBrowserSiteDataEntry(
                     host = host,
                     title = acc.title,
                     latestUrl = acc.latestUrl,
-                    cookieCount = cookieStrings.size,
+                    cookieCount = cookieCount,
                     cookiePreview = cookiePreview,
                     visitCount = acc.visitCount,
                     lastVisitedMs = acc.lastVisitedMs,
-                    isActiveTab = acc.isActiveTab
+                    isActiveTab = acc.isActiveTab,
+                    isGoogleProtected = googleProtected
                 )
             )
         }
@@ -767,14 +790,83 @@ fun StudyBrowserScreen(
         try {
             if (clearCookiesAndSiteData) {
                 val cm = CookieManager.getInstance()
-                cm.removeAllCookies(null)
+                // 1. Snapshot all Google Account / Google Study cookies so Google login always stays intact
+                val googleCookieOrigins = LinkedHashSet<String>().apply {
+                    add("https://google.com")
+                    add("https://www.google.com")
+                    add("https://accounts.google.com")
+                    add("https://myaccount.google.com")
+                    add("https://scholar.google.com")
+                    add("https://docs.google.com")
+                    add("https://drive.google.com")
+                    tabs.forEach { t ->
+                        val h = try { Uri.parse(t.currentUrl).host.orEmpty() } catch (_: Exception) { "" }
+                        if (isProtectedGoogleHost(h)) add("https://$h")
+                    }
+                    historyEntries.forEach { e ->
+                        val h = try { Uri.parse(e.url).host.orEmpty() } catch (_: Exception) { "" }
+                        if (isProtectedGoogleHost(h)) add("https://$h")
+                    }
+                }
+                val savedGoogleCookies = LinkedHashMap<String, List<String>>()
+                for (origin in googleCookieOrigins) {
+                    val raw = try { cm.getCookie(origin) } catch (_: Exception) { null }
+                    if (!raw.isNullOrBlank()) {
+                        val pairs = raw.split(";").map { it.trim() }.filter { it.isNotEmpty() }
+                        if (pairs.isNotEmpty()) {
+                            savedGoogleCookies[origin] = pairs
+                        }
+                    }
+                }
+
+                // 2. Expire cookies on all non-Google sites
+                val nonGoogleHosts = LinkedHashSet<String>()
+                tabs.forEach { t ->
+                    val h = try { Uri.parse(t.currentUrl).host?.lowercase(Locale.US)?.removePrefix("www.").orEmpty() } catch (_: Exception) { "" }
+                    if (h.isNotBlank() && !isProtectedGoogleHost(h)) nonGoogleHosts.add(h)
+                }
+                historyEntries.forEach { e ->
+                    val h = try { Uri.parse(e.url).host?.lowercase(Locale.US)?.removePrefix("www.").orEmpty() } catch (_: Exception) { "" }
+                    if (h.isNotBlank() && !isProtectedGoogleHost(h)) nonGoogleHosts.add(h)
+                }
+                listOf("wikipedia.org", "khanacademy.org", "arxiv.org", "github.com", "stackoverflow.com").forEach {
+                    nonGoogleHosts.add(it)
+                }
+                for (host in nonGoogleHosts) {
+                    for (u in listOf("https://$host", "https://www.$host", "http://$host", "http://www.$host")) {
+                        val raw = try { cm.getCookie(u) } catch (_: Exception) { null } ?: continue
+                        raw.split(";").forEach { pair ->
+                            val name = pair.substringBefore("=").trim()
+                            if (name.isNotEmpty()) {
+                                cm.setCookie(u, "$name=; Max-Age=0; Path=/")
+                                cm.setCookie(u, "$name=; Max-Age=0; Domain=$host; Path=/")
+                                cm.setCookie(u, "$name=; Max-Age=0; Domain=.$host; Path=/")
+                            }
+                        }
+                    }
+                }
+
+                // 3. Re-ensure Google cookies remain intact and flush
+                for ((origin, pairs) in savedGoogleCookies) {
+                    for (pair in pairs) {
+                        cm.setCookie(origin, "$pair; Path=/; Secure")
+                    }
+                }
                 cm.flush()
-                WebStorage.getInstance().deleteAllData()
+
+                // 4. Clear HTML5 localStorage/sessionStorage only on non-Google tabs
                 tabs.forEach { tab ->
-                    tab.webView?.evaluateJavascript(
-                        "(function(){try{localStorage.clear();sessionStorage.clear();}catch(e){}})();",
-                        null
-                    )
+                    val tabHost = try {
+                        Uri.parse(tab.currentUrl).host.orEmpty()
+                    } catch (_: Exception) {
+                        ""
+                    }
+                    if (!isProtectedGoogleHost(tabHost)) {
+                        tab.webView?.evaluateJavascript(
+                            "(function(){try{localStorage.clear();sessionStorage.clear();}catch(e){}})();",
+                            null
+                        )
+                    }
                 }
             }
             if (clearCachedFiles) {
@@ -796,14 +888,17 @@ fun StudyBrowserScreen(
                 StudyBrowserDownloadsStore.clearDownloads(context, downloadEntries)
             }
             if (clearCookiesAndSiteData) {
-                activeTab.webView?.reload()
+                val activeHost = try { Uri.parse(activeTab.currentUrl).host.orEmpty() } catch (_: Exception) { "" }
+                if (!isProtectedGoogleHost(activeHost)) {
+                    activeTab.webView?.reload()
+                }
             }
             cookieRefreshVersion++
         } catch (_: Exception) {
         }
 
         val clearedParts = ArrayList<String>(4)
-        if (clearCookiesAndSiteData) clearedParts.add("cookies & site data")
+        if (clearCookiesAndSiteData) clearedParts.add("site cookies (Google kept)")
         if (clearCachedFiles) clearedParts.add("cache")
         if (clearHistoryData) clearedParts.add("history")
         if (clearDownloadsList) clearedParts.add("downloads")
@@ -1398,7 +1493,7 @@ fun StudyBrowserScreen(
                             ) {
                                 if (addressInput.isEmpty()) {
                                     Text(
-                                        text = "Search Google or type URL",
+                                        text = "Search Google",
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontSize = omniboxFontSize,
                                         color = palette.inkSubtle,
@@ -3034,8 +3129,8 @@ private fun StudyBrowserClearBrowsingDataOverlay(
     var clearHistory by remember { mutableStateOf(true) }
     var clearDownloads by remember { mutableStateOf(false) }
 
-    val totalCookieSitesCount = remember(siteDataEntries) {
-        siteDataEntries.count { it.cookieCount > 0 }
+    val nonGoogleCookieSitesCount = remember(siteDataEntries) {
+        siteDataEntries.count { !it.isGoogleProtected && it.cookieCount > 0 }
     }
 
     Box(
@@ -3047,7 +3142,7 @@ private fun StudyBrowserClearBrowsingDataOverlay(
                 indication = null,
                 onClick = {}
             )
-            .padding(16.dp)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
             .testTag("study_browser_clear_data_sheet"),
         contentAlignment = Alignment.TopCenter
     ) {
@@ -3055,9 +3150,9 @@ private fun StudyBrowserClearBrowsingDataOverlay(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 560.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Header
+            // Compact Non-Truncated Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -3070,7 +3165,7 @@ private fun StudyBrowserClearBrowsingDataOverlay(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(34.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(palette.accent.copy(alpha = 0.16f)),
                         contentAlignment = Alignment.Center
@@ -3079,12 +3174,12 @@ private fun StudyBrowserClearBrowsingDataOverlay(
                             imageVector = Icons.Rounded.Cookie,
                             contentDescription = null,
                             tint = palette.accent,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Cookies & Visited Sites",
+                            text = "Cookies & Sites",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = palette.inkPrimary,
@@ -3092,7 +3187,7 @@ private fun StudyBrowserClearBrowsingDataOverlay(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${siteDataEntries.size} visited site(s) • $totalCookieSitesCount storing cookies",
+                            text = "Google Account protected • ${siteDataEntries.size} site(s)",
                             style = MaterialTheme.typography.labelSmall,
                             color = palette.inkSecondary,
                             maxLines = 1,
@@ -3107,7 +3202,7 @@ private fun StudyBrowserClearBrowsingDataOverlay(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
-                        contentDescription = "Close Clear Browsing Data",
+                        contentDescription = "Close Cookies & Sites",
                         tint = palette.inkSecondary
                     )
                 }
@@ -3115,73 +3210,45 @@ private fun StudyBrowserClearBrowsingDataOverlay(
 
             LazyColumn(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // TOP SECTION: Stored Cookie Sites & Visited Study Sites
+                // TOP SECTION: Stored Cookie Sites & Visited Study Sites (Clean single-line header, no stretched side button)
                 item {
-                    Row(
+                    Text(
+                        text = "VISITED SITES & COOKIES",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = palette.accent,
+                        letterSpacing = 0.7.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 2.dp, bottom = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "STORED COOKIES & VISITED SITES",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = palette.accent,
-                            letterSpacing = 0.8.sp
-                        )
-
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(palette.emeraldContainer.copy(alpha = 0.78f))
-                                .border(1.dp, palette.emerald.copy(alpha = 0.5f), RoundedCornerShape(999.dp))
-                                .iosSpringClick(onClick = onClearCookiesOnly)
-                                .padding(horizontal = 10.dp, vertical = 5.dp)
-                                .testTag("study_browser_quick_clear_cookies_only_button"),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Cookie,
-                                contentDescription = null,
-                                tint = palette.emerald,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Text(
-                                text = "Clear All Cookies",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = palette.emerald
-                            )
-                        }
-                    }
+                            .padding(top = 2.dp, bottom = 2.dp)
+                    )
                 }
 
                 if (siteDataEntries.isEmpty()) {
                     item {
                         GlassObsidianCard(
                             modifier = Modifier.fillMaxWidth(),
-                            cornerRadius = 16.dp
+                            cornerRadius = 14.dp
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 14.dp),
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Cookie,
                                     contentDescription = null,
                                     tint = palette.inkSubtle,
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier.size(18.dp)
                                 )
                                 Text(
-                                    text = "No cookies or visited sites stored right now.",
+                                    text = "No cookies or visited sites stored yet.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = palette.inkSecondary
                                 )
@@ -3195,164 +3262,168 @@ private fun StudyBrowserClearBrowsingDataOverlay(
                                 .fillMaxWidth()
                                 .iosSpringClick { onVisitSite(site) }
                                 .testTag("stored_cookie_site_card_${site.host}"),
-                            cornerRadius = 16.dp,
-                            accentBorderColor = if (site.cookieCount > 0) palette.emerald.copy(alpha = 0.45f) else null
+                            cornerRadius = 15.dp,
+                            accentBorderColor = if (site.isGoogleProtected) {
+                                palette.emerald.copy(alpha = 0.45f)
+                            } else if (site.cookieCount > 0) {
+                                palette.accent.copy(alpha = 0.40f)
+                            } else {
+                                null
+                            }
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 13.dp, vertical = 11.dp),
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Row(
+                                Box(
                                     modifier = Modifier
-                                        .weight(1f)
-                                        .padding(end = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(11.dp)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(36.dp)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(
-                                                if (site.cookieCount > 0) {
-                                                    palette.emeraldContainer.copy(alpha = 0.72f)
-                                                } else {
-                                                    palette.elevated.copy(alpha = 0.85f)
-                                                }
-                                            )
-                                            .border(
-                                                1.dp,
-                                                if (site.cookieCount > 0) palette.emerald.copy(alpha = 0.45f) else palette.border.copy(alpha = 0.55f),
-                                                RoundedCornerShape(10.dp)
-                                            ),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = if (site.cookieCount > 0) Icons.Rounded.Cookie else Icons.Rounded.Language,
-                                            contentDescription = null,
-                                            tint = if (site.cookieCount > 0) palette.emerald else palette.accent,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            Text(
-                                                text = site.host,
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                fontWeight = FontWeight.Bold,
-                                                color = palette.inkPrimary,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f, fill = false)
-                                            )
-
-                                            if (site.cookieCount > 0) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .clip(RoundedCornerShape(6.dp))
-                                                        .background(palette.emeraldContainer.copy(alpha = 0.80f))
-                                                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                                                ) {
-                                                    Text(
-                                                        text = "${site.cookieCount} ${if (site.cookieCount == 1) "Cookie" else "Cookies"}",
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        fontSize = 9.5.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = palette.emerald,
-                                                        maxLines = 1,
-                                                        softWrap = false
-                                                    )
-                                                }
-                                            }
-
-                                            if (site.visitCount > 0) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .clip(RoundedCornerShape(6.dp))
-                                                        .background(palette.accent.copy(alpha = 0.15f))
-                                                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                                                ) {
-                                                    Text(
-                                                        text = if (site.isActiveTab) "Active" else "${site.visitCount}v",
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        fontSize = 9.5.sp,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        color = palette.accent,
-                                                        maxLines = 1,
-                                                        softWrap = false
-                                                    )
-                                                }
-                                            }
-                                        }
-
-                                        Text(
-                                            text = site.cookiePreview,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = palette.inkSecondary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-
-                                // 1-Tap Clear Site Cookies & Data Button
-                                Row(
-                                    modifier = Modifier
+                                        .size(34.dp)
                                         .clip(RoundedCornerShape(10.dp))
-                                        .background(palette.coralContainer.copy(alpha = 0.68f))
-                                        .border(1.dp, palette.coral.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
-                                        .iosSpringClick { onClearSingleSite(site.host) }
-                                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                                        .testTag("clear_site_cookie_button_${site.host}"),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        .background(
+                                            if (site.isGoogleProtected) {
+                                                palette.emeraldContainer.copy(alpha = 0.75f)
+                                            } else if (site.cookieCount > 0) {
+                                                palette.accent.copy(alpha = 0.16f)
+                                            } else {
+                                                palette.elevated.copy(alpha = 0.85f)
+                                            }
+                                        )
+                                        .border(
+                                            1.dp,
+                                            if (site.isGoogleProtected) {
+                                                palette.emerald.copy(alpha = 0.45f)
+                                            } else if (site.cookieCount > 0) {
+                                                palette.accent.copy(alpha = 0.45f)
+                                            } else {
+                                                palette.border.copy(alpha = 0.55f)
+                                            },
+                                            RoundedCornerShape(10.dp)
+                                        ),
+                                    contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.DeleteSweep,
-                                        contentDescription = "Clear ${site.host} cookies",
-                                        tint = palette.coral,
-                                        modifier = Modifier.size(14.dp)
+                                        imageVector = when {
+                                            site.isGoogleProtected -> Icons.Rounded.Lock
+                                            site.cookieCount > 0 -> Icons.Rounded.Cookie
+                                            else -> Icons.Rounded.Language
+                                        },
+                                        contentDescription = null,
+                                        tint = when {
+                                            site.isGoogleProtected -> palette.emerald
+                                            site.cookieCount > 0 -> palette.accent
+                                            else -> palette.inkSecondary
+                                        },
+                                        modifier = Modifier.size(17.dp)
+                                    )
+                                }
+
+                                // Full-width domain & human-friendly cookie summary (no competing inline badges)
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = site.host,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = palette.inkPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "Clear",
+                                        text = site.cookiePreview,
                                         style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = palette.coral,
+                                        color = if (site.isGoogleProtected) palette.emerald else palette.inkSecondary,
                                         maxLines = 1,
-                                        softWrap = false
+                                        overflow = TextOverflow.Ellipsis
                                     )
+                                }
+
+                                // Right Action: Google sites are Protected (cannot delete Google Account cookies); other sites have 1-Tap Clear
+                                if (site.isGoogleProtected) {
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(9.dp))
+                                            .background(palette.emeraldContainer.copy(alpha = 0.72f))
+                                            .border(1.dp, palette.emerald.copy(alpha = 0.45f), RoundedCornerShape(9.dp))
+                                            .padding(horizontal = 9.dp, vertical = 5.dp)
+                                            .testTag("protected_google_cookie_badge_${site.host}"),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Lock,
+                                            contentDescription = "Google cookies protected",
+                                            tint = palette.emerald,
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                        Text(
+                                            text = "Kept",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = palette.emerald,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                } else {
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(9.dp))
+                                            .background(palette.coralContainer.copy(alpha = 0.68f))
+                                            .border(1.dp, palette.coral.copy(alpha = 0.45f), RoundedCornerShape(9.dp))
+                                            .iosSpringClick { onClearSingleSite(site.host) }
+                                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                                            .testTag("clear_site_cookie_button_${site.host}"),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.DeleteSweep,
+                                            contentDescription = "Clear ${site.host} cookies",
+                                            tint = palette.coral,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Text(
+                                            text = "Clear",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = palette.coral,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
 
-                // BULK BROWSING DATA CATEGORIES
+                // COMPACT CLEAR OPTIONS
                 item {
                     Text(
-                        text = "BULK CLEAR OPTIONS",
+                        text = "CLEAR OPTIONS",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.ExtraBold,
                         color = palette.inkSecondary,
-                        letterSpacing = 0.8.sp,
-                        modifier = Modifier.padding(top = 6.dp, bottom = 2.dp)
+                        letterSpacing = 0.7.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
                     )
                 }
 
                 item {
                     ClearDataOptionCard(
-                        title = "Cookies and site data",
-                        subtitle = "Clears cookies across all $totalCookieSitesCount site(s) and HTML5 localStorage",
+                        title = "Site cookies & storage",
+                        subtitle = if (nonGoogleCookieSitesCount > 0) {
+                            "Clears $nonGoogleCookieSitesCount non-Google site(s) • Keeps Google login"
+                        } else {
+                            "Clears non-Google cookies • Keeps Google login"
+                        },
                         checked = clearCookies,
                         onToggle = { clearCookies = !clearCookies },
                         testTag = "clear_data_cookies_toggle"
@@ -3360,8 +3431,8 @@ private fun StudyBrowserClearBrowsingDataOverlay(
                 }
                 item {
                     ClearDataOptionCard(
-                        title = "Cached images and files",
-                        subtitle = "Frees up WebView memory and forces fresh page loads across all tabs",
+                        title = "Cached images & files",
+                        subtitle = "Frees up browser cache across all tabs",
                         checked = clearCache,
                         onToggle = { clearCache = !clearCache },
                         testTag = "clear_data_cache_toggle"
@@ -3370,26 +3441,28 @@ private fun StudyBrowserClearBrowsingDataOverlay(
                 item {
                     ClearDataOptionCard(
                         title = "Browsing history",
-                        subtitle = "Clears $historyCount recorded study page(s) and tab back/forward history",
+                        subtitle = "Clears $historyCount visited study page(s)",
                         checked = clearHistory,
                         onToggle = { clearHistory = !clearHistory },
                         testTag = "clear_data_history_toggle"
                     )
                 }
-                item {
-                    ClearDataOptionCard(
-                        title = "Downloads list",
-                        subtitle = "Clears $downloadsCount item(s) from the browser list (keeps files on device)",
-                        checked = clearDownloads,
-                        onToggle = { clearDownloads = !clearDownloads },
-                        testTag = "clear_data_downloads_toggle"
-                    )
+                if (downloadsCount > 0) {
+                    item {
+                        ClearDataOptionCard(
+                            title = "Downloads list",
+                            subtitle = "Clears $downloadsCount item(s) from list (keeps files)",
+                            checked = clearDownloads,
+                            onToggle = { clearDownloads = !clearDownloads },
+                            testTag = "clear_data_downloads_toggle"
+                        )
+                    }
                 }
             }
 
             val anySelected = clearCookies || clearCache || clearHistory || clearDownloads
             FocusGradientButton(
-                text = "Clear Selected Browsing Data",
+                text = "Clear Selected Data",
                 onClick = {
                     if (anySelected) {
                         onClearSelectedData(clearCookies, clearCache, clearHistory, clearDownloads)

@@ -340,15 +340,47 @@ fun ActiveFocusScreen(
 
                         Spacer(modifier = Modifier.height(12.dp))
 
-                        // 1. Centerpiece 3D Living Focus Tree inside Glowing Progress Ring
+                        // 1. Centerpiece 3D Living Focus Tree inside Glowing Progress Ring (Tap to sway & drop leaves)
+                        var activeTreeTapGeneration by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+                        LaunchedEffect(activeTreeTapGeneration) {
+                            if (activeTreeTapGeneration > 0) {
+                                kotlinx.coroutines.delay(2200L)
+                                activeTreeTapGeneration = 0
+                            }
+                        }
                         LivingFocusTreeDial(
                             elapsedFraction = elapsedFraction,
                             ringProgress = ringProgress,
                             isBreak = isBreak,
                             cycleNumber = pomodoroPhase?.cycleNumber ?: 1,
                             dialSize = dialDiameter,
-                            species = selectedTreeSpecies
+                            species = selectedTreeSpecies,
+                            onTreeTapped = {
+                                activeTreeTapGeneration++
+                            }
                         )
+                        if (activeTreeTapGeneration > 0) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = selectedTreeSpecies.badgeAccent.copy(alpha = 0.18f),
+                                border = BorderStroke(1.dp, selectedTreeSpecies.badgeAccent.copy(alpha = 0.50f))
+                            ) {
+                                Text(
+                                    text = if (isBreak) {
+                                        "Moonlit fireflies dancing across your sanctuary"
+                                    } else {
+                                        "${selectedTreeSpecies.displayName} • Growing stronger with your focus"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = selectedTreeSpecies.badgeAccent,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
 
                         Spacer(modifier = Modifier.height(14.dp))
 

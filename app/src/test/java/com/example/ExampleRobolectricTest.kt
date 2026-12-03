@@ -245,5 +245,87 @@ class ExampleRobolectricTest {
         store.stopFocusSession()
         PermissionHelper.setFocusHomeLauncherEnabled(app, enabled = false)
     }
+
+    @Test
+    fun `pomodoro enforces break smaller than focus and synchronizes total duration`() {
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val store = FocusLockStore(app)
+        store.stopFocusSession()
+
+        val vm = com.example.viewmodel.FocusViewModel(app)
+        vm.togglePomodoro(true)
+        assertTrue(vm.uiState.value.pomodoroEnabled)
+
+        // Set 10m focus -> max break must be capped at 5m (never 20m)
+        vm.setPomodoroWorkMinutes(10)
+        vm.setPomodoroBreakMinutes(20)
+        assertEquals(10, vm.uiState.value.pomodoroWorkMinutes)
+        assertEquals(5, vm.uiState.value.pomodoroBreakMinutes)
+        assertTrue(vm.uiState.value.pomodoroWorkMinutes > vm.uiState.value.pomodoroBreakMinutes)
+
+        // Increasing break time adds to total focus duration instead of reducing focus work time
+        vm.setPomodoroWorkMinutes(25)
+        vm.setPomodoroBreakMinutes(5)
+        vm.setTotalDurationMinutes(30)
+        assertEquals(25, vm.uiState.value.pomodoroWorkMinutes)
+        assertEquals(5, vm.uiState.value.pomodoroBreakMinutes)
+        assertEquals(30, vm.uiState.value.selectedHours * 60 + vm.uiState.value.selectedMinutes)
+
+        vm.stepPomodoroBreakMinutes(5)
+        assertEquals(25, vm.uiState.value.pomodoroWorkMinutes)
+        assertEquals(10, vm.uiState.value.pomodoroBreakMinutes)
+        assertEquals(35, vm.uiState.value.selectedHours * 60 + vm.uiState.value.selectedMinutes)
+
+        // Lowering total focus duration scales Pomodoro work & break while keeping focus >= 2 * break
+        vm.setTotalDurationMinutes(15)
+        assertEquals(15, vm.uiState.value.selectedHours * 60 + vm.uiState.value.selectedMinutes)
+        assertTrue(vm.uiState.value.pomodoroWorkMinutes > vm.uiState.value.pomodoroBreakMinutes)
+        assertTrue(
+            vm.uiState.value.pomodoroWorkMinutes + vm.uiState.value.pomodoroBreakMinutes <= 15
+        )
+    }
+
+    @Test
+    fun `forest ecosystem unlocks progressive wildlife and cuts regrowable stump on missed day`() {
+        val now = System.currentTimeMillis()
+        val twoDaysAgo = now - 2 * 86_400_000L
+        val priorSessions = (1..7).map { idx ->
+            com.example.data.FocusSessionLog(
+                id = idx.toLong(),
+                taskTitle = "Session $idx",
+                plannedDurationMinutes = 25,
+                actualDurationMinutes = 25,
+                completedNaturally = true,
+                blockedAppAttempts = 0,
+                blockedNotifications = 0,
+                startedAt = twoDaysAgo,
+                endedAt = twoDaysAgo + 25 * 60_000L
+            )
+        }
+
+        // Yesterday was missed and today has 0 sessions -> 1 tree cut into a stump & lumberjack active
+        val missedSnapshot = com.example.ui.components.computeForestEcosystemSnapshot(
+            sessions = priorSessions,
+            todayMinutes = 0,
+            todaySessions = 0
+        )
+        assertEquals(7, missedSnapshot.totalEarnedTrees)
+        assertEquals(1, missedSnapshot.cutStumps)
+        assertEquals(6, missedSnapshot.healthyTrees)
+        assertTrue(missedSnapshot.isLumberjackActive)
+        assertTrue(missedSnapshot.unlockedAnimals.contains(com.example.ui.components.ForestAnimalType.FIREFLIES))
+        assertTrue(missedSnapshot.unlockedAnimals.contains(com.example.ui.components.ForestAnimalType.SONGBIRDS))
+        assertTrue(missedSnapshot.unlockedAnimals.contains(com.example.ui.components.ForestAnimalType.RED_FOX))
+
+        // Completing 1 focus session today regrows the cut stump and sends the lumberjack away
+        val regrownSnapshot = com.example.ui.components.computeForestEcosystemSnapshot(
+            sessions = priorSessions,
+            todayMinutes = 25,
+            todaySessions = 1
+        )
+        assertEquals(0, regrownSnapshot.cutStumps)
+        assertEquals(7, regrownSnapshot.healthyTrees)
+        assertFalse(regrownSnapshot.isLumberjackActive)
+    }
 }
 

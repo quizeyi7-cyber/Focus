@@ -179,6 +179,18 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
         )
         lastPermissionRefreshElapsedMs = SystemClock.elapsedRealtime()
 
+        val initialPomoEnabled = store.pomodoroEnabledDefault
+        val initialWork = store.pomodoroWorkMinutesDefault.coerceIn(5, 120)
+        val initialBreak = store.pomodoroBreakMinutesDefault.coerceIn(1, maxBreakMinutesForWork(initialWork))
+        if (store.pomodoroBreakMinutesDefault != initialBreak) {
+            store.pomodoroBreakMinutesDefault = initialBreak
+        }
+        val initialTotalMins = if (initialPomoEnabled) {
+            maxOf(25, initialWork + initialBreak).coerceIn(6, 12 * 60 + 59)
+        } else {
+            25
+        }
+
         _uiState.value = FocusUiState(
             isOnboardingComplete = isOnboarded,
             onboardingStep = 0,
@@ -186,9 +198,11 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
             permissions = fastInitialPerms,
             selectedTheme = initialTheme,
             selectedTreeSpecies = initialTreeSpecies,
-            pomodoroEnabled = store.pomodoroEnabledDefault,
-            pomodoroWorkMinutes = store.pomodoroWorkMinutesDefault,
-            pomodoroBreakMinutes = store.pomodoroBreakMinutesDefault,
+            selectedHours = initialTotalMins / 60,
+            selectedMinutes = initialTotalMins % 60,
+            pomodoroEnabled = initialPomoEnabled,
+            pomodoroWorkMinutes = initialWork,
+            pomodoroBreakMinutes = initialBreak,
             activeSession = initialActive,
             pomodoroPhase = initialActive?.let { computePomodoroPhase(it) },
             lockInsideFocusApp = true,
@@ -355,22 +369,50 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    companion object {
+        /**
+         * Break time must always be strictly shorter than Focus time (at most half of Focus time, 1..30m)
+         * so increasing break time can never overtake or replace focus time.
+         */
+        fun maxBreakMinutesForWork(workMinutes: Int): Int {
+            return (workMinutes / 2).coerceIn(1, 30)
+        }
+    }
+
+    private fun adjustStateForNewTotalMinutes(state: FocusUiState, rawTotalMinutes: Int): FocusUiState {
+        val minTotal = if (state.pomodoroEnabled) 6 else 1
+        val clampedTotal = rawTotalMinutes.coerceIn(minTotal, 12 * 60 + 59)
+        var nextWork = state.pomodoroWorkMinutes.coerceIn(5, 120)
+        var nextBreak = state.pomodoroBreakMinutes.coerceIn(1, maxBreakMinutesForWork(nextWork))
+
+        if (state.pomodoroEnabled && nextWork + nextBreak > clampedTotal) {
+            nextBreak = nextBreak.coerceAtMost((clampedTotal / 3).coerceIn(1, 30))
+            nextWork = (clampedTotal - nextBreak).coerceIn(5, 120)
+            nextBreak = nextBreak.coerceIn(1, maxBreakMinutesForWork(nextWork))
+            repository.lockStore.pomodoroWorkMinutesDefault = nextWork
+            repository.lockStore.pomodoroBreakMinutesDefault = nextBreak
+        }
+
+        return state.copy(
+            selectedHours = clampedTotal / 60,
+            selectedMinutes = clampedTotal % 60,
+            pomodoroWorkMinutes = nextWork,
+            pomodoroBreakMinutes = nextBreak
+        )
+    }
+
     fun stepHours(delta: Int) {
         _uiState.update { state ->
             val nextH = (state.selectedHours + delta).coerceIn(0, 12)
             val nextM = if (nextH == 0 && state.selectedMinutes == 0) 1 else state.selectedMinutes
-            state.copy(selectedHours = nextH, selectedMinutes = nextM)
+            adjustStateForNewTotalMinutes(state, nextH * 60 + nextM)
         }
     }
 
     fun stepMinutes(delta: Int) {
         _uiState.update { state ->
             val currentTotal = state.selectedHours * 60 + state.selectedMinutes
-            val nextTotal = (currentTotal + delta).coerceIn(1, 12 * 60 + 59)
-            state.copy(
-                selectedHours = nextTotal / 60,
-                selectedMinutes = nextTotal % 60
-            )
+            adjustStateForNewTotalMinutes(state, currentTotal + delta)
         }
     }
 
@@ -378,7 +420,7 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { state ->
             val clampedH = hours.coerceIn(0, 12)
             val mins = if (clampedH == 0 && state.selectedMinutes < 1) 1 else state.selectedMinutes
-            state.copy(selectedHours = clampedH, selectedMinutes = mins)
+            adjustStateForNewTotalMinutes(state, clampedH * 60 + mins)
         }
     }
 
@@ -386,47 +428,113 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { state ->
             val clampedM = minutes.coerceIn(0, 59)
             val safeM = if (state.selectedHours == 0 && clampedM < 1) 1 else clampedM
-            state.copy(selectedMinutes = safeM)
+            adjustStateForNewTotalMinutes(state, state.selectedHours * 60 + safeM)
         }
     }
 
     fun setTotalDurationMinutes(totalMinutes: Int) {
         _uiState.update { state ->
-            val clampedTotal = totalMinutes.coerceIn(1, 12 * 60 + 59)
-            state.copy(
-                selectedHours = clampedTotal / 60,
-                selectedMinutes = clampedTotal % 60
-            )
+            adjustStateForNewTotalMinutes(state, totalMinutes)
         }
     }
 
     fun applyDurationPreset(hours: Int, minutes: Int, workMin: Int, breakMin: Int) {
+        val safeWork = workMin.coerceIn(5, 120)
+        val safeBreak = breakMin.coerceIn(1, maxBreakMinutesForWork(safeWork))
+        val targetTotal = maxOf(hours.coerceIn(0, 12) * 60 + minutes.coerceIn(0, 59), safeWork + safeBreak)
+            .coerceIn(6, 12 * 60 + 59)
         _uiState.update {
             it.copy(
-                selectedHours = hours.coerceIn(0, 12),
-                selectedMinutes = minutes.coerceIn(0, 59),
+                selectedHours = targetTotal / 60,
+                selectedMinutes = targetTotal % 60,
                 pomodoroEnabled = true,
-                pomodoroWorkMinutes = workMin,
-                pomodoroBreakMinutes = breakMin
+                pomodoroWorkMinutes = safeWork,
+                pomodoroBreakMinutes = safeBreak
             )
         }
     }
 
     fun togglePomodoro(enabled: Boolean) {
         repository.lockStore.pomodoroEnabledDefault = enabled
-        _uiState.update { it.copy(pomodoroEnabled = enabled) }
+        _uiState.update { state ->
+            if (!enabled) {
+                state.copy(pomodoroEnabled = false)
+            } else {
+                val currentTotal = (state.selectedHours * 60 + state.selectedMinutes).coerceAtLeast(1)
+                var safeWork = state.pomodoroWorkMinutes.coerceIn(5, 120)
+                var safeBreak = state.pomodoroBreakMinutes.coerceIn(1, maxBreakMinutesForWork(safeWork))
+                val nextTotal = if (currentTotal < safeWork) {
+                    // User selected a short total focus time before enabling Pomodoro -> adapt work to total time and add break
+                    safeWork = currentTotal.coerceIn(5, 120)
+                    safeBreak = safeBreak.coerceIn(1, maxBreakMinutesForWork(safeWork))
+                    (safeWork + safeBreak).coerceIn(6, 12 * 60 + 59)
+                } else if (currentTotal < safeWork + safeBreak) {
+                    // Preserve full focus time and add break time on top so break never steals focus time
+                    (safeWork + safeBreak).coerceIn(6, 12 * 60 + 59)
+                } else {
+                    currentTotal
+                }
+                repository.lockStore.pomodoroWorkMinutesDefault = safeWork
+                repository.lockStore.pomodoroBreakMinutesDefault = safeBreak
+                state.copy(
+                    pomodoroEnabled = true,
+                    pomodoroWorkMinutes = safeWork,
+                    pomodoroBreakMinutes = safeBreak,
+                    selectedHours = nextTotal / 60,
+                    selectedMinutes = nextTotal % 60
+                )
+            }
+        }
     }
 
     fun setPomodoroWorkMinutes(minutes: Int) {
-        val clamped = minutes.coerceIn(5, 120)
-        repository.lockStore.pomodoroWorkMinutesDefault = clamped
-        _uiState.update { it.copy(pomodoroWorkMinutes = clamped) }
+        _uiState.update { state ->
+            val clampedWork = minutes.coerceIn(5, 120)
+            val clampedBreak = state.pomodoroBreakMinutes.coerceIn(1, maxBreakMinutesForWork(clampedWork))
+            val currentTotal = state.selectedHours * 60 + state.selectedMinutes
+            val prevCycle = state.pomodoroWorkMinutes + state.pomodoroBreakMinutes
+            val minCycle = clampedWork + clampedBreak
+            val nextTotal = if (currentTotal < minCycle || currentTotal == prevCycle) {
+                minCycle.coerceIn(6, 12 * 60 + 59)
+            } else {
+                currentTotal
+            }
+            repository.lockStore.pomodoroWorkMinutesDefault = clampedWork
+            repository.lockStore.pomodoroBreakMinutesDefault = clampedBreak
+            state.copy(
+                pomodoroWorkMinutes = clampedWork,
+                pomodoroBreakMinutes = clampedBreak,
+                selectedHours = nextTotal / 60,
+                selectedMinutes = nextTotal % 60
+            )
+        }
     }
 
     fun setPomodoroBreakMinutes(minutes: Int) {
-        val clamped = minutes.coerceIn(1, 45)
-        repository.lockStore.pomodoroBreakMinutesDefault = clamped
-        _uiState.update { it.copy(pomodoroBreakMinutes = clamped) }
+        _uiState.update { state ->
+            val clampedWork = state.pomodoroWorkMinutes.coerceIn(5, 120)
+            val maxBreak = maxBreakMinutesForWork(clampedWork)
+            val clampedBreak = minutes.coerceIn(1, maxBreak)
+            val deltaBreak = clampedBreak - state.pomodoroBreakMinutes
+            val currentTotal = state.selectedHours * 60 + state.selectedMinutes
+            val prevCycle = state.pomodoroWorkMinutes + state.pomodoroBreakMinutes
+            val minCycle = clampedWork + clampedBreak
+            // Increasing break time adds to total session duration instead of stealing from focus time
+            val nextTotal = when {
+                currentTotal < minCycle -> minCycle
+                currentTotal == prevCycle -> minCycle
+                deltaBreak > 0 -> (currentTotal + deltaBreak)
+                else -> currentTotal
+            }.coerceIn(6, 12 * 60 + 59)
+
+            repository.lockStore.pomodoroBreakMinutesDefault = clampedBreak
+            state.copy(
+                pomodoroWorkMinutes = clampedWork,
+                pomodoroBreakMinutes = clampedBreak,
+                selectedHours = nextTotal / 60,
+                selectedMinutes = nextTotal % 60
+            )
+        }
     }
 
     fun stepPomodoroWorkMinutes(delta: Int) {
@@ -435,19 +543,21 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun stepPomodoroBreakMinutes(delta: Int) {
-        val next = (_uiState.value.pomodoroBreakMinutes + delta).coerceIn(1, 45)
+        val maxBreak = maxBreakMinutesForWork(_uiState.value.pomodoroWorkMinutes)
+        val next = (_uiState.value.pomodoroBreakMinutes + delta).coerceIn(1, maxBreak)
         setPomodoroBreakMinutes(next)
     }
 
     fun applyPomodoroRhythmPreset(workMin: Int, breakMin: Int) {
         val clampedWork = workMin.coerceIn(5, 120)
-        val clampedBreak = breakMin.coerceIn(1, 45)
+        val clampedBreak = breakMin.coerceIn(1, maxBreakMinutesForWork(clampedWork))
         repository.lockStore.pomodoroEnabledDefault = true
         repository.lockStore.pomodoroWorkMinutesDefault = clampedWork
         repository.lockStore.pomodoroBreakMinutesDefault = clampedBreak
         _uiState.update { state ->
             val currentTotal = state.selectedHours * 60 + state.selectedMinutes
-            val targetTotal = if (currentTotal < clampedWork) clampedWork else currentTotal
+            val minCycle = clampedWork + clampedBreak
+            val targetTotal = maxOf(currentTotal, minCycle).coerceIn(6, 12 * 60 + 59)
             state.copy(
                 selectedHours = targetTotal / 60,
                 selectedMinutes = targetTotal % 60,
