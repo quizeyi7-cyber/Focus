@@ -320,6 +320,7 @@ object PermissionHelper {
 
     private const val HOME_LAUNCHER_ALIAS_CLASS = "com.example.FocusHomeLauncherAlias"
     private const val STUDY_BROWSER_ALIAS_CLASS = "com.example.FocusStudyBrowserAlias"
+    private const val BOOT_RECEIVER_CLASS = "com.example.system.BootCompletedReceiver"
 
     fun isFocusHomeLauncherAliasEnabled(context: Context): Boolean {
         return try {
@@ -332,28 +333,37 @@ object PermissionHelper {
     }
 
     /**
-     * Dynamically enables Focus as a Home Launcher (`CATEGORY_HOME`) and Study Browser (`FocusStudyBrowserAlias`)
-     * ONLY while Focus Mode is active, and disables both aliases when Focus Mode ends so Android
-     * automatically reverts to the System Home Launcher and normal browser.
+     * Dynamically enables Focus as a Home Launcher (`CATEGORY_HOME`), Study Browser (`FocusStudyBrowserAlias`),
+     * and Boot Receiver ONLY while Focus Mode is active, and disables all three when Focus Mode ends so Android
+     * automatically reverts to the System Home Launcher and zero background components remain active.
      */
     fun setFocusHomeLauncherEnabled(context: Context, enabled: Boolean) {
         val pm = context.packageManager
-        val desiredState = if (enabled) {
-            PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-        } else {
-            PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-        }
-        for (aliasClass in arrayOf(HOME_LAUNCHER_ALIAS_CLASS, STUDY_BROWSER_ALIAS_CLASS)) {
+        for (aliasClass in arrayOf(HOME_LAUNCHER_ALIAS_CLASS, STUDY_BROWSER_ALIAS_CLASS, BOOT_RECEIVER_CLASS)) {
             try {
                 val component = ComponentName(context.packageName, aliasClass)
                 val currentState = pm.getComponentEnabledSetting(component)
-                if (currentState != desiredState) {
-                    pm.setComponentEnabledSetting(
-                        component,
-                        desiredState,
-                        PackageManager.DONT_KILL_APP
-                    )
-                    cachedHomeLaunchersAtElapsedMs = 0L
+                if (enabled) {
+                    if (currentState != PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
+                        pm.setComponentEnabledSetting(
+                            component,
+                            PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                            PackageManager.DONT_KILL_APP
+                        )
+                        cachedHomeLaunchersAtElapsedMs = 0L
+                    }
+                } else {
+                    // Manifest default is android:enabled="false". Only call setComponentEnabledSetting
+                    // if the component is currently ENABLED so opening the app never triggers
+                    // ACTION_PACKAGE_CHANGED on MainActivity's activity-aliases.
+                    if (currentState == PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
+                        pm.setComponentEnabledSetting(
+                            component,
+                            PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                            PackageManager.DONT_KILL_APP
+                        )
+                        cachedHomeLaunchersAtElapsedMs = 0L
+                    }
                 }
             } catch (_: Exception) {
             }

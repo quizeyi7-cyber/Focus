@@ -50,7 +50,13 @@ object FocusOverlayController {
     var isMainActivityResumed: Boolean = false
 
     @Volatile
+    var isMainActivityAlive: Boolean = false
+
+    @Volatile
     var hasMainActivityWindowFocus: Boolean = false
+
+    @Volatile
+    private var activeMainActivityRef: java.lang.ref.WeakReference<MainActivity>? = null
 
     @Volatile
     private var lastBringToFrontMs: Long = 0L
@@ -63,6 +69,39 @@ object FocusOverlayController {
 
     @Volatile
     private var bringToFrontRetryRunnable: Runnable? = null
+
+    fun onMainActivityCreated(activity: MainActivity) {
+        activeMainActivityRef = java.lang.ref.WeakReference(activity)
+        isMainActivityAlive = true
+        isMainActivityResumed = true
+        cancelPendingRetries()
+    }
+
+    fun onMainActivityDestroyed(activity: MainActivity) {
+        val current = activeMainActivityRef?.get()
+        if (current === activity || current == null) {
+            activeMainActivityRef = null
+            isMainActivityAlive = false
+            isMainActivityResumed = false
+            hasMainActivityWindowFocus = false
+        }
+    }
+
+    fun finishMainActivityIfPresent() {
+        val activity = activeMainActivityRef?.get() ?: return
+        mainHandler.post {
+            try {
+                if (!activity.isFinishing) {
+                    activity.finishAndRemoveTask()
+                }
+            } catch (_: Exception) {
+                try {
+                    activity.finish()
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
 
     /**
      * Returns true ONLY when MainActivity is resumed, has active window input focus, and
@@ -78,74 +117,13 @@ object FocusOverlayController {
     }
 
     /**
-     * Attaches a 0x0 invisible, non-touchable window ONLY when MainActivity is in the background
-     * during an active focus session so Android 10–16 grants Background Activity Launch (BAL)
-     * exemption to the process without ever overlapping the screen.
+     * Android 10–16 automatically grants Background Activity Launch (BAL) exemption whenever
+     * the app holds SYSTEM_ALERT_WINDOW (`Settings.canDrawOverlays(context) == true`) or launches
+     * via an active AccessibilityService (`FocusGuardAccessibilityService`).
+     * Keeping zero invisible overlay views attached avoids Google Play Protect invisible-overlay warnings.
      */
-    fun ensureBalExemptionAnchor(context: Context) {
-        val appContext = context.applicationContext
-        if (isMainActivitySoloAndFocused()) {
-            removeAnchorImmediate(appContext)
-            return
-        }
-        val lockStore = FocusLockStore(appContext)
-        if (!lockStore.isSessionActiveFast()) {
-            removeAnchorImmediate(appContext)
-            return
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(appContext)) {
-            return
-        }
-        if (balAnchorView != null) return
-
-        mainHandler.post {
-            if (isMainActivitySoloAndFocused() || balAnchorView != null) return@post
-            if (!FocusLockStore(appContext).isSessionActiveFast()) return@post
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(appContext)) {
-                return@post
-            }
-            try {
-                val wm = appContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-                val windowType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-                } else {
-                    @Suppress("DEPRECATION")
-                    WindowManager.LayoutParams.TYPE_PHONE
-                }
-
-                val params = WindowManager.LayoutParams(
-                    0,
-                    0,
-                    windowType,
-                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                        WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                        WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                        WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-                    PixelFormat.TRANSPARENT
-                ).apply {
-                    gravity = Gravity.TOP or Gravity.START
-                    x = 0
-                    y = 0
-                    alpha = 0f
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                        layoutInDisplayCutoutMode =
-                            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-                    }
-                }
-
-                val view = View(appContext).apply {
-                    setBackgroundColor(Color.TRANSPARENT)
-                    isClickable = false
-                    isFocusable = false
-                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                }
-
-                wm.addView(view, params)
-                balAnchorView = view
-            } catch (_: Exception) {
-                balAnchorView = null
-            }
-        }
+    fun ensureBalExemptionAnchor(@Suppress("UNUSED_PARAMETER") context: Context) {
+        // No-op: SYSTEM_ALERT_WINDOW permission & AccessibilityService context natively grant BAL exemption
     }
 
     /**
@@ -291,18 +269,14 @@ object FocusOverlayController {
     }
 
     /**
-     * Terminates background/floating processes for disallowed apps so OEM freeform/pop-up windows
-     * collapse immediately when Focus re-anchors to full screen.
+     * No-op process killer placeholder (foreground re-anchoring and Accessibility global actions
+     * close disallowed windows cleanly without triggering Play Protect process-kill heuristics).
      */
-    fun killDisallowedBackgroundProcess(context: Context, pkg: String?) {
-        if (pkg.isNullOrBlank() || pkg == context.packageName || pkg == "android" || pkg == "com.android.systemui") {
-            return
-        }
-        try {
-            val am = context.applicationContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-            am?.killBackgroundProcesses(pkg)
-        } catch (_: Exception) {
-        }
+    fun killDisallowedBackgroundProcess(
+        @Suppress("UNUSED_PARAMETER") context: Context,
+        @Suppress("UNUSED_PARAMETER") pkg: String?
+    ) {
+        // Handled via full-screen activity re-anchoring
     }
 
     /**
@@ -384,21 +358,8 @@ object FocusOverlayController {
         bringToFrontRetryRunnable = null
     }
 
-    private fun removeAnchorImmediate(appContext: Context) {
-        mainHandler.post {
-            val existing = balAnchorView ?: return@post
-            balAnchorView = null
-            try {
-                val wm = appContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-                wm.removeViewImmediate(existing)
-            } catch (_: Exception) {
-                try {
-                    val wm = appContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-                    wm.removeView(existing)
-                } catch (_: Exception) {
-                }
-            }
-        }
+    private fun removeAnchorImmediate(@Suppress("UNUSED_PARAMETER") appContext: Context) {
+        // No invisible overlay view is attached
     }
 
     fun isPackageAllowedDuringFocus(
@@ -415,6 +376,7 @@ object FocusOverlayController {
 
     fun isEssentialSystemOrPhonePackage(context: Context, pkg: String): Boolean {
         if (FocusLockStore.isFloatingBarOrMultiWindowPackage(pkg)) return false
+        if (FocusLockStore.isPrintOrDocumentSystemPackage(pkg)) return true
         val lower = pkg.lowercase()
         if (pkg == "android" ||
             pkg == "com.android.systemui" ||
@@ -520,9 +482,6 @@ object FocusOverlayController {
         val launchIntent = Intent(appContext, MainActivity::class.java).apply {
             action = Intent.ACTION_MAIN
             addCategory(Intent.CATEGORY_LAUNCHER)
-            if (forceFullscreen && PermissionHelper.isDefaultHomeLauncher(appContext)) {
-                addCategory(Intent.CATEGORY_HOME)
-            }
             if (openStudyBrowser) {
                 putExtra(EXTRA_OPEN_STUDY_BROWSER, true)
             }

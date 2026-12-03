@@ -678,12 +678,21 @@ object StudyBrowserFilter {
         return try {
             val uri = Uri.parse(trimmed)
             val host = uri.host?.lowercase(Locale.US)?.removePrefix("www.") ?: ""
+            if (host == "docs.google.com" && (uri.path?.startsWith("/gview") == true)) {
+                val embeddedTarget = uri.getQueryParameter("url")
+                if (!embeddedTarget.isNullOrBlank()) {
+                    return embeddedTarget
+                }
+            }
             if (isGoogleHost(host)) {
                 val q = uri.getQueryParameter("q")
                 if (!q.isNullOrBlank()) {
                     q
+                } else if (host == "google.com" || host.startsWith("google.co.") || host.startsWith("google.com.")) {
+                    val path = uri.path ?: ""
+                    if (path.isEmpty() || path == "/" || path == "/webhp") "" else trimmed
                 } else {
-                    ""
+                    trimmed
                 }
             } else {
                 trimmed

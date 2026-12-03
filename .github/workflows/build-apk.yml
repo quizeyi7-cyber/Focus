@@ -57,7 +57,9 @@ jobs:
               -alias androiddebugkey \
               -keyalg RSA \
               -keysize 2048 \
-              -validity 10000 \
+              -sigalg SHA256withRSA \
+              -startdate "2020/01/01 00:00:00" \
+              -validity 14600 \
               -storepass android \
               -keypass android \
               -dname "CN=Android Debug,O=Android,C=US"
@@ -98,7 +100,9 @@ jobs:
               -alias upload \
               -keyalg RSA \
               -keysize 2048 \
-              -validity 10000 \
+              -sigalg SHA256withRSA \
+              -startdate "2020/01/01 00:00:00" \
+              -validity 14600 \
               -storepass "$STORE_PASS" \
               -keypass "$KEY_PASS" \
               -dname "CN=Focus Sanctuary, OU=Mobile Engineering, O=Quizeyi, L=San Francisco, ST=CA, C=US"
@@ -111,16 +115,32 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build Debug APK
+      - name: Build Production Release & Debug APKs
         run: |
           chmod +x ./gradlew
-          ./gradlew :app:assembleDebug --no-configuration-cache --stacktrace
+          ./gradlew :app:assembleRelease :app:assembleDebug --no-configuration-cache --stacktrace
 
-      - name: Sign & Verify Google Play App Signing V2/V3 APK
+      - name: Align, Sign & Verify Google Play App Signing V1/V2/V3 APK
         run: |
           mkdir -p app/build/outputs/apk/release
+          ZIPALIGN_BIN=$(find "${ANDROID_HOME}/build-tools" -name zipalign 2>/dev/null | sort -V | tail -n 1 || true)
           APKSIGNER_BIN=$(find "${ANDROID_HOME}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)
-          if [ -n "$APKSIGNER_BIN" ] && [ -f "$KEYSTORE_PATH" ]; then
+
+          RELEASE_APK="app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$RELEASE_APK" ]; then
+            UNSIGNED_APK=$(find app/build/outputs/apk/release -name "*.apk" 2>/dev/null | head -n 1 || true)
+            if [ -n "$UNSIGNED_APK" ]; then
+              cp "$UNSIGNED_APK" "$RELEASE_APK"
+            else
+              cp app/build/outputs/apk/debug/app-debug.apk "$RELEASE_APK"
+            fi
+          fi
+
+          if [ -n "$ZIPALIGN_BIN" ] && [ -f "$RELEASE_APK" ]; then
+            "$ZIPALIGN_BIN" -f -p 4 "$RELEASE_APK" "${RELEASE_APK}.aligned" && mv "${RELEASE_APK}.aligned" "$RELEASE_APK"
+          fi
+
+          if [ -n "$APKSIGNER_BIN" ] && [ -f "$KEYSTORE_PATH" ] && [ -f "$RELEASE_APK" ]; then
             "$APKSIGNER_BIN" sign \
               --ks "$KEYSTORE_PATH" \
               --ks-key-alias upload \
@@ -129,12 +149,11 @@ jobs:
               --v1-signing-enabled true \
               --v2-signing-enabled true \
               --v3-signing-enabled true \
-              --out app/build/outputs/apk/release/app-release.apk \
-              app/build/outputs/apk/debug/app-debug.apk || cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/release/app-release.apk
-            "$APKSIGNER_BIN" verify --verbose --print-certs app/build/outputs/apk/debug/app-debug.apk || true
-            "$APKSIGNER_BIN" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk || true
-          else
-            cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/release/app-release.apk
+              --v4-signing-enabled false \
+              --out "${RELEASE_APK}.signed" \
+              "$RELEASE_APK"
+            mv "${RELEASE_APK}.signed" "$RELEASE_APK"
+            "$APKSIGNER_BIN" verify --verbose --print-certs "$RELEASE_APK"
           fi
 
       - name: Upload Debug APK

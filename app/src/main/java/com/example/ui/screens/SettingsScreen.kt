@@ -120,34 +120,84 @@ fun SettingsScreen(
         contentAlignment = Alignment.TopCenter
     ) {
         val isCompactScreen = maxWidth < 360.dp
+        val isMediumScreen = maxWidth in 360.dp..599.dp
         val isLargeScreen = maxWidth >= 600.dp
         val horizontalPad = when {
-            isCompactScreen -> 12.dp
+            isCompactScreen -> 10.dp
             isLargeScreen -> 24.dp
-            else -> 18.dp
+            else -> 16.dp
         }
+        val cardInnerPad = when {
+            isCompactScreen -> 12.dp
+            isLargeScreen -> 20.dp
+            else -> 16.dp
+        }
+        val themeCardWidth = when {
+            isCompactScreen -> 120.dp
+            isLargeScreen -> 148.dp
+            else -> 132.dp
+        }
+
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = if (isLargeScreen) 720.dp else 620.dp)
+                .widthIn(max = if (isLargeScreen) 760.dp else 620.dp)
                 .padding(horizontal = horizontalPad),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp)
+            verticalArrangement = Arrangement.spacedBy(if (isCompactScreen) 10.dp else 14.dp),
+            contentPadding = PaddingValues(top = 12.dp, bottom = 32.dp)
         ) {
             // Header
             item(key = "settings_header") {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = "Settings",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = palette.inkPrimary
-                    )
-                    Text(
-                        text = "Themes, Focus Rules & Permissions",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = palette.inkSecondary
-                    )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "Settings",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.inkPrimary
+                        )
+                        Text(
+                            text = "Themes, Focus Rules & Permissions",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.inkSecondary
+                        )
+                    }
+                    if (uiState.permissions.allRequiredGranted) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(palette.emeraldContainer.copy(alpha = 0.72f))
+                                .border(1.dp, palette.emerald.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    tint = palette.emerald,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = "All Shields Ready",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = palette.emerald,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -155,19 +205,19 @@ fun SettingsScreen(
             item(key = "theme_studio_card") {
                 GlassObsidianCard(
                     modifier = Modifier.fillMaxWidth(),
-                    cornerRadius = 24.dp
+                    cornerRadius = if (isCompactScreen) 20.dp else 24.dp
                 ) {
                     Column(
-                        modifier = Modifier.padding(vertical = 16.dp),
+                        modifier = Modifier.padding(vertical = cardInnerPad),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 16.dp),
+                            modifier = Modifier.padding(horizontal = cardInnerPad),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(38.dp)
+                                    .size(if (isCompactScreen) 34.dp else 38.dp)
                                     .clip(CircleShape)
                                     .background(palette.accent.copy(alpha = 0.16f)),
                                 contentAlignment = Alignment.Center
@@ -176,7 +226,7 @@ fun SettingsScreen(
                                     imageVector = Icons.Rounded.Palette,
                                     contentDescription = null,
                                     tint = palette.accent,
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier.size(if (isCompactScreen) 18.dp else 20.dp)
                                 )
                             }
                             Spacer(modifier = Modifier.width(10.dp))
@@ -196,13 +246,14 @@ fun SettingsScreen(
                         }
 
                         LazyRow(
-                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            contentPadding = PaddingValues(horizontal = cardInnerPad),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             items(FocusAppTheme.entries) { themeOption ->
                                 ThemePreviewSwatchCard(
                                     theme = themeOption,
                                     selected = themeOption == uiState.selectedTheme,
+                                    cardWidth = themeCardWidth,
                                     onClick = {
                                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         onSelectTheme(themeOption)
@@ -214,15 +265,15 @@ fun SettingsScreen(
                 }
             }
 
-            // 2. Security & Biometrics Controls
+            // 2. Focus & Shield Rules Controls
             item(key = "settings_security_controls") {
                 GlassObsidianCard(
                     modifier = Modifier.fillMaxWidth(),
-                    cornerRadius = 22.dp
+                    cornerRadius = if (isCompactScreen) 20.dp else 22.dp
                 ) {
                     Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                        modifier = Modifier.padding(cardInnerPad),
+                        verticalArrangement = Arrangement.spacedBy(if (isCompactScreen) 12.dp else 14.dp)
                     ) {
                         Text(
                             text = "FOCUS & SHIELD RULES",
@@ -240,13 +291,21 @@ fun SettingsScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.NotificationsPaused,
-                                    contentDescription = null,
-                                    tint = palette.accent,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .size(if (isCompactScreen) 32.dp else 36.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(palette.accent.copy(alpha = 0.16f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.NotificationsPaused,
+                                        contentDescription = null,
+                                        tint = palette.accent,
+                                        modifier = Modifier.size(if (isCompactScreen) 18.dp else 20.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(if (isCompactScreen) 10.dp else 12.dp))
                                 Column {
                                     Text(
                                         text = "Call-Safe Do Not Disturb",
@@ -283,7 +342,10 @@ fun SettingsScreen(
                                     color = if (uiState.pomodoroEnabled) palette.gold.copy(alpha = 0.45f) else palette.border,
                                     shape = RoundedCornerShape(16.dp)
                                 )
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                .padding(
+                                    horizontal = if (isCompactScreen) 11.dp else 14.dp,
+                                    vertical = 12.dp
+                                ),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Row(
@@ -297,7 +359,7 @@ fun SettingsScreen(
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(36.dp)
+                                            .size(if (isCompactScreen) 32.dp else 36.dp)
                                             .clip(RoundedCornerShape(10.dp))
                                             .background(palette.gold.copy(alpha = 0.16f)),
                                         contentAlignment = Alignment.Center
@@ -306,10 +368,10 @@ fun SettingsScreen(
                                             imageVector = Icons.Rounded.Schedule,
                                             contentDescription = null,
                                             tint = palette.gold,
-                                            modifier = Modifier.size(20.dp)
+                                            modifier = Modifier.size(if (isCompactScreen) 18.dp else 20.dp)
                                         )
                                     }
-                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Spacer(modifier = Modifier.width(if (isCompactScreen) 10.dp else 12.dp))
                                     Column {
                                         Text(
                                             text = "Pomodoro Intervals",
@@ -371,7 +433,10 @@ fun SettingsScreen(
                                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                 onApplyPomodoroPreset(workMin, breakMin)
                                             }
-                                            .padding(horizontal = 11.dp, vertical = 7.dp)
+                                            .padding(
+                                                horizontal = if (isCompactScreen) 10.dp else 12.dp,
+                                                vertical = 8.dp
+                                            )
                                             .testTag("pomodoro_preset_${workMin}_${breakMin}")
                                     ) {
                                         Text(
@@ -391,46 +456,98 @@ fun SettingsScreen(
                                 enter = expandVertically() + fadeIn(),
                                 exit = shrinkVertically() + fadeOut()
                             ) {
-                                Column(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    PomodoroIntervalStepperRow(
-                                        label = "Focus Cycle",
-                                        minutes = uiState.pomodoroWorkMinutes,
-                                        minAllowed = 5,
-                                        maxAllowed = 120,
-                                        accentColor = palette.emerald,
-                                        minusTag = "pomodoro_work_minus",
-                                        plusTag = "pomodoro_work_plus",
-                                        onMinus = {
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            onStepPomodoroWork(-5)
-                                        },
-                                        onPlus = {
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            onStepPomodoroWork(5)
+                                if (isLargeScreen) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Box(modifier = Modifier.weight(1f)) {
+                                            PomodoroIntervalStepperRow(
+                                                label = "Focus Cycle",
+                                                minutes = uiState.pomodoroWorkMinutes,
+                                                minAllowed = 5,
+                                                maxAllowed = 120,
+                                                accentColor = palette.emerald,
+                                                minusTag = "pomodoro_work_minus",
+                                                plusTag = "pomodoro_work_plus",
+                                                isCompact = false,
+                                                onMinus = {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    onStepPomodoroWork(-5)
+                                                },
+                                                onPlus = {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    onStepPomodoroWork(5)
+                                                }
+                                            )
                                         }
-                                    )
-                                    PomodoroIntervalStepperRow(
-                                        label = "Forest Rest",
-                                        minutes = uiState.pomodoroBreakMinutes,
-                                        minAllowed = 1,
-                                        maxAllowed = 45,
-                                        accentColor = palette.gold,
-                                        minusTag = "pomodoro_break_minus",
-                                        plusTag = "pomodoro_break_plus",
-                                        onMinus = {
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            val step = if (uiState.pomodoroBreakMinutes <= 5) -1 else -5
-                                            onStepPomodoroBreak(step)
-                                        },
-                                        onPlus = {
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            val step = if (uiState.pomodoroBreakMinutes < 5) 1 else 5
-                                            onStepPomodoroBreak(step)
+                                        Box(modifier = Modifier.weight(1f)) {
+                                            PomodoroIntervalStepperRow(
+                                                label = "Forest Rest",
+                                                minutes = uiState.pomodoroBreakMinutes,
+                                                minAllowed = 1,
+                                                maxAllowed = 45,
+                                                accentColor = palette.gold,
+                                                minusTag = "pomodoro_break_minus",
+                                                plusTag = "pomodoro_break_plus",
+                                                isCompact = false,
+                                                onMinus = {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    val step = if (uiState.pomodoroBreakMinutes <= 5) -1 else -5
+                                                    onStepPomodoroBreak(step)
+                                                },
+                                                onPlus = {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    val step = if (uiState.pomodoroBreakMinutes < 5) 1 else 5
+                                                    onStepPomodoroBreak(step)
+                                                }
+                                            )
                                         }
-                                    )
+                                    }
+                                } else {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        PomodoroIntervalStepperRow(
+                                            label = "Focus Cycle",
+                                            minutes = uiState.pomodoroWorkMinutes,
+                                            minAllowed = 5,
+                                            maxAllowed = 120,
+                                            accentColor = palette.emerald,
+                                            minusTag = "pomodoro_work_minus",
+                                            plusTag = "pomodoro_work_plus",
+                                            isCompact = isCompactScreen,
+                                            onMinus = {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onStepPomodoroWork(-5)
+                                            },
+                                            onPlus = {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onStepPomodoroWork(5)
+                                            }
+                                        )
+                                        PomodoroIntervalStepperRow(
+                                            label = "Forest Rest",
+                                            minutes = uiState.pomodoroBreakMinutes,
+                                            minAllowed = 1,
+                                            maxAllowed = 45,
+                                            accentColor = palette.gold,
+                                            minusTag = "pomodoro_break_minus",
+                                            plusTag = "pomodoro_break_plus",
+                                            isCompact = isCompactScreen,
+                                            onMinus = {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                val step = if (uiState.pomodoroBreakMinutes <= 5) -1 else -5
+                                                onStepPomodoroBreak(step)
+                                            },
+                                            onPlus = {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                val step = if (uiState.pomodoroBreakMinutes < 5) 1 else 5
+                                                onStepPomodoroBreak(step)
+                                            }
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -445,12 +562,15 @@ fun SettingsScreen(
                                 .testTag("settings_focus_home_launcher_row")
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                modifier = Modifier.padding(
+                                    horizontal = if (isCompactScreen) 11.dp else 14.dp,
+                                    vertical = 12.dp
+                                ),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(36.dp)
+                                        .size(if (isCompactScreen) 32.dp else 36.dp)
                                         .clip(RoundedCornerShape(10.dp))
                                         .background(palette.emerald.copy(alpha = 0.16f)),
                                     contentAlignment = Alignment.Center
@@ -459,10 +579,10 @@ fun SettingsScreen(
                                         imageVector = Icons.Rounded.Home,
                                         contentDescription = null,
                                         tint = palette.emerald,
-                                        modifier = Modifier.size(20.dp)
+                                        modifier = Modifier.size(if (isCompactScreen) 18.dp else 20.dp)
                                     )
                                 }
-                                Spacer(modifier = Modifier.width(12.dp))
+                                Spacer(modifier = Modifier.width(if (isCompactScreen) 10.dp else 12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = "Focus Mode Home Launcher",
@@ -508,7 +628,10 @@ fun SettingsScreen(
                                     .testTag("settings_deactivate_admin_row")
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                                    modifier = Modifier.padding(
+                                        horizontal = if (isCompactScreen) 11.dp else 14.dp,
+                                        vertical = 11.dp
+                                    ),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Icon(
@@ -748,6 +871,7 @@ fun SettingsScreen(
 private fun ThemePreviewSwatchCard(
     theme: FocusAppTheme,
     selected: Boolean,
+    cardWidth: androidx.compose.ui.unit.Dp = 132.dp,
     onClick: () -> Unit
 ) {
     val preview = paletteForTheme(theme)
@@ -756,7 +880,7 @@ private fun ThemePreviewSwatchCard(
 
     Column(
         modifier = Modifier
-            .width(132.dp)
+            .width(cardWidth)
             .iosSpringClick(pressedScale = 0.94f, onClick = onClick)
             .clip(shape)
             .background(if (selected) currentPalette.accent.copy(alpha = 0.14f) else currentPalette.elevated.copy(alpha = 0.72f))
@@ -859,6 +983,7 @@ private fun PomodoroIntervalStepperRow(
     accentColor: Color,
     minusTag: String,
     plusTag: String,
+    isCompact: Boolean = false,
     onMinus: () -> Unit,
     onPlus: () -> Unit
 ) {
@@ -866,6 +991,7 @@ private fun PomodoroIntervalStepperRow(
     val rowShape = RoundedCornerShape(12.dp)
     val canDecrement = minutes > minAllowed
     val canIncrement = minutes < maxAllowed
+    val buttonSize = if (isCompact) 36.dp else 40.dp
 
     Row(
         modifier = Modifier
@@ -873,7 +999,10 @@ private fun PomodoroIntervalStepperRow(
             .clip(rowShape)
             .background(palette.surface.copy(alpha = 0.88f))
             .border(1.dp, palette.border.copy(alpha = 0.6f), rowShape)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(
+                horizontal = if (isCompact) 10.dp else 12.dp,
+                vertical = 8.dp
+            ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
@@ -895,7 +1024,7 @@ private fun PomodoroIntervalStepperRow(
         ) {
             Box(
                 modifier = Modifier
-                    .size(34.dp)
+                    .size(buttonSize)
                     .clip(RoundedCornerShape(10.dp))
                     .background(
                         if (canDecrement) palette.elevated else palette.elevated.copy(alpha = 0.4f)
@@ -917,19 +1046,24 @@ private fun PomodoroIntervalStepperRow(
                 )
             }
 
-            Text(
-                text = "${minutes}m",
-                fontFamily = JetBrainsMonoFamily,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold,
-                color = accentColor,
-                maxLines = 1,
-                softWrap = false
-            )
+            Box(
+                modifier = Modifier.widthIn(min = 42.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "${minutes}m",
+                    fontFamily = JetBrainsMonoFamily,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = accentColor,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
 
             Box(
                 modifier = Modifier
-                    .size(34.dp)
+                    .size(buttonSize)
                     .clip(RoundedCornerShape(10.dp))
                     .background(
                         if (canIncrement) palette.elevated else palette.elevated.copy(alpha = 0.4f)

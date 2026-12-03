@@ -92,8 +92,13 @@ class MainActivity : ComponentActivity() {
 
     private val viewModel: FocusViewModel by viewModels()
 
+    @Volatile
+    private var userLeftActivityWhenIdle: Boolean = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        userLeftActivityWhenIdle = false
+        FocusOverlayController.onMainActivityCreated(this)
         if (handleHomeIntentWhenFocusInactive(intent)) {
             return
         }
@@ -156,6 +161,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        userLeftActivityWhenIdle = false
+        FocusOverlayController.onMainActivityCreated(this)
         setIntent(intent)
         if (handleHomeIntentWhenFocusInactive(intent)) {
             return
@@ -192,7 +199,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleHomeIntentWhenFocusInactive(intent: Intent?): Boolean {
-        val isHomeCategory = intent?.hasCategory(Intent.CATEGORY_HOME) == true
+        val isHomeCategory = intent?.hasCategory(Intent.CATEGORY_HOME) == true &&
+            intent.component?.className?.endsWith("FocusHomeLauncherAlias") == true
         val isActive = viewModel.repository.lockStore.isSessionActiveFast()
         if (isHomeCategory && !isActive) {
             PermissionHelper.restoreAndLaunchSystemHomeLauncher(
@@ -205,8 +213,15 @@ class MainActivity : ComponentActivity() {
         return false
     }
 
+    override fun onStart() {
+        super.onStart()
+        userLeftActivityWhenIdle = false
+        FocusOverlayController.onMainActivityResumed(this)
+    }
+
     override fun onResume() {
         super.onResume()
+        userLeftActivityWhenIdle = false
         FocusOverlayController.onMainActivityResumed(this)
         if (!PermissionHelper.isInAllowedAppLaunchGrace(windowMs = 1_200L)) {
             PermissionHelper.setCurrentlyAllowedForegroundPackage(null)
@@ -232,7 +247,6 @@ class MainActivity : ComponentActivity() {
         } else {
             FocusOverlayController.consumePendingOpenStudyBrowserRequest()
         }
-        PermissionHelper.clearExternalNavigationFlag()
         viewModel.onActivityResumedRefresh()
     }
 
@@ -249,9 +263,10 @@ class MainActivity : ComponentActivity() {
         } else if (!hasFocus && viewModel.repository.lockStore.isSessionActiveFast()) {
             // In Android Multi-Resume, MainActivity stays in onResume() when an OEM Floating Bar,
             // Edge Panel, or Pop-up Freeform Window appears on top, but loses window focus immediately.
-            // Do not trigger if the user just tapped an Allowed App on the Focus Home screen.
+            // Do not trigger if the user just tapped an Allowed App or Print/PDF dialog.
             if (PermissionHelper.isInAllowedAppLaunchGrace() ||
-                PermissionHelper.isReturningFromExternalNavigation(windowMs = 4_500L)
+                PermissionHelper.isReturningFromExternalNavigation(windowMs = 4_500L) ||
+                PermissionHelper.getCurrentlyAllowedForegroundPackage() != null
             ) {
                 return
             }
@@ -299,13 +314,15 @@ class MainActivity : ComponentActivity() {
         val store = viewModel.repository.lockStore
         if (!store.isSessionActiveFast()) {
             val isOpeningPermissionSettings =
-                PermissionHelper.isReturningFromExternalNavigation(windowMs = 45_000L)
-            val shouldCloseFromBackground = !isChangingConfigurations && !isOpeningPermissionSettings
+                PermissionHelper.isReturningFromExternalNavigation(windowMs = 60_000L)
+            val shouldCloseFromBackground =
+                userLeftActivityWhenIdle && !isChangingConfigurations && !isOpeningPermissionSettings
             autoCloseBackgroundResourcesAndTask(finishTask = shouldCloseFromBackground)
         }
     }
 
     override fun onDestroy() {
+        FocusOverlayController.onMainActivityDestroyed(this)
         val store = viewModel.repository.lockStore
         if (!store.isSessionActiveFast() && !isChangingConfigurations) {
             autoCloseBackgroundResourcesAndTask(finishTask = false)
@@ -352,8 +369,9 @@ class MainActivity : ComponentActivity() {
                     }
                 }, 140L)
             }
-        } else if (!PermissionHelper.isReturningFromExternalNavigation(windowMs = 45_000L)) {
-            // Focus has ended and user is leaving/closing the app -> auto-close from background
+        } else if (!PermissionHelper.isReturningFromExternalNavigation(windowMs = 60_000L)) {
+            // Focus is inactive and user is leaving/minimizing the app -> mark for clean exit
+            userLeftActivityWhenIdle = true
             autoCloseBackgroundResourcesAndTask(finishTask = true)
         }
     }
@@ -370,10 +388,9 @@ class MainActivity : ComponentActivity() {
         FocusOverlayController.forceRemoveAnchor(appCtx)
         FocusWatchdogReceiver.cancel(appCtx)
         com.example.system.FocusGuardAccessibilityService.activeInstance?.enterDormantMode()
-        FocusMonitorService.stop(appCtx)
+        FocusMonitorService.stop(appCtx, closeTasks = finishTask)
         AppIconCache.trim()
         if (finishTask) {
-            FocusMonitorService.closeBackgroundAppTasks(appCtx)
             if (!isFinishing) {
                 try {
                     finishAndRemoveTask()

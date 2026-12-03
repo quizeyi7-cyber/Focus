@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -93,8 +94,10 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -477,6 +480,10 @@ fun StudyBrowserScreen(
             return
         }
         try {
+            // Authorize Android's system Print Spooler & DocumentsUI so Focus never intercepts the PDF dialog
+            com.example.system.PermissionHelper.markAllowedAppLaunched("com.android.printspooler")
+            com.example.system.PermissionHelper.markExternalNavigation()
+
             val printManager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager
             if (printManager != null) {
                 val cleanTitle = tab.title
@@ -589,7 +596,37 @@ fun StudyBrowserScreen(
                         }
                         return false
                     }
-                    return false
+                    val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+                    val tempWebView = WebView(context)
+                    tempWebView.webViewClient = object : WebViewClient() {
+                        override fun shouldOverrideUrlLoading(
+                            tempView: WebView?,
+                            request: WebResourceRequest?
+                        ): Boolean {
+                            val targetUrl = request?.url?.toString()
+                            if (!targetUrl.isNullOrBlank()) {
+                                when (val verdict = StudyBrowserFilter.evaluateNavigationUrl(targetUrl, isSubResource = false)) {
+                                    is StudyUrlVerdict.Allowed -> {
+                                        val newId = nextTabId++
+                                        val newTab = StudyBrowserTab(id = newId, initialUrl = verdict.normalizedUrl)
+                                        tabs.add(newTab)
+                                        activeTabId = newId
+                                    }
+                                    is StudyUrlVerdict.Blocked -> {
+                                        tab.blockedVerdict = verdict
+                                    }
+                                }
+                            }
+                            try {
+                                tempView?.destroy()
+                            } catch (_: Exception) {
+                            }
+                            return true
+                        }
+                    }
+                    transport.webView = tempWebView
+                    resultMsg.sendToTarget()
+                    return true
                 }
             }
 
@@ -761,13 +798,52 @@ fun StudyBrowserScreen(
         }
     }
 
+    fun selectBrowserTab(target: StudyBrowserTab) {
+        focusManager.clearFocus()
+        isEditingAddress = false
+        activeTabId = target.id
+        target.canGoBack = target.webView?.canGoBack() == true
+        target.canGoForward = target.webView?.canGoForward() == true
+        addressInput = target.displayAddress
+        isTabSwitcherOpen = false
+        isHistorySheetOpen = false
+        isDownloadsSheetOpen = false
+        isOverflowMenuOpen = false
+    }
+
     fun openNewTab(targetUrl: String = StudyBrowserFilter.DEFAULT_HOME_URL) {
+        focusManager.clearFocus()
+        isEditingAddress = false
         val newId = nextTabId++
         val newTab = StudyBrowserTab(id = newId, initialUrl = targetUrl)
         tabs.add(newTab)
         activeTabId = newId
+        addressInput = newTab.displayAddress
         isTabSwitcherOpen = false
+        isHistorySheetOpen = false
+        isDownloadsSheetOpen = false
         isOverflowMenuOpen = false
+    }
+
+    fun closeAllTabsAndReset() {
+        focusManager.clearFocus()
+        isEditingAddress = false
+        tabs.forEach { t ->
+            try {
+                t.webView?.stopLoading()
+                (t.webView?.parent as? ViewGroup)?.removeView(t.webView)
+                t.webView?.destroy()
+            } catch (_: Exception) {
+            }
+            t.webView = null
+        }
+        tabs.clear()
+        val freshId = nextTabId++
+        val freshTab = StudyBrowserTab(id = freshId, initialUrl = StudyBrowserFilter.DEFAULT_HOME_URL)
+        tabs.add(freshTab)
+        activeTabId = freshId
+        addressInput = freshTab.displayAddress
+        isTabSwitcherOpen = false
     }
 
     fun closeTab(tab: StudyBrowserTab) {
@@ -784,13 +860,18 @@ fun StudyBrowserScreen(
             tabs.clear()
             tabs.add(freshTab)
             activeTabId = freshId
+            addressInput = freshTab.displayAddress
             isTabSwitcherOpen = false
         } else {
             val idx = tabs.indexOfFirst { it.id == tab.id }
             tabs.remove(tab)
             if (activeTabId == tab.id) {
                 val nextIdx = idx.coerceAtMost(tabs.lastIndex).coerceAtLeast(0)
-                activeTabId = tabs[nextIdx].id
+                val nextTab = tabs[nextIdx]
+                activeTabId = nextTab.id
+                addressInput = nextTab.displayAddress
+                nextTab.canGoBack = nextTab.webView?.canGoBack() == true
+                nextTab.canGoForward = nextTab.webView?.canGoForward() == true
             }
         }
     }
@@ -852,14 +933,17 @@ fun StudyBrowserScreen(
         modifier = rootModifier,
         contentAlignment = Alignment.TopCenter
     ) {
+        val isCompactScreen = maxWidth < 360.dp
         val isLargeScreen = maxWidth >= 600.dp
+        val toolbarBtnSize = if (isCompactScreen) 36.dp else 40.dp
+        val density = LocalDensity.current
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = if (isLargeScreen) 960.dp else 720.dp)
         ) {
-            // Single-Row Minimal Chrome Top Toolbar
+            // Single-Row Minimal Chrome Top Toolbar (Adaptive for all Android screens)
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 color = palette.surface.copy(alpha = 0.98f),
@@ -869,17 +953,19 @@ fun StudyBrowserScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 54.dp)
-                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                        .padding(horizontal = if (isCompactScreen) 4.dp else 8.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    horizontalArrangement = Arrangement.spacedBy(if (isCompactScreen) 2.dp else 4.dp)
                 ) {
                     // Close Browser -> Return to Focus Timer
                     if (onCloseOverlay != null) {
-                        IconButton(
-                            onClick = onCloseOverlay,
+                        Box(
                             modifier = Modifier
-                                .size(38.dp)
-                                .testTag("close_study_browser_overlay_button")
+                                .size(toolbarBtnSize)
+                                .clip(CircleShape)
+                                .iosSpringClick(onClick = onCloseOverlay)
+                                .testTag("close_study_browser_overlay_button"),
+                            contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
@@ -891,26 +977,28 @@ fun StudyBrowserScreen(
                     }
 
                     // Page Back
-                    IconButton(
-                        onClick = {
-                            if (activeTab.blockedVerdict != null) {
-                                activeTab.blockedVerdict = null
-                            } else if (activeTab.webView?.canGoBack() == true) {
-                                activeTab.webView?.goBack()
-                            }
-                        },
-                        enabled = activeTab.canGoBack || activeTab.blockedVerdict != null,
+                    val canNavigateBack = activeTab.canGoBack || activeTab.blockedVerdict != null
+                    Box(
                         modifier = Modifier
-                            .size(38.dp)
-                            .testTag("study_browser_back_button")
+                            .size(toolbarBtnSize)
+                            .clip(CircleShape)
+                            .iosSpringClick(enabled = canNavigateBack) {
+                                if (activeTab.blockedVerdict != null) {
+                                    activeTab.blockedVerdict = null
+                                } else if (activeTab.webView?.canGoBack() == true) {
+                                    activeTab.webView?.goBack()
+                                }
+                            }
+                            .testTag("study_browser_back_button"),
+                        contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = "Back",
-                            tint = if (activeTab.canGoBack || activeTab.blockedVerdict != null) {
+                            tint = if (canNavigateBack) {
                                 palette.inkPrimary
                             } else {
-                                palette.inkSubtle.copy(alpha = 0.40f)
+                                palette.inkSubtle.copy(alpha = 0.38f)
                             },
                             modifier = Modifier.size(19.dp)
                         )
@@ -918,6 +1006,9 @@ fun StudyBrowserScreen(
 
                     // Chrome-Style Pill Omnibox (Search Google or type URL)
                     val isShowingUrl = addressInput.startsWith("https://", ignoreCase = true)
+                    val omniboxFontSize = with(density) {
+                        if (fontScale > 1.15f) 13.dp.toSp() else 13.5.sp
+                    }
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -929,7 +1020,7 @@ fun StudyBrowserScreen(
                                 color = if (isEditingAddress) palette.accent else palette.border.copy(alpha = 0.65f),
                                 shape = RoundedCornerShape(999.dp)
                             )
-                            .padding(start = 12.dp, end = 6.dp),
+                            .padding(start = 11.dp, end = 5.dp),
                         contentAlignment = Alignment.CenterStart
                     ) {
                         Row(
@@ -946,7 +1037,7 @@ fun StudyBrowserScreen(
                                 tint = if (isShowingUrl && !isEditingAddress) palette.emerald else palette.inkSecondary,
                                 modifier = Modifier.size(15.dp)
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
+                            Spacer(modifier = Modifier.width(7.dp))
                             Box(
                                 modifier = Modifier.weight(1f),
                                 contentAlignment = Alignment.CenterStart
@@ -955,9 +1046,10 @@ fun StudyBrowserScreen(
                                     Text(
                                         text = "Search Google or type URL",
                                         style = MaterialTheme.typography.bodyMedium,
-                                        fontSize = 13.5.sp,
+                                        fontSize = omniboxFontSize,
                                         color = palette.inkSubtle,
                                         maxLines = 1,
+                                        softWrap = false,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
@@ -967,7 +1059,7 @@ fun StudyBrowserScreen(
                                     singleLine = true,
                                     textStyle = TextStyle(
                                         color = palette.inkPrimary,
-                                        fontSize = 13.5.sp,
+                                        fontSize = omniboxFontSize,
                                         fontWeight = FontWeight.Normal
                                     ),
                                     cursorBrush = SolidColor(palette.accent),
@@ -1032,48 +1124,92 @@ fun StudyBrowserScreen(
                         }
                     }
 
-                    // Chrome-Style Tab Counter Badge [N]
+                    // Quick + New Tab Button
                     Box(
                         modifier = Modifier
-                            .size(38.dp)
+                            .size(toolbarBtnSize)
+                            .clip(CircleShape)
+                            .iosSpringClick {
+                                openNewTab(StudyBrowserFilter.DEFAULT_HOME_URL)
+                            }
+                            .testTag("study_browser_quick_new_tab_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = "New Study Tab",
+                            tint = palette.inkPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    // Chrome-Style Tab Counter Badge [N] — Density-locked so it renders crisply on ALL screen sizes & font scales
+                    val tabCountDisplay = if (tabs.size > 99) "99+" else tabs.size.toString()
+                    val tabBadgeFontSize = with(density) {
+                        when {
+                            tabCountDisplay.length >= 3 -> 8.5.dp.toSp()
+                            tabCountDisplay.length == 2 -> 9.5.dp.toSp()
+                            else -> 11.dp.toSp()
+                        }
+                    }
+                    val tabBadgeLineHeight = with(density) { 11.dp.toSp() }
+                    Box(
+                        modifier = Modifier
+                            .size(toolbarBtnSize)
                             .clip(CircleShape)
                             .iosSpringClick {
                                 focusManager.clearFocus()
                                 isTabSwitcherOpen = !isTabSwitcherOpen
                                 isHistorySheetOpen = false
                                 isDownloadsSheetOpen = false
+                                isOverflowMenuOpen = false
                             }
                             .testTag("study_browser_tabs_button"),
                         contentAlignment = Alignment.Center
                     ) {
+                        val badgeShape = RoundedCornerShape(6.dp)
+                        val badgeTint = if (isTabSwitcherOpen) palette.accent else palette.inkPrimary
                         Box(
                             modifier = Modifier
-                                .size(21.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .border(1.8.dp, palette.inkPrimary, RoundedCornerShape(6.dp)),
+                                .defaultMinSize(minWidth = 22.dp, minHeight = 22.dp)
+                                .clip(badgeShape)
+                                .background(
+                                    if (isTabSwitcherOpen) palette.accent.copy(alpha = 0.16f)
+                                    else palette.elevated.copy(alpha = 0.55f)
+                                )
+                                .border(1.75.dp, badgeTint, badgeShape)
+                                .padding(horizontal = 3.dp, vertical = 1.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = tabs.size.coerceAtMost(99).toString(),
-                                fontFamily = JetBrainsMonoFamily,
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = palette.inkPrimary,
-                                maxLines = 1
+                                text = tabCountDisplay,
+                                style = TextStyle(
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontSize = tabBadgeFontSize,
+                                    lineHeight = tabBadgeLineHeight,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = badgeTint,
+                                    textAlign = TextAlign.Center,
+                                    platformStyle = PlatformTextStyle(includeFontPadding = false)
+                                ),
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
 
                     // Chrome 3-Dot Overflow Menu (⋮)
                     Box {
-                        IconButton(
-                            onClick = {
-                                focusManager.clearFocus()
-                                isOverflowMenuOpen = true
-                            },
+                        Box(
                             modifier = Modifier
-                                .size(38.dp)
-                                .testTag("study_browser_menu_button")
+                                .size(toolbarBtnSize)
+                                .clip(CircleShape)
+                                .iosSpringClick {
+                                    focusManager.clearFocus()
+                                    isOverflowMenuOpen = true
+                                }
+                                .testTag("study_browser_menu_button"),
+                            contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.MoreVert,
@@ -1364,6 +1500,8 @@ fun StudyBrowserScreen(
                             targetWebView.visibility = desiredVisibility
                         }
                         if (container.childCount != 1 || container.getChildAt(0) !== targetWebView) {
+                            val previousWebView = (container.getChildAt(0) as? WebView)
+                            previousWebView?.onPause()
                             container.removeAllViews()
                             (targetWebView.parent as? ViewGroup)?.removeView(targetWebView)
                             container.addView(
@@ -1373,6 +1511,9 @@ fun StudyBrowserScreen(
                                     ViewGroup.LayoutParams.MATCH_PARENT
                                 )
                             )
+                            targetWebView.onResume()
+                            activeTab.canGoBack = targetWebView.canGoBack()
+                            activeTab.canGoForward = targetWebView.canGoForward()
                         }
                     }
                 )
@@ -1391,11 +1532,9 @@ fun StudyBrowserScreen(
                     StudyBrowserTabSwitcherOverlay(
                         tabs = tabs,
                         activeTabId = activeTab.id,
-                        onSelectTab = { selected ->
-                            activeTabId = selected.id
-                            isTabSwitcherOpen = false
-                        },
+                        onSelectTab = { selected -> selectBrowserTab(selected) },
                         onCloseTab = { target -> closeTab(target) },
+                        onCloseAllTabs = { closeAllTabsAndReset() },
                         onNewTab = { openNewTab(StudyBrowserFilter.DEFAULT_HOME_URL) },
                         onDismiss = { isTabSwitcherOpen = false }
                     )
@@ -1423,48 +1562,62 @@ fun StudyBrowserScreen(
                         downloadEntries = downloadEntries,
                         onOpenDownload = { entry ->
                             isDownloadsSheetOpen = false
-                            var openedInSystemViewer = false
-                            try {
-                                val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
-                                val fileUri = if (entry.downloadId > 0L && dm != null) {
-                                    dm.getUriForDownloadedFile(entry.downloadId)
-                                } else {
-                                    null
-                                }
-                                if (fileUri != null) {
-                                    val resolvedMime = dm?.getMimeTypeForDownloadedFile(entry.downloadId)
-                                        ?.takeIf { it.isNotBlank() }
-                                        ?: entry.mimeType.takeIf { it.isNotBlank() }
-                                        ?: "*/*"
-                                    val openIntent = Intent(Intent.ACTION_VIEW).apply {
-                                        setDataAndType(fileUri, resolvedMime)
-                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                    }
-                                    if (openIntent.resolveActivity(context.packageManager) != null) {
-                                        com.example.system.PermissionHelper.markExternalNavigation()
-                                        context.startActivity(openIntent)
-                                        openedInSystemViewer = true
-                                    }
-                                }
-                            } catch (_: Exception) {
-                            }
+                            val targetUrl = entry.url.trim()
+                            val isHttpUrl = targetUrl.startsWith("https://", ignoreCase = true) ||
+                                targetUrl.startsWith("http://", ignoreCase = true)
 
-                            if (!openedInSystemViewer) {
-                                val targetUrl = entry.url.trim()
-                                if (targetUrl.startsWith("https://", ignoreCase = true) ||
-                                    targetUrl.startsWith("http://", ignoreCase = true)
-                                ) {
-                                    val isPdfOrDoc = entry.fileName.endsWith(".pdf", ignoreCase = true) ||
-                                        targetUrl.endsWith(".pdf", ignoreCase = true) ||
-                                        entry.mimeType.contains("pdf", ignoreCase = true)
-                                    val viewerUrl = if (isPdfOrDoc && !targetUrl.contains("docs.google.com/gview")) {
-                                        "https://docs.google.com/gview?embedded=true&url=" +
-                                            java.net.URLEncoder.encode(targetUrl, "UTF-8")
-                                    } else {
-                                        targetUrl
-                                    }
-                                    navigateToInput(viewerUrl, activeTab)
+                            if (isHttpUrl) {
+                                // Open directly inside the Study Browser page (never blocked by Focus Shield)
+                                val lowerFile = entry.fileName.lowercase(Locale.US)
+                                val lowerUrl = targetUrl.lowercase(Locale.US)
+                                val lowerMime = entry.mimeType.lowercase(Locale.US)
+                                val isPdfOrDoc = lowerFile.endsWith(".pdf") ||
+                                    lowerFile.endsWith(".doc") ||
+                                    lowerFile.endsWith(".docx") ||
+                                    lowerFile.endsWith(".ppt") ||
+                                    lowerFile.endsWith(".pptx") ||
+                                    lowerUrl.endsWith(".pdf") ||
+                                    lowerMime.contains("pdf") ||
+                                    lowerMime.contains("msword") ||
+                                    lowerMime.contains("officedocument")
+                                val viewerUrl = if (isPdfOrDoc && !targetUrl.contains("docs.google.com/gview")) {
+                                    "https://docs.google.com/gview?embedded=true&url=" +
+                                        java.net.URLEncoder.encode(targetUrl, "UTF-8")
                                 } else {
+                                    targetUrl
+                                }
+                                navigateToInput(viewerUrl, activeTab)
+                                showStatusMessage("Opened ${entry.fileName} in Study Browser")
+                            } else {
+                                var openedInSystemViewer = false
+                                try {
+                                    val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
+                                    val fileUri = if (entry.downloadId > 0L && dm != null) {
+                                        dm.getUriForDownloadedFile(entry.downloadId)
+                                    } else {
+                                        null
+                                    }
+                                    if (fileUri != null) {
+                                        val resolvedMime = dm?.getMimeTypeForDownloadedFile(entry.downloadId)
+                                            ?.takeIf { it.isNotBlank() }
+                                            ?: entry.mimeType.takeIf { it.isNotBlank() }
+                                            ?: "*/*"
+                                        val openIntent = Intent(Intent.ACTION_VIEW).apply {
+                                            setDataAndType(fileUri, resolvedMime)
+                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                        val resolvedActivity = openIntent.resolveActivity(context.packageManager)
+                                        if (resolvedActivity != null) {
+                                            com.example.system.PermissionHelper.markAllowedAppLaunched(resolvedActivity.packageName)
+                                            com.example.system.PermissionHelper.markExternalNavigation()
+                                            context.startActivity(openIntent)
+                                            openedInSystemViewer = true
+                                        }
+                                    }
+                                } catch (_: Exception) {
+                                }
+
+                                if (!openedInSystemViewer) {
                                     showStatusMessage("Saved in Downloads: ${entry.fileName}")
                                 }
                             }
@@ -1474,6 +1627,8 @@ fun StudyBrowserScreen(
                                 val intent = Intent(DownloadManager.ACTION_VIEW_DOWNLOADS).apply {
                                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                 }
+                                com.example.system.PermissionHelper.markAllowedAppLaunched("com.android.documentsui")
+                                com.example.system.PermissionHelper.markAllowedAppLaunched("com.google.android.documentsui")
                                 com.example.system.PermissionHelper.markExternalNavigation()
                                 context.startActivity(intent)
                             } catch (_: Exception) {
@@ -1795,12 +1950,14 @@ private fun StudyBrowserTabSwitcherOverlay(
     activeTabId: Int,
     onSelectTab: (StudyBrowserTab) -> Unit,
     onCloseTab: (StudyBrowserTab) -> Unit,
+    onCloseAllTabs: () -> Unit,
     onNewTab: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val palette = LocalFocusPalette.current
+    val density = LocalDensity.current
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(palette.canvas.copy(alpha = 0.98f))
@@ -1809,14 +1966,17 @@ private fun StudyBrowserTabSwitcherOverlay(
                 indication = null,
                 onClick = {}
             )
-            .padding(16.dp)
             .testTag("study_browser_tab_switcher"),
         contentAlignment = Alignment.TopCenter
     ) {
+        val isCompactScreen = maxWidth < 360.dp
+        val outerPadding = if (isCompactScreen) 12.dp else 16.dp
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 540.dp),
+                .widthIn(max = 580.dp)
+                .padding(outerPadding),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
@@ -1824,16 +1984,73 @@ private fun StudyBrowserTabSwitcherOverlay(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = "Study Tabs (${tabs.size})",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = palette.inkPrimary
-                )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
+                    Text(
+                        text = "Study Tabs",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.inkPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(palette.accent.copy(alpha = 0.16f))
+                            .border(1.dp, palette.accent.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        val badgeFontSize = with(density) { 11.dp.toSp() }
+                        Text(
+                            text = tabs.size.toString(),
+                            fontFamily = JetBrainsMonoFamily,
+                            fontSize = badgeFontSize,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = palette.accent,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (tabs.size > 1) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(palette.coralContainer.copy(alpha = 0.65f))
+                                .border(1.dp, palette.coral.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
+                                .iosSpringClick(onClick = onCloseAllTabs)
+                                .padding(horizontal = 10.dp, vertical = 7.dp)
+                                .testTag("study_browser_close_all_tabs_button"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteSweep,
+                                contentDescription = "Reset All Tabs",
+                                tint = palette.coral,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = if (isCompactScreen) "Reset" else "Close All",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.coral,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
@@ -1843,7 +2060,7 @@ private fun StudyBrowserTabSwitcherOverlay(
                             .padding(horizontal = 12.dp, vertical = 7.dp)
                             .testTag("study_browser_new_tab_button"),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Add,
@@ -1855,7 +2072,9 @@ private fun StudyBrowserTabSwitcherOverlay(
                             text = "New Tab",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
-                            color = palette.accent
+                            color = palette.accent,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
 
@@ -1876,12 +2095,14 @@ private fun StudyBrowserTabSwitcherOverlay(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(tabs, key = { it.id }) { tab ->
+                items(tabs.size, key = { index -> tabs[index].id }) { index ->
+                    val tab = tabs[index]
                     val isSelected = tab.id == activeTabId
                     GlassObsidianCard(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .iosSpringClick { onSelectTab(tab) },
+                            .iosSpringClick { onSelectTab(tab) }
+                            .testTag("study_browser_tab_card_${tab.id}"),
                         cornerRadius = 18.dp,
                         accentBorderColor = if (isSelected) palette.accent else null
                     ) {
@@ -1892,43 +2113,137 @@ private fun StudyBrowserTabSwitcherOverlay(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Column(
+                            Row(
                                 modifier = Modifier
                                     .weight(1f)
                                     .padding(end = 10.dp),
-                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Text(
-                                    text = tab.title.ifBlank { "Google Study" },
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isSelected) palette.accent else palette.inkPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = tab.displayAddress.ifBlank { "google.com (SafeSearch)" },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = palette.inkSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(
+                                            if (isSelected) {
+                                                palette.accent.copy(alpha = 0.22f)
+                                            } else {
+                                                palette.elevated.copy(alpha = 0.85f)
+                                            }
+                                        )
+                                        .border(
+                                            1.dp,
+                                            if (isSelected) palette.accent.copy(alpha = 0.7f) else palette.border.copy(alpha = 0.6f),
+                                            RoundedCornerShape(10.dp)
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    val indexFontSize = with(density) { 11.dp.toSp() }
+                                    Text(
+                                        text = "#${index + 1}",
+                                        fontFamily = JetBrainsMonoFamily,
+                                        fontSize = indexFontSize,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = if (isSelected) palette.accent else palette.inkSecondary,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = tab.title.ifBlank { "Google Study" },
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isSelected) palette.accent else palette.inkPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                        if (isSelected) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(palette.emeraldContainer.copy(alpha = 0.75f))
+                                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                            ) {
+                                                Text(
+                                                    text = "ACTIVE",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontSize = 9.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = palette.emerald,
+                                                    maxLines = 1,
+                                                    softWrap = false
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Text(
+                                        text = tab.displayAddress.ifBlank { "google.com (SafeSearch)" },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = palette.inkSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
 
-                            IconButton(
-                                onClick = { onCloseTab(tab) },
-                                modifier = Modifier.size(34.dp)
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(palette.elevated.copy(alpha = 0.85f))
+                                    .border(1.dp, palette.border.copy(alpha = 0.55f), CircleShape)
+                                    .iosSpringClick { onCloseTab(tab) }
+                                    .testTag("study_browser_close_tab_${tab.id}"),
+                                contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Close,
                                     contentDescription = "Close tab",
                                     tint = palette.inkSecondary,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
                         }
                     }
                 }
+            }
+
+            // Bottom quick action bar for effortless one-handed tab creation on tall screens
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(palette.accent.copy(alpha = 0.16f))
+                    .border(1.dp, palette.accent.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
+                    .iosSpringClick(onClick = onNewTab)
+                    .padding(vertical = 12.dp, horizontal = 16.dp)
+                    .testTag("study_browser_bottom_new_tab_button"),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = null,
+                    tint = palette.accent,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Open New Study Tab",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.accent
+                )
             }
         }
     }

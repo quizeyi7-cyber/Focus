@@ -637,8 +637,32 @@ class FocusLockStore(context: Context) {
             "com.samsung.android.honeyboard",
             "com.android.permissioncontroller",
             "com.google.android.permissioncontroller",
+            "com.android.printspooler",
+            "com.android.bips",
+            "com.google.android.printservice.recommendation",
+            "com.android.printservice.recommendation",
+            "com.android.documentsui",
+            "com.google.android.documentsui",
+            "com.android.externalstorage",
+            "com.android.providers.downloads.ui",
+            "com.android.providers.downloads",
             "android"
         )
+
+        fun isPrintOrDocumentSystemPackage(pkg: String): Boolean {
+            if (pkg.isBlank()) return false
+            val lower = pkg.lowercase()
+            return lower == "com.android.printspooler" ||
+                lower == "com.android.bips" ||
+                lower.contains("printspooler") ||
+                lower.contains("printservice") ||
+                lower.contains("printplugin") ||
+                lower == "com.android.documentsui" ||
+                lower == "com.google.android.documentsui" ||
+                lower.endsWith(".documentsui") ||
+                lower == "com.android.providers.downloads.ui" ||
+                lower == "com.android.externalstorage"
+        }
 
         fun shouldBlockPackageStatic(
             lockStore: FocusLockStore,
@@ -744,6 +768,7 @@ class FocusLockStore(context: Context) {
         fun isCoreSystemUiOrEssential(pkg: String): Boolean {
             if (isFloatingBarOrMultiWindowPackage(pkg)) return false
             if (isCallOrKeyboardPackage(pkg)) return true
+            if (isPrintOrDocumentSystemPackage(pkg)) return true
             return ESSENTIAL_SYSTEM_PACKAGES.contains(pkg)
         }
 

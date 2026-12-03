@@ -836,34 +836,11 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
                                 lastCompletedMinutes = completedMin
                             )
                         }
-                        // Atomic fallback: guarantees session logging, completion notification & auto-killing background service/tasks
                         viewModelScope.launch(Dispatchers.IO) {
-                            PermissionHelper.setFocusHomeLauncherEnabled(appContext, enabled = false)
-                            if (repository.lockStore.claimSessionCompletion(previousSession.startWallMs)) {
-                                repository.logSession(
-                                    FocusSessionLog(
-                                        taskTitle = previousSession.activeTaskTitle,
-                                        plannedDurationMinutes = completedMin,
-                                        actualDurationMinutes = completedMin,
-                                        completedNaturally = true,
-                                        blockedAppAttempts = previousSession.blockedAppAttempts,
-                                        blockedNotifications = previousSession.blockedNotifications,
-                                        startedAt = previousSession.startWallMs,
-                                        endedAt = System.currentTimeMillis()
-                                    )
-                                )
-                                if (previousSession.activeTaskId > 0L) {
-                                    repository.incrementTaskPomodoro(previousSession.activeTaskId)
-                                }
-                                FocusMonitorService.notifySessionCompletedNaturally(
-                                    appContext,
-                                    previousSession.activeTaskTitle,
-                                    completedMin
-                                )
-                            }
-                            FocusWatchdogReceiver.cancel(appContext)
-                            FocusMonitorService.turnOffDoNotDisturb(appContext)
-                            FocusMonitorService.stop(appContext)
+                            FocusMonitorService.finishCompletedSessionAndExit(
+                                context = appContext,
+                                snapshot = previousSession
+                            )
                         }
                     } else {
                         _uiState.update {
@@ -875,10 +852,7 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
                             )
                         }
                         viewModelScope.launch(Dispatchers.IO) {
-                            PermissionHelper.setFocusHomeLauncherEnabled(appContext, enabled = false)
-                            FocusWatchdogReceiver.cancel(appContext)
-                            FocusMonitorService.turnOffDoNotDisturb(appContext)
-                            FocusMonitorService.stop(appContext)
+                            FocusMonitorService.stopIfInactive(appContext)
                         }
                     }
                     break
