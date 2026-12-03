@@ -458,6 +458,7 @@ private fun FocusAppRoot(
             totalHealthyTrees = totalHealthyTrees,
             totalFocusHoursText = totalFocusHoursText,
             dailyStreakDays = maxOf(1, todaySessions),
+            recentSessions = recentSessions,
             isStudyBrowserOpen = uiState.isActiveFocusBrowserOpen,
             studyBrowserInitialUrl = uiState.studyBrowserInitialUrl,
             onOpenStudyBrowser = { viewModel.openStudyBrowser() },

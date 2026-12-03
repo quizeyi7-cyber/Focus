@@ -400,12 +400,13 @@ fun FocusSanctuaryScreen(
                         }
                     }
 
-                    // Centerpiece Optimized 3D Living Focus Tree Preview (Tap to sway canopy & shower leaves)
-                    var treeTapGeneration by remember { androidx.compose.runtime.mutableIntStateOf(0) }
-                    LaunchedEffect(treeTapGeneration) {
-                        if (treeTapGeneration > 0) {
-                            kotlinx.coroutines.delay(2200L)
-                            treeTapGeneration = 0
+                    // Centerpiece Optimized 3D Living Focus Tree Preview (Tap to sway, >5 taps to fall & regrow, Long-press for birds & falling fruits)
+                    var treeReactionGeneration by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+                    var treeReactionMessage by remember { mutableStateOf("") }
+                    LaunchedEffect(treeReactionGeneration) {
+                        if (treeReactionGeneration > 0) {
+                            kotlinx.coroutines.delay(2400L)
+                            treeReactionGeneration = 0
                         }
                     }
                     LivingFocusTreeDial(
@@ -417,13 +418,28 @@ fun FocusSanctuaryScreen(
                         species = uiState.selectedTreeSpecies,
                         animateAmbience = false,
                         interactiveRing = false,
+                        allowFiveTapTimberCycle = true,
                         onTreeTapped = {
                             focusManager.clearFocus()
-                            treeTapGeneration++
+                            treeReactionMessage =
+                                "${uiState.selectedTreeSpecies.displayName} • Tap >5x to regrow or hold for birds & fruits"
+                            treeReactionGeneration++
+                        },
+                        onTreeTimberRebirth = {
+                            focusManager.clearFocus()
+                            treeReactionMessage =
+                                "Timber! Fresh ${uiState.selectedTreeSpecies.displayName} sprouting from golden seed"
+                            treeReactionGeneration++
+                        },
+                        onTreeLongPressed = {
+                            focusManager.clearFocus()
+                            treeReactionMessage =
+                                "Songbirds soaring & ripe sanctuary fruits falling!"
+                            treeReactionGeneration++
                         }
                     )
                     AnimatedVisibility(
-                        visible = treeTapGeneration > 0,
+                        visible = treeReactionGeneration > 0 && treeReactionMessage.isNotBlank(),
                         enter = expandVertically() + fadeIn(),
                         exit = shrinkVertically() + fadeOut()
                     ) {
@@ -433,7 +449,7 @@ fun FocusSanctuaryScreen(
                             border = BorderStroke(1.dp, uiState.selectedTreeSpecies.badgeAccent.copy(alpha = 0.50f))
                         ) {
                             Text(
-                                text = "${uiState.selectedTreeSpecies.displayName} • Canopy rustling in sanctuary breeze",
+                                text = treeReactionMessage,
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = uiState.selectedTreeSpecies.badgeAccent,

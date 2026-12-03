@@ -73,16 +73,32 @@ import com.example.data.InstalledAppInfo
 import com.example.data.StudyTask
 import com.example.system.FocusMonitorService
 import com.example.system.PermissionHelper
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
+import com.example.data.FocusSessionLog
 import com.example.ui.components.FocusAtmosphereBackground
 import com.example.ui.components.FocusTreeSpecies
+import com.example.ui.components.ForestAnimalType
+import com.example.ui.components.ForestEcosystemSnapshot
 import com.example.ui.components.GlassObsidianCard
+import com.example.ui.components.InteractiveForest3DViewport
 import com.example.ui.components.LivingFocusTreeDial
 import com.example.ui.components.TreeGrowthStage
+import com.example.ui.components.computeForestEcosystemSnapshot
 import com.example.ui.components.iosSpringClick
 import com.example.ui.components.treeStageForElapsedFraction
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalFocusPalette
 import com.example.viewmodel.PomodoroPhaseInfo
+import kotlin.math.abs
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -100,7 +116,8 @@ fun ActiveFocusScreen(
     onOpenEmergencyUnlock: () -> Unit = {},
     totalHealthyTrees: Int = 0,
     totalFocusHoursText: String = "0.0h",
-    dailyStreakDays: Int = 1
+    dailyStreakDays: Int = 1,
+    recentSessions: List<FocusSessionLog> = emptyList()
 ) {
     // Strictly prevent exiting active focus lock with system Back gesture/button
     BackHandler(enabled = !isStudyBrowserOpen) {
@@ -338,28 +355,156 @@ fun ActiveFocusScreen(
                             textAlign = TextAlign.Center
                         )
 
-                        Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
 
-                        // 1. Centerpiece 3D Living Focus Tree inside Glowing Progress Ring (Tap to sway & drop leaves)
+                        // 1. Centerpiece 3D Living Focus Tree OR Swipe-to-Reveal 3D Forest Land
+                        val haptics = LocalHapticFeedback.current
+                        var show3DForestInFocus by remember { mutableStateOf(false) }
                         var activeTreeTapGeneration by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+                        var activeTreeReactionText by remember { mutableStateOf("") }
                         LaunchedEffect(activeTreeTapGeneration) {
                             if (activeTreeTapGeneration > 0) {
-                                kotlinx.coroutines.delay(2200L)
+                                kotlinx.coroutines.delay(2400L)
                                 activeTreeTapGeneration = 0
                             }
                         }
-                        LivingFocusTreeDial(
-                            elapsedFraction = elapsedFraction,
-                            ringProgress = ringProgress,
-                            isBreak = isBreak,
-                            cycleNumber = pomodoroPhase?.cycleNumber ?: 1,
-                            dialSize = dialDiameter,
-                            species = selectedTreeSpecies,
-                            onTreeTapped = {
-                                activeTreeTapGeneration++
+
+                        val activeForestEcosystem = remember(recentSessions, totalHealthyTrees) {
+                            val baseSnap = computeForestEcosystemSnapshot(
+                                sessions = recentSessions,
+                                todayMinutes = 25,
+                                todaySessions = maxOf(1, totalHealthyTrees)
+                            )
+                            val displayTrees = maxOf(1, baseSnap.healthyTrees)
+                            baseSnap.copy(
+                                healthyTrees = displayTrees,
+                                unlockedAnimals = ForestAnimalType.entries.filter { displayTrees >= it.requiredTrees }
+                            )
+                        }
+
+                        // Compact Pill Switcher: "3D Tree" <-> "3D Forest (Swipe)"
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(palette.surface.copy(alpha = 0.85f))
+                                .border(1.dp, palette.border.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                                .padding(3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            listOf(false to "3D Tree", true to "3D Forest").forEach { (isForestMode, label) ->
+                                val selected = show3DForestInFocus == isForestMode
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(11.dp))
+                                        .background(
+                                            if (selected) palette.emerald.copy(alpha = 0.24f)
+                                            else Color.Transparent
+                                        )
+                                        .border(
+                                            width = if (selected) 1.dp else 0.dp,
+                                            color = if (selected) palette.emerald.copy(alpha = 0.65f) else Color.Transparent,
+                                            shape = RoundedCornerShape(11.dp)
+                                        )
+                                        .iosSpringClick {
+                                            if (show3DForestInFocus != isForestMode) {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                show3DForestInFocus = isForestMode
+                                            }
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 5.dp)
+                                        .testTag(if (isForestMode) "active_focus_3d_forest_toggle" else "active_focus_3d_tree_toggle"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) palette.emerald else palette.inkSecondary
+                                    )
+                                }
                             }
-                        )
-                        if (activeTreeTapGeneration > 0) {
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        AnimatedContent(
+                            targetState = show3DForestInFocus,
+                            transitionSpec = {
+                                val dir = if (targetState) 1 else -1
+                                (slideInHorizontally { w -> (w * 0.18f * dir).toInt() } + fadeIn())
+                                    .togetherWith(slideOutHorizontally { w -> (-w * 0.18f * dir).toInt() } + fadeOut())
+                            },
+                            label = "active_focus_tree_forest_swipe"
+                        ) { isForestView ->
+                            if (isForestView) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    InteractiveForest3DViewport(
+                                        ecosystem = activeForestEcosystem,
+                                        primarySpecies = selectedTreeSpecies,
+                                        viewportHeight = maxOf(216.dp, dialDiameter)
+                                    )
+                                    Text(
+                                        text = "Drag to rotate 360° • Pinch or tap +/- to zoom • Tap 3D Tree to return",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = palette.inkSecondary,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            } else {
+                                // Swipe horizontally across the 3D Tree area to reveal the 3D Forest Land!
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .pointerInput(Unit) {
+                                            var dragSumX = 0f
+                                            detectHorizontalDragGestures(
+                                                onDragStart = { dragSumX = 0f },
+                                                onHorizontalDrag = { change, dragAmount ->
+                                                    dragSumX += dragAmount
+                                                    if (abs(dragSumX) > 42.dp.toPx()) {
+                                                        change.consume()
+                                                        dragSumX = 0f
+                                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                        show3DForestInFocus = true
+                                                    }
+                                                }
+                                            )
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    LivingFocusTreeDial(
+                                        elapsedFraction = elapsedFraction,
+                                        ringProgress = ringProgress,
+                                        isBreak = isBreak,
+                                        cycleNumber = pomodoroPhase?.cycleNumber ?: 1,
+                                        dialSize = dialDiameter,
+                                        species = selectedTreeSpecies,
+                                        onTreeTapped = {
+                                            activeTreeReactionText = if (isBreak) {
+                                                "Moonlit fireflies dancing • Swipe tree for 3D Forest"
+                                            } else {
+                                                "${selectedTreeSpecies.displayName} • Hold for birds & fruits or swipe for 3D Forest"
+                                            }
+                                            activeTreeTapGeneration++
+                                        },
+                                        onTreeLongPressed = {
+                                            activeTreeReactionText =
+                                                "Songbirds soaring & ripe sanctuary fruits falling!"
+                                            activeTreeTapGeneration++
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
+                        if (activeTreeTapGeneration > 0 && !show3DForestInFocus && activeTreeReactionText.isNotBlank()) {
                             Spacer(modifier = Modifier.height(6.dp))
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
@@ -367,11 +512,7 @@ fun ActiveFocusScreen(
                                 border = BorderStroke(1.dp, selectedTreeSpecies.badgeAccent.copy(alpha = 0.50f))
                             ) {
                                 Text(
-                                    text = if (isBreak) {
-                                        "Moonlit fireflies dancing across your sanctuary"
-                                    } else {
-                                        "${selectedTreeSpecies.displayName} • Growing stronger with your focus"
-                                    },
+                                    text = activeTreeReactionText,
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = selectedTreeSpecies.badgeAccent,

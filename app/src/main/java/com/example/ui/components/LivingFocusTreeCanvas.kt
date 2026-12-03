@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -341,34 +342,80 @@ fun LivingFocusTreeDial(
     species: FocusTreeSpecies = FocusTreeSpecies.EMERALD_OAK,
     @Suppress("UNUSED_PARAMETER") animateAmbience: Boolean = false,
     interactiveRing: Boolean = false,
+    allowFiveTapTimberCycle: Boolean = false,
     onRingDurationMinutesChanged: ((Int) -> Unit)? = null,
     onRingDragStateChanged: ((Boolean) -> Unit)? = null,
-    onTreeTapped: (() -> Unit)? = null
+    onTreeTapped: (() -> Unit)? = null,
+    onTreeTimberRebirth: (() -> Unit)? = null,
+    onTreeLongPressed: (() -> Unit)? = null
 ) {
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val currentOnDurationChanged by rememberUpdatedState(onRingDurationMinutesChanged)
     val currentOnDragStateChanged by rememberUpdatedState(onRingDragStateChanged)
     val currentOnTreeTapped by rememberUpdatedState(onTreeTapped)
+    val currentOnTreeTimberRebirth by rememberUpdatedState(onTreeTimberRebirth)
+    val currentOnTreeLongPressed by rememberUpdatedState(onTreeLongPressed)
     val isDraggingRingState = remember { mutableStateOf(false) }
     val lastSnappedMinutes = remember { mutableIntStateOf(-1) }
+    val consecutiveTapCount = remember { mutableIntStateOf(0) }
     val tapBurstAnim = remember { Animatable(0f) }
+    val timberRebirthAnim = remember { Animatable(0f) }
+    val longPressHarvestAnim = remember { Animatable(0f) }
     val scratch = remember { TreeDrawScratch() }
 
-    val triggerTreeTapReaction: () -> Unit = remember(haptics, scope) {
+    val triggerTreeTapReaction: () -> Unit = remember(haptics, scope, allowFiveTapTimberCycle) {
+        {
+            val newCount = consecutiveTapCount.intValue + 1
+            if (allowFiveTapTimberCycle && newCount > 5) {
+                // Tapped more than 5 times on Main Focus page -> Tree falls & a fresh tree regrows!
+                consecutiveTapCount.intValue = 0
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                currentOnTreeTimberRebirth?.invoke()
+                scope.launch {
+                    timberRebirthAnim.snapTo(0.01f)
+                    timberRebirthAnim.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(
+                            durationMillis = 1950,
+                            easing = FastOutSlowInEasing
+                        )
+                    )
+                    timberRebirthAnim.snapTo(0f)
+                }
+            } else {
+                consecutiveTapCount.intValue = newCount
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                currentOnTreeTapped?.invoke()
+                scope.launch {
+                    tapBurstAnim.snapTo(0.01f)
+                    tapBurstAnim.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(
+                            durationMillis = 920,
+                            easing = FastOutSlowInEasing
+                        )
+                    )
+                    tapBurstAnim.snapTo(0f)
+                }
+            }
+        }
+    }
+
+    val triggerTreeLongPressHarvest: () -> Unit = remember(haptics, scope) {
         {
             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-            currentOnTreeTapped?.invoke()
+            currentOnTreeLongPressed?.invoke()
             scope.launch {
-                tapBurstAnim.snapTo(0.01f)
-                tapBurstAnim.animateTo(
+                longPressHarvestAnim.snapTo(0.01f)
+                longPressHarvestAnim.animateTo(
                     targetValue = 1f,
                     animationSpec = tween(
-                        durationMillis = 920,
+                        durationMillis = 1650,
                         easing = FastOutSlowInEasing
                     )
                 )
-                tapBurstAnim.snapTo(0f)
+                longPressHarvestAnim.snapTo(0f)
             }
         }
     }
@@ -449,10 +496,15 @@ fun LivingFocusTreeDial(
             }
         }
     } else {
-        Modifier.pointerInput(Unit) {
-            detectTapGestures {
-                triggerTreeTapReaction()
-            }
+        Modifier.pointerInput(allowFiveTapTimberCycle) {
+            detectTapGestures(
+                onTap = {
+                    triggerTreeTapReaction()
+                },
+                onLongPress = {
+                    triggerTreeLongPressHarvest()
+                }
+            )
         }
     }
 
@@ -461,8 +513,10 @@ fun LivingFocusTreeDial(
             .size(dialSize)
             .graphicsLayer {
                 val tapP = tapBurstAnim.value
-                if (tapP > 0f) {
-                    val bounce = 1f + 0.036f * sin(tapP * PI.toFloat()) * (1f - tapP)
+                val harvestP = longPressHarvestAnim.value
+                val activeP = max(tapP, harvestP)
+                if (activeP > 0f) {
+                    val bounce = 1f + 0.036f * sin(activeP * PI.toFloat()) * (1f - activeP)
                     scaleX = bounce
                     scaleY = bounce
                 } else {
@@ -598,9 +652,11 @@ fun LivingFocusTreeDial(
                     val smoothRing = smoothRingState.value
                     val dragging = isDraggingRingState.value
                     val tapBurst = tapBurstAnim.value
+                    val timberP = timberRebirthAnim.value
+                    val harvestP = longPressHarvestAnim.value
                     val windPhase = 0.42f + (smoothRing * 4f * PI.toFloat()) + (smoothGrowth * 6f * PI.toFloat()) + (cycleNumber * 0.35f)
                     val basePulse = if (dragging) 1.0f else (0.88f + 0.12f * sin((smoothGrowth + smoothRing) * PI.toFloat() * 3f))
-                    val auraPulse = (basePulse + 0.22f * sin(tapBurst * PI.toFloat())).coerceAtMost(1.25f)
+                    val auraPulse = (basePulse + 0.22f * sin(max(tapBurst, harvestP) * PI.toFloat())).coerceAtMost(1.25f)
 
                     // 1. Deep AMOLED Sanctuary Dome + Inner Glass Rim
                     drawCircle(
@@ -621,7 +677,7 @@ fun LivingFocusTreeDial(
                         drawPeacefulBreakForestSceneCached(
                             center = center,
                             radius = innerSanctuaryRadius,
-                            windPhase = windPhase + tapBurst * 2.6f,
+                            windPhase = windPhase + (tapBurst + harvestP) * 2.6f,
                             auraPulse = auraPulse.coerceIn(0f, 1f),
                             moonCenter = moonCenter,
                             moonRadius = moonRadius,
@@ -652,7 +708,9 @@ fun LivingFocusTreeDial(
                             minBranchStroke = minBranchStroke,
                             densityPx = densityPx,
                             scratch = scratch,
-                            tapBurstProgress = tapBurst
+                            tapBurstProgress = tapBurst,
+                            timberRebirthProgress = timberP,
+                            longPressHarvestProgress = harvestP
                         )
                     }
 
@@ -889,21 +947,47 @@ private fun DrawScope.drawLivingFocusTree3DCached(
     densityPx: Float,
     scratch: TreeDrawScratch,
     drawParticles: Boolean = true,
-    tapBurstProgress: Float = 0f
+    tapBurstProgress: Float = 0f,
+    timberRebirthProgress: Float = 0f,
+    longPressHarvestProgress: Float = 0f
 ) {
+    // When 5-tap Timber Fall & Rebirth is active:
+    // Phase 1 (0.00..0.44): tree tilts 0° -> 76° as it falls; Phase 2 (0.44..1.00): fresh new tree sprouts 0.04f -> growth
+    val effectiveGrowth = when {
+        timberRebirthProgress <= 0f -> growth
+        timberRebirthProgress < 0.44f -> growth
+        else -> {
+            val regrowthFrac = ((timberRebirthProgress - 0.44f) / 0.56f).coerceIn(0f, 1f)
+            0.04f + (growth - 0.04f).coerceAtLeast(0.18f) * regrowthFrac
+        }
+    }
+    val timberTiltDegrees = if (timberRebirthProgress in 0.001f..0.44f) {
+        val fallFrac = (timberRebirthProgress / 0.44f).coerceIn(0f, 1f)
+        // Accelerating gravity tilt curve
+        fallFrac * fallFrac * 76f
+    } else {
+        0f
+    }
+
+    val harvestShake = if (longPressHarvestProgress in 0.001f..0.45f) {
+        val s = (longPressHarvestProgress / 0.45f)
+        sin(s * 5f * PI.toFloat()) * (1f - s) * radius * 0.07f
+    } else {
+        0f
+    }
     val tapSway = if (tapBurstProgress > 0f) {
         sin(tapBurstProgress * 3.5f * PI.toFloat()) * (1f - tapBurstProgress) * radius * 0.095f
     } else {
         0f
     }
-    val sway = sin(windPhase) * radius * 0.020f * growth + tapSway
+    val sway = sin(windPhase) * radius * 0.020f * effectiveGrowth + tapSway + harvestShake
 
     // 1. Subterranean life energy & terraced sanctuary mound
     drawCircle(
         brush = baseAuraBrush,
-        radius = baseAuraRadius * (0.68f + 0.34f * growth),
+        radius = baseAuraRadius * (0.68f + 0.34f * effectiveGrowth),
         center = auraCenter,
-        alpha = (0.72f + 0.28f * growth) * auraPulse
+        alpha = (0.72f + 0.28f * effectiveGrowth) * auraPulse
     )
 
     drawOval(
@@ -969,9 +1053,15 @@ private fun DrawScope.drawLivingFocusTree3DCached(
         )
     }
 
-    // 3. Progressive Stem / Trunk / Root Flares (starts emerging at growth > 0.04)
-    val trunkFactor = ((growth - 0.04f) / 0.96f).coerceIn(0f, 1f)
+    // 3. Progressive Stem / Trunk / Root Flares (starts emerging at effectiveGrowth > 0.04)
+    val trunkFactor = ((effectiveGrowth - 0.04f) / 0.96f).coerceIn(0f, 1f)
     if (trunkFactor > 0f) {
+        withTransform({
+            if (timberTiltDegrees != 0f) {
+                rotate(degrees = timberTiltDegrees, pivot = Offset(center.x, baseY))
+            }
+        }) {
+        val growth = effectiveGrowth
         val trunkHeight = radius * (0.16f + 0.64f * trunkFactor)
         val baseHalfWidth = radius * (0.022f + 0.075f * trunkFactor)
         val topHalfWidth = baseHalfWidth * 0.36f
@@ -999,6 +1089,14 @@ private fun DrawScope.drawLivingFocusTree3DCached(
         drawPath(
             path = trunkPath,
             brush = trunkBarkBrush
+        )
+        // Subtle 3D bark highlight ridge along the sunlit right side of the trunk
+        drawLine(
+            color = sp.canopyHighlight.copy(alpha = 0.28f * trunkFactor),
+            start = Offset(center.x + baseHalfWidth * 0.55f, baseY - trunkHeight * 0.06f),
+            end = Offset(topX + topHalfWidth * 0.65f, topY + trunkHeight * 0.08f),
+            strokeWidth = max(1.2f * densityPx, baseHalfWidth * 0.22f),
+            cap = StrokeCap.Round
         )
 
         // Sprout cotyledon leaves for early stages (0.08..0.52)
@@ -1277,9 +1375,30 @@ private fun DrawScope.drawLivingFocusTree3DCached(
                             )
                         }
                     }
+
+                    // Nestled Ripe Sanctuary Fruits on Mature Canopy Boughs (visible before & during harvest)
+                    if (growth > 0.56f && i % 2 == 1 && longPressHarvestProgress < 0.15f) {
+                        val fruitAlpha = ((growth - 0.56f) / 0.44f).coerceIn(0f, 1f)
+                        val fruitPos = Offset(
+                            scratch.anchorX[i] + r * 0.16f,
+                            scratch.anchorY[i] + r * 0.22f
+                        )
+                        val fruitR = max(2.2f * densityPx, r * 0.17f)
+                        drawCircle(
+                            color = Color(0xFFF59E0B).copy(alpha = 0.92f * fruitAlpha),
+                            radius = fruitR,
+                            center = fruitPos
+                        )
+                        drawCircle(
+                            color = WarmGoldCore.copy(alpha = 0.85f * fruitAlpha),
+                            radius = fruitR * 0.42f,
+                            center = Offset(fruitPos.x - fruitR * 0.25f, fruitPos.y - fruitR * 0.25f)
+                        )
+                    }
                 }
             }
         }
+        } // end withTransform for timber tilt
     }
 
     // 6. Floating Bioluminescent Sanctuary Spores / Drifting Blossom Petals
@@ -1311,7 +1430,6 @@ private fun DrawScope.drawLivingFocusTree3DCached(
         val fadeOut = (1f - tapBurstProgress).coerceIn(0f, 1f)
         val crownCenter = Offset(center.x + tapSway * 0.5f, center.y - radius * 0.14f)
 
-        // Expanding glowing aura ring from the tree canopy
         drawCircle(
             color = sp.canopyHighlight.copy(alpha = 0.42f * fadeOut),
             radius = radius * (0.18f + 0.72f * tapBurstProgress),
@@ -1325,7 +1443,6 @@ private fun DrawScope.drawLivingFocusTree3DCached(
             style = Stroke(width = 1.4f * densityPx)
         )
 
-        // 12 Falling Species-Tinted Leaves / Blossom Petals & Rising Sparkle Burst
         for (i in 0 until 12) {
             val spreadNorm = ((i - 5.5f) / 5.5f)
             val startX = center.x + spreadNorm * radius * 0.48f
@@ -1353,6 +1470,149 @@ private fun DrawScope.drawLivingFocusTree3DCached(
                 radius = max(1.2f * densityPx, leafH * 0.32f),
                 center = Offset(lx, ly)
             )
+        }
+    }
+
+    // 8. 5-Tap Timber Fall Impact & Golden Rebirth Spirals
+    if (timberRebirthProgress > 0f) {
+        if (timberRebirthProgress in 0.26f..0.64f) {
+            // Ground impact shockwave & wood-chip/leaf splash when the falling tree touches down
+            val impactFrac = ((timberRebirthProgress - 0.26f) / 0.38f).coerceIn(0f, 1f)
+            val impactFade = (1f - impactFrac).coerceIn(0f, 1f)
+            val impactCenter = Offset(center.x + radius * 0.26f, baseY)
+            drawOval(
+                color = SubtleGold.copy(alpha = 0.52f * impactFade),
+                topLeft = Offset(
+                    impactCenter.x - radius * (0.20f + 0.55f * impactFrac),
+                    impactCenter.y - radius * (0.06f + 0.18f * impactFrac)
+                ),
+                size = Size(
+                    radius * 2f * (0.20f + 0.55f * impactFrac),
+                    radius * 2f * (0.06f + 0.18f * impactFrac)
+                ),
+                style = Stroke(width = 2.0f * densityPx)
+            )
+            for (c in 0 until 10) {
+                val angle = -PI.toFloat() * (0.12f + 0.76f * (c / 9f))
+                val dist = radius * (0.12f + 0.52f * impactFrac)
+                val cx = impactCenter.x + cos(angle) * dist
+                val cy = impactCenter.y + sin(angle) * dist * 0.75f
+                drawCircle(
+                    color = (if (c % 2 == 0) sp.canopyHighlight else SubtleGold).copy(alpha = 0.88f * impactFade),
+                    radius = max(1.8f * densityPx, radius * 0.028f),
+                    center = Offset(cx, cy)
+                )
+            }
+        }
+        if (timberRebirthProgress >= 0.42f) {
+            // Ascending golden helix motes celebrating the new tree growing from seed
+            val rebirthFrac = ((timberRebirthProgress - 0.42f) / 0.58f).coerceIn(0f, 1f)
+            val rebirthFade = sin(rebirthFrac * PI.toFloat()).coerceIn(0f, 1f)
+            for (m in 0 until 8) {
+                val spiralAngle = rebirthFrac * 5.2f + m * 0.78f
+                val mx = center.x + cos(spiralAngle) * radius * (0.14f + (m % 3) * 0.08f)
+                val my = baseY - radius * (0.06f + 0.72f * rebirthFrac) - (m % 4) * radius * 0.05f
+                drawCircle(
+                    color = SubtleGold.copy(alpha = 0.36f * rebirthFade),
+                    radius = 4.2f * densityPx,
+                    center = Offset(mx, my)
+                )
+                drawCircle(
+                    color = WarmGoldCore.copy(alpha = 0.92f * rebirthFade),
+                    radius = 1.8f * densityPx,
+                    center = Offset(mx, my)
+                )
+            }
+        }
+    }
+
+    // 9. Long-Press Harvest Effect: Flock of Soaring Songbirds & Falling Bouncing Sanctuary Fruits
+    if (longPressHarvestProgress > 0f) {
+        val p = longPressHarvestProgress.coerceIn(0f, 1f)
+        val fade = (1f - (p - 0.72f).coerceAtLeast(0f) / 0.28f).coerceIn(0f, 1f)
+
+        // 9A. 6 Soaring Songbirds bursting upward and outward from the tree canopy
+        val birdPath = scratch.leafPath
+        for (b in 0 until 6) {
+            val dir = if (b % 2 == 0) -1f else 1f
+            val lane = (b / 2) + 1
+            val startX = center.x + dir * radius * 0.08f * lane
+            val startY = center.y - radius * (0.12f + (b % 3) * 0.09f)
+            val flightX = startX + dir * radius * (0.24f + lane * 0.22f) * p
+            val flightY = startY - radius * (0.32f + lane * 0.16f) * p + sin(p * 4f + b) * radius * 0.04f
+            val wingSpan = radius * (0.13f + (b % 2) * 0.025f)
+            val wingLift = sin(p * 18f + b * 1.4f) * wingSpan * 0.30f
+            val halfW = wingSpan * 0.5f
+
+            birdPath.reset()
+            birdPath.moveTo(flightX - halfW, flightY - wingLift)
+            birdPath.quadraticTo(
+                flightX - halfW * 0.38f,
+                flightY - wingSpan * 0.18f,
+                flightX,
+                flightY
+            )
+            birdPath.quadraticTo(
+                flightX + halfW * 0.38f,
+                flightY - wingSpan * 0.18f,
+                flightX + halfW,
+                flightY - wingLift
+            )
+            drawPath(
+                path = birdPath,
+                color = Color(0xFFBAE6FD).copy(alpha = 0.94f * fade),
+                style = Stroke(width = max(1.7f * densityPx, wingSpan * 0.10f), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+        }
+
+        // 9B. 8 Ripe Golden & Ruby Sanctuary Fruits falling with gravity and bouncing on the soil mound
+        val fruitOffsets = floatArrayOf(-0.36f, -0.24f, -0.14f, -0.05f, 0.06f, 0.16f, 0.26f, 0.38f)
+        for (f in fruitOffsets.indices) {
+            val stagger = f * 0.045f
+            val localT = ((p - stagger) / (1f - stagger)).coerceIn(0f, 1f)
+            if (localT > 0f) {
+                val startX = center.x + fruitOffsets[f] * radius
+                val startY = center.y - radius * (0.28f - (f % 3) * 0.09f)
+                val groundY = baseY + radius * (0.01f + (f % 2) * 0.025f)
+                val dropSpan = (groundY - startY).coerceAtLeast(radius * 0.2f)
+
+                // Gravity fall (0..0.58) -> Soft bounce on mossy mound (0.58..0.84) -> Rest (0.84..1.0)
+                val yPos = when {
+                    localT < 0.58f -> {
+                        val fallT = localT / 0.58f
+                        startY + dropSpan * (fallT * fallT)
+                    }
+                    localT < 0.86f -> {
+                        val bounceT = (localT - 0.58f) / 0.28f
+                        val arc = 4f * bounceT * (1f - bounceT)
+                        groundY - dropSpan * 0.22f * arc
+                    }
+                    else -> groundY
+                }
+                val xDrift = fruitOffsets[f] * radius * 0.16f * localT
+                val fx = startX + xDrift
+                val fruitR = max(2.8f * densityPx, radius * 0.042f)
+                val fruitMainColor = if (f % 2 == 0) Color(0xFFF59E0B) else Color(0xFFFB7185)
+
+                // Soft glow halo around each falling fruit
+                drawCircle(
+                    color = fruitMainColor.copy(alpha = 0.28f * fade),
+                    radius = fruitR * 2.1f,
+                    center = Offset(fx, yPos)
+                )
+                // 3D fruit sphere
+                drawCircle(
+                    color = fruitMainColor.copy(alpha = 0.96f * fade),
+                    radius = fruitR,
+                    center = Offset(fx, yPos)
+                )
+                // Specular highlight dot
+                drawCircle(
+                    color = WarmGoldCore.copy(alpha = 0.92f * fade),
+                    radius = fruitR * 0.38f,
+                    center = Offset(fx - fruitR * 0.28f, yPos - fruitR * 0.28f)
+                )
+            }
         }
     }
 }
