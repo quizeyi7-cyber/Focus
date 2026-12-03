@@ -18,6 +18,7 @@ import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
+import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
@@ -58,7 +59,9 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Cookie
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
@@ -66,6 +69,7 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Print
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Search
@@ -378,6 +382,7 @@ fun StudyBrowserScreen(
     var isTabSwitcherOpen by remember { mutableStateOf(false) }
     var isHistorySheetOpen by remember { mutableStateOf(false) }
     var isDownloadsSheetOpen by remember { mutableStateOf(false) }
+    var isClearDataSheetOpen by remember { mutableStateOf(false) }
     var statusBannerMessage by remember { mutableStateOf<String?>(null) }
 
     val historyEntries = remember {
@@ -509,6 +514,63 @@ fun StudyBrowserScreen(
         val clamped = newZoom.coerceIn(50, 200)
         tab.textZoomPercent = clamped
         tab.webView?.settings?.textZoom = clamped
+    }
+
+    fun clearCookiesAndBrowsingData(
+        clearCookiesAndSiteData: Boolean,
+        clearCachedFiles: Boolean,
+        clearHistoryData: Boolean,
+        clearDownloadsList: Boolean
+    ) {
+        try {
+            if (clearCookiesAndSiteData) {
+                val cm = CookieManager.getInstance()
+                cm.removeAllCookies(null)
+                cm.flush()
+                WebStorage.getInstance().deleteAllData()
+                tabs.forEach { tab ->
+                    tab.webView?.evaluateJavascript(
+                        "(function(){try{localStorage.clear();sessionStorage.clear();}catch(e){}})();",
+                        null
+                    )
+                }
+            }
+            if (clearCachedFiles) {
+                tabs.forEach { tab ->
+                    tab.webView?.clearCache(true)
+                    tab.webView?.clearSslPreferences()
+                }
+            }
+            if (clearHistoryData) {
+                StudyBrowserHistoryStore.clearHistory(context, historyEntries)
+                tabs.forEach { tab ->
+                    tab.webView?.clearHistory()
+                    tab.webView?.clearFormData()
+                    tab.canGoBack = false
+                    tab.canGoForward = false
+                }
+            }
+            if (clearDownloadsList) {
+                StudyBrowserDownloadsStore.clearDownloads(context, downloadEntries)
+            }
+            if (clearCookiesAndSiteData) {
+                activeTab.webView?.reload()
+            }
+        } catch (_: Exception) {
+        }
+
+        val clearedParts = ArrayList<String>(4)
+        if (clearCookiesAndSiteData) clearedParts.add("cookies & site data")
+        if (clearCachedFiles) clearedParts.add("cache")
+        if (clearHistoryData) clearedParts.add("history")
+        if (clearDownloadsList) clearedParts.add("downloads")
+
+        val summary = if (clearedParts.isEmpty()) {
+            "No browsing data selected"
+        } else {
+            "Cleared " + clearedParts.joinToString(", ")
+        }
+        showStatusMessage(summary)
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -660,6 +722,7 @@ fun StudyBrowserScreen(
                         if (isMain) {
                             view?.post {
                                 view.stopLoading()
+                                view.loadUrl("about:blank")
                                 tab.blockedVerdict = verdict
                             }
                         }
@@ -722,6 +785,7 @@ fun StudyBrowserScreen(
                         ) {
                             is StudyUrlVerdict.Blocked -> {
                                 view?.stopLoading()
+                                view?.loadUrl("about:blank")
                                 tab.blockedVerdict = verdict
                                 return
                             }
@@ -808,6 +872,7 @@ fun StudyBrowserScreen(
         isTabSwitcherOpen = false
         isHistorySheetOpen = false
         isDownloadsSheetOpen = false
+        isClearDataSheetOpen = false
         isOverflowMenuOpen = false
     }
 
@@ -822,6 +887,7 @@ fun StudyBrowserScreen(
         isTabSwitcherOpen = false
         isHistorySheetOpen = false
         isDownloadsSheetOpen = false
+        isClearDataSheetOpen = false
         isOverflowMenuOpen = false
     }
 
@@ -884,6 +950,7 @@ fun StudyBrowserScreen(
 
     BackHandler(enabled = true) {
         when {
+            isClearDataSheetOpen -> isClearDataSheetOpen = false
             isDownloadsSheetOpen -> isDownloadsSheetOpen = false
             isHistorySheetOpen -> isHistorySheetOpen = false
             isTabSwitcherOpen -> isTabSwitcherOpen = false
@@ -1162,6 +1229,7 @@ fun StudyBrowserScreen(
                                 isTabSwitcherOpen = !isTabSwitcherOpen
                                 isHistorySheetOpen = false
                                 isDownloadsSheetOpen = false
+                                isClearDataSheetOpen = false
                                 isOverflowMenuOpen = false
                             }
                             .testTag("study_browser_tabs_button"),
@@ -1333,6 +1401,7 @@ fun StudyBrowserScreen(
                                     isOverflowMenuOpen = false
                                     isHistorySheetOpen = true
                                     isDownloadsSheetOpen = false
+                                    isClearDataSheetOpen = false
                                     isTabSwitcherOpen = false
                                 }
                             )
@@ -1347,6 +1416,21 @@ fun StudyBrowserScreen(
                                     isOverflowMenuOpen = false
                                     isDownloadsSheetOpen = true
                                     isHistorySheetOpen = false
+                                    isClearDataSheetOpen = false
+                                    isTabSwitcherOpen = false
+                                }
+                            )
+
+                            // Clear Cookies & Browsing Data (Chrome-style)
+                            ChromeMenuRow(
+                                icon = Icons.Rounded.Cookie,
+                                label = "Clear cookies & site data",
+                                testTag = "study_browser_clear_cookies_menu_item",
+                                onClick = {
+                                    isOverflowMenuOpen = false
+                                    isClearDataSheetOpen = true
+                                    isHistorySheetOpen = false
+                                    isDownloadsSheetOpen = false
                                     isTabSwitcherOpen = false
                                 }
                             )
@@ -1465,11 +1549,12 @@ fun StudyBrowserScreen(
                 )
             }
 
-            // Main WebView Viewport + Overlays (Blocked Site, Tab Switcher, History, Downloads, Status Banner)
+            // Main WebView Viewport + Overlays (Blocked Site, Tab Switcher, History, Downloads, Clear Data, Status Banner)
             val isAnyOverlayActive = activeTab.blockedVerdict != null ||
                 isTabSwitcherOpen ||
                 isHistorySheetOpen ||
-                isDownloadsSheetOpen
+                isDownloadsSheetOpen ||
+                isClearDataSheetOpen
 
             Box(
                 modifier = Modifier
@@ -1552,7 +1637,38 @@ fun StudyBrowserScreen(
                             StudyBrowserHistoryStore.clearHistory(context, historyEntries)
                             showStatusMessage("Browsing history cleared")
                         },
+                        onOpenClearBrowsingData = {
+                            isHistorySheetOpen = false
+                            isClearDataSheetOpen = true
+                        },
                         onDismiss = { isHistorySheetOpen = false }
+                    )
+                }
+
+                // 3B. Chrome-Style Clear Cookies & Browsing Data Overlay
+                if (isClearDataSheetOpen) {
+                    StudyBrowserClearBrowsingDataOverlay(
+                        historyCount = historyEntries.size,
+                        downloadsCount = downloadEntries.size,
+                        onClearCookiesOnly = {
+                            isClearDataSheetOpen = false
+                            clearCookiesAndBrowsingData(
+                                clearCookiesAndSiteData = true,
+                                clearCachedFiles = false,
+                                clearHistoryData = false,
+                                clearDownloadsList = false
+                            )
+                        },
+                        onClearSelectedData = { cookies, cache, history, downloads ->
+                            isClearDataSheetOpen = false
+                            clearCookiesAndBrowsingData(
+                                clearCookiesAndSiteData = cookies,
+                                clearCachedFiles = cache,
+                                clearHistoryData = history,
+                                clearDownloadsList = downloads
+                            )
+                        },
+                        onDismiss = { isClearDataSheetOpen = false }
                     )
                 }
 
@@ -2254,6 +2370,7 @@ private fun StudyBrowserHistoryOverlay(
     historyEntries: List<StudyBrowserHistoryEntry>,
     onSelectEntry: (StudyBrowserHistoryEntry) -> Unit,
     onClearHistory: () -> Unit,
+    onOpenClearBrowsingData: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val palette = LocalFocusPalette.current
@@ -2293,6 +2410,31 @@ private fun StudyBrowserHistoryOverlay(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(palette.accent.copy(alpha = 0.16f))
+                            .border(1.dp, palette.accent.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
+                            .iosSpringClick(onClick = onOpenClearBrowsingData)
+                            .padding(horizontal = 11.dp, vertical = 6.dp)
+                            .testTag("study_browser_history_clear_cookies_button"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Cookie,
+                            contentDescription = "Clear Cookies & Data",
+                            tint = palette.accent,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = "Cookies & Data",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.accent
+                        )
+                    }
+
                     if (historyEntries.isNotEmpty()) {
                         Row(
                             modifier = Modifier
@@ -2486,3 +2628,255 @@ private fun StudySiteBlockedOverlay(
         }
     }
 }
+
+@Composable
+private fun StudyBrowserClearBrowsingDataOverlay(
+    historyCount: Int,
+    downloadsCount: Int,
+    onClearCookiesOnly: () -> Unit,
+    onClearSelectedData: (
+        clearCookies: Boolean,
+        clearCache: Boolean,
+        clearHistory: Boolean,
+        clearDownloads: Boolean
+    ) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val palette = LocalFocusPalette.current
+    var clearCookies by remember { mutableStateOf(true) }
+    var clearCache by remember { mutableStateOf(true) }
+    var clearHistory by remember { mutableStateOf(true) }
+    var clearDownloads by remember { mutableStateOf(false) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(palette.canvas.copy(alpha = 0.98f))
+            .clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+                onClick = {}
+            )
+            .padding(16.dp)
+            .testTag("study_browser_clear_data_sheet"),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 540.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(palette.accent.copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Cookie,
+                            contentDescription = null,
+                            tint = palette.accent,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Column {
+                        Text(
+                            text = "Clear Browsing Data",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.inkPrimary
+                        )
+                        Text(
+                            text = "Cookies, site storage, cache & history",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.inkSecondary
+                        )
+                    }
+                }
+
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Close Clear Browsing Data",
+                        tint = palette.inkSecondary
+                    )
+                }
+            }
+
+            // 1-Tap Chrome Quick Action: Clear Cookies & Site Data Only
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(palette.emeraldContainer.copy(alpha = 0.72f))
+                    .border(1.dp, palette.emerald.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
+                    .iosSpringClick(onClick = onClearCookiesOnly)
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                    .testTag("study_browser_quick_clear_cookies_only_button"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Cookie,
+                        contentDescription = null,
+                        tint = palette.emerald,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Column {
+                        Text(
+                            text = "1-Tap Clear Cookies & Site Storage",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.inkPrimary
+                        )
+                        Text(
+                            text = "Instantly clears all cookies & localStorage while keeping history",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.inkSecondary
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(palette.emerald)
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = "Clear Now",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                }
+            }
+
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                item {
+                    ClearDataOptionCard(
+                        title = "Cookies and site data",
+                        subtitle = "Signs you out of most study sites and clears HTML5 localStorage & IndexedDB",
+                        checked = clearCookies,
+                        onToggle = { clearCookies = !clearCookies },
+                        testTag = "clear_data_cookies_toggle"
+                    )
+                }
+                item {
+                    ClearDataOptionCard(
+                        title = "Cached images and files",
+                        subtitle = "Frees up WebView memory and forces fresh page loads across all tabs",
+                        checked = clearCache,
+                        onToggle = { clearCache = !clearCache },
+                        testTag = "clear_data_cache_toggle"
+                    )
+                }
+                item {
+                    ClearDataOptionCard(
+                        title = "Browsing history",
+                        subtitle = "Clears $historyCount recorded study page(s) and tab back/forward history",
+                        checked = clearHistory,
+                        onToggle = { clearHistory = !clearHistory },
+                        testTag = "clear_data_history_toggle"
+                    )
+                }
+                item {
+                    ClearDataOptionCard(
+                        title = "Downloads list",
+                        subtitle = "Clears $downloadsCount item(s) from the browser list (keeps files on device)",
+                        checked = clearDownloads,
+                        onToggle = { clearDownloads = !clearDownloads },
+                        testTag = "clear_data_downloads_toggle"
+                    )
+                }
+            }
+
+            val anySelected = clearCookies || clearCache || clearHistory || clearDownloads
+            FocusGradientButton(
+                text = "Clear Selected Browsing Data",
+                onClick = {
+                    if (anySelected) {
+                        onClearSelectedData(clearCookies, clearCache, clearHistory, clearDownloads)
+                    }
+                },
+                enabled = anySelected,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("confirm_clear_browsing_data_button"),
+                accentGradient = listOf(palette.coral, palette.accent)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ClearDataOptionCard(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onToggle: () -> Unit,
+    testTag: String
+) {
+    val palette = LocalFocusPalette.current
+    GlassObsidianCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .iosSpringClick(onClick = onToggle)
+            .testTag(testTag),
+        cornerRadius = 16.dp,
+        accentBorderColor = if (checked) palette.accent.copy(alpha = 0.6f) else null
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(
+                imageVector = if (checked) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                contentDescription = null,
+                tint = if (checked) palette.accent else palette.inkSubtle,
+                modifier = Modifier.size(22.dp)
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.inkPrimary
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.inkSecondary
+                )
+            }
+        }
+    }
+}
+

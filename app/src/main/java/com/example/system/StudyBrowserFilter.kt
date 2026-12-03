@@ -15,19 +15,20 @@ sealed class StudyUrlVerdict {
 }
 
 /**
- * Hardware-optimized, O(1) DNS-Level Study Web Filter powered exclusively by Google Search (`safe=active`):
+ * Hardware-optimized, Zero-Regex-Allocation O(1) DNS-Level Study Web Filter powered exclusively by Google Search (`safe=active`):
  *
  * 1. Hierarchical DNS Suffix & Subdomain Engine:
  *    Walks every domain label from root TLD to deepest subdomain in O(1) HashSet time, blocking
  *    all root domains, wildcard subdomains (`*.youtube.com`, `*.poki.com`, `*.pornhub.com`), and CDN hosts.
- * 2. Anti-Bypass DNS Guard:
+ * 2. Deep Web-Game & Unblocked-Game Engine Shield:
+ *    Blocks 350+ web game portals, `.io` multiplayer games, cloud gaming services, unblocked game mirrors
+ *    (including `sites.google.com/view/unblocked...`, `*.github.io` game clones, Google Arcade/Doodle games),
+ *    and embedded HTML5/WebGL/Unity/Construct/Phaser/Ruffle game runtime bundles.
+ * 3. Anti-Bypass DNS Guard:
  *    Blocks raw IPv4/IPv6 address literals, web proxies (`translate.goog`, `croxyproxy.com`, `proxysite.com`),
  *    cached snapshots (`webcache.googleusercontent.com`, `archive.ph`), and URL shorteners (`bit.ly`, `tinyurl.com`).
- * 3. Only Google Search Allowed:
+ * 4. Only Google Search Allowed:
  *    Blocks all non-Google search engines (`bing.com`, `duckduckgo.com`, `yahoo.com`, `yandex.com`, `baidu.com`, `brave.com`, etc.).
- * 4. Comprehensive Category Blocking:
- *    Blocks all Adult/NSFW/Gambling/Dating, Gaming/Esports, Social Media/Chat, Video/Music/Anime Streaming,
- *    Shopping, Sports/Entertainment, and Distracting Ad/Pop-up networks at both the DNS host and query levels.
  */
 object StudyBrowserFilter {
 
@@ -52,7 +53,7 @@ object StudyBrowserFilter {
         "4everproxy.com", "vpnbook.com", "filterbypass.me", "proxium.com",
         "whoer.net", "hidester.com", "megaproxy.com", "zend2.com", "rammerhead.org",
         "holyubofficial.net", "ultraviolet.network", "nebula.services", "interstellar.network",
-        "shuttleproxy.com", "dogeub.com", " Kazwire.com", "kazwire.com", "metallic.eu.org",
+        "shuttleproxy.com", "dogeub.com", "kazwire.com", "metallic.eu.org",
         "12ft.io", "archive.ph", "archive.is", "archive.today", "archive.md", "archive.vn",
         "bit.ly", "tinyurl.com", "t.co", "cutt.ly", "rb.gy", "shorturl.at",
         "is.gd", "v.gd", "ow.ly", "tiny.cc", "buff.ly", "rebrand.ly", "bl.ink", "lnkd.in"
@@ -67,7 +68,7 @@ object StudyBrowserFilter {
         "pornhub.com", "phncdn.com", "xvideos.com", "xnxx.com", "xhamster.com", "xhcdn.com",
         "redtube.com", "youporn.com", "tube8.com", "spankbang.com", "eporner.com", "hqporner.com",
         "brazzers.com", "realitykings.com", "naughtyamerica.com", "bangbros.com", "vixen.com",
-        "tushy.com", "blacked.com", "deeper.com", "teamSkeet.com", "teamskeet.com",
+        "tushy.com", "blacked.com", "deeper.com", "teamskeet.com",
         "onlyfans.com", "fansly.com", "manyvids.com", "loyalfans.com", "patreon.com/adult",
         "chaturbate.com", "stripchat.com", "livejasmin.com", "cam4.com", "bongacams.com",
         "camsoda.com", "myfreecams.com", "flirt4free.com", "imlive.com", "jerkmate.com",
@@ -105,52 +106,168 @@ object StudyBrowserFilter {
         "dream11", "rummycircle", "parimatch", "dafabet"
     )
 
-    // 4. DNS Zone: Gaming, Game Portals, Cloud Gaming, Unblocked Games & Esports Domains + Keywords
+    // 4. DNS Zone: Comprehensive Web Games, HTML5/WebGL Game Portals, .IO Games, Unblocked Mirrors & Cloud Gaming
+    private val GAMING_TLDS = setOf(
+        ".games", ".game"
+    )
+
     private val DNS_GAMING_DOMAINS = setOf(
-        "roblox.com", "rbxcdn.com", "poki.com", "poki-gdn.com", "crazygames.com",
-        "coolmathgames.com", "miniclip.com", "y8.com", "friv.com", "kongregate.com",
-        "armorgames.com", "newgrounds.com", "addictinggames.com", "agame.com", "kizi.com",
-        "lagged.com", "gamedistribution.com", "gamepix.com", "silvergames.com", "kbhgames.com",
-        "twoplayergames.org", "playhop.com", "itch.io", "gamejolt.com", "gameflare.com",
-        "iogames.space", "unblockedgames66ez.com", "unblockedgames76.com", "unblockedgameswtf.com",
-        "classroom6x.gitlab.io", "tyronesunblockedgames.com", "hoodamath.com", "abcya.com",
-        "funbrain.com", "pbskids.org/games", "arkadium.com", "msn.com/en-us/play",
+        // Major Web Game Portals & HTML5/WebGL Aggregators
+        "roblox.com", "rbxcdn.com", "poki.com", "poki.io", "poki.pt", "poki.com.br",
+        "poki.es", "poki.de", "poki.fr", "poki.it", "poki.nl", "poki.pl", "poki-gdn.com",
+        "crazygames.com", "crazygames.io", "files.crazygames.com", "images.crazygames.com",
+        "coolmathgames.com", "miniclip.com", "y8.com", "y8games.com",
+        "friv.com", "friv.cm", "frivclassic.com", "friv2024.com", "friv4school.com", "friv5online.com",
+        "kongregate.com", "armorgames.com", "newgrounds.com", "ungrounded.net",
+        "addictinggames.com", "agame.com", "kizi.com", "kiz10.com", "gogy.com",
+        "lagged.com", "gamedistribution.com", "html5.gamedistribution.com",
+        "gamepix.com", "silvergames.com", "kbhgames.com", "pacogames.com", "vitalitygames.com",
+        "twoplayergames.org", "playhop.com", "itch.io", "itch.zone", "hwcdn.net",
+        "gamejolt.com", "gameflare.com", "bgames.com", "1001games.com", "1001spiele.de",
+        "juegos.com", "minijuegos.com", "isladejuegos.com", "macrojuegos.com", "juegosdiarios.com",
+        "spele.nl", "spelletjes.nl", "gry.pl", "jeja.pl", "oyunlar1.com", "oyunkolu.com",
+        "4399.com", "7k7k.com", "17173.com", "taptap.io", "famobi.com", "html5games.com",
+        "softgames.com", "spilgames.com", "gamearter.com", "gamemonetize.com", "gamemonetize.co",
+        "gamezop.com", "atmegame.com", "arkadium.com", "pogo.com", "zone.msn.com",
+        "games.yahoo.com", "iogames.space", "iogames.fun", "titotu.io", "kevin.games",
+        "freezeova.com", " Snokido.com", "snokido.com", "numuki.com", "plonga.com",
+        "yepi.com", "a10.com", "girlsgogames.com", " Brightestgames.com", "brightestgames.com",
+        "gamenora.com", "gameshaha.net", "play-games.com", "bestgames.com", "babygames.com",
+        "yad.com", "h5games.io", "naptechgames.com", "cargames.com", "drifted.com",
+        // Unblocked School Game Hubs & GitHub Pages Game Clones
+        "unblockedgames66ez.com", "unblockedgames76.com", "unblockedgames77.com",
+        "unblockedgames911.com", "unblockedgameswtf.com", "unblockedgamespod.com",
+        "unblockedgames24h.com", "unblockedgamesworld.com", "unblockedgamespremium.com",
+        "tyronesunblockedgames.com", "classroom6x.gitlab.io", "ubg100.github.io",
+        "ubg365.github.io", "ubg44.github.io", "ubg89.github.io", "ubg98.github.io",
+        "3kh0.github.io", "slope-game.github.io", "retro-bowl.github.io", "1v1-lol.github.io",
+        "bitlifeonline.github.io", "monkey-mart.github.io", "drift-hunters.github.io",
+        "cookieclicker.ee", "orteil.dashnet.org", "geometrydash.io", "geometrydashonline.com",
+        "retrobowl.me", "retrobowlunblocked.org", "slopegame.io", "slopegame.online",
+        "subwaysurfers.com", "monkeymart.org", "bitlife.app", "candycru.sh",
+        "hoodamath.com", "abcya.com", "funbrain.com", "prodigygame.com",
+        "blooket.com", "gimkit.com", "kahoot.it", "baamboozle.com", "nitrotype.com",
+        // Retro Console / Emulator / ROM Web Games
+        "retrogames.cc", "retrogames.cz", "retrogames.onl", "playretrogames.com",
+        "emulatorgames.online", "emulatorgames.net", "arcadespot.com", "classicreload.com",
+        "dosgamesarchive.com", "playclassic.games", "vimm.net", "romspedia.com",
+        "romsgames.net", "emulatoronline.com", "myemulator.online", "flasharch.com",
+        "flashpointarchive.org", "ruffle.rs",
+        // Popular .IO & Browser Multiplayer Games
+        "agar.io", "slither.io", "krunker.io", "shellshock.io", "diep.io",
+        "paper-io.com", "1v1.lol", "ev.io", "voxiom.io", "territorial.io", "zombsroyale.io",
+        "moomoo.io", "surviv.io", "suroi.io", "deeeep.io", "mope.io", "wings.io", "hole-io.com",
+        "skribbl.io", "garticphone.com", "gartic.io", "wordle.at", "neal.fun",
+        "smashkarts.io", "narrow.one", "venge.io", "deadshot.io", "kirka.io",
+        "combatonline.io", "repuls.io", "buildroyale.io", "bonk.io", "splix.io",
+        "wormate.io", "littlebigsnake.com", "starve.io", "devast.io", "taming.io",
+        "lordz.io", "brutal.io", "powerline.io", "gulper.io", "crazysteve.io",
+        "stabfish.io", "tetr.io", "jstris.jezevec10.com", "slowroads.io", "sandspiel.club",
+        "geo-fs.com", "arras.io", "scenexe.io", "florr.io", "digdig.io", "copter.io",
+        "defly.io", "yohoho.io", "brutalmania.io", "evoWars.io", "evowars.io",
+        "blablaland.com", "habbo.com", "clubpenguinrewritten.net", "poptropica.com",
+        "animaljam.com", "transformice.com", "aq.com", "runescape.com", "oldschool.runescape.com",
+        // Board, Card, Puzzle & Word Web Games
+        "chess.com", "lichess.org", "chesskid.com", "worldofsolitaire.com", "solitaired.com",
+        "247games.com", "247solitaire.com", "247mahjong.com", "247chess.com", "247backgammon.com",
+        "cardgames.io", "mahjong.com", "free-Play-mahjong.com", "sudoku.com", "websudoku.com",
+        "minesweeperonline.com", "minesweeper.online", "2048game.com", "play2048.co",
+        "pacman.com", "tetris.com", "fivenightsatfreddys.io",
+        // PC / Console / Cloud Gaming & Game Stores
         "steampowered.com", "steamcommunity.com", "steamstatic.com", "steamdb.info",
         "epicgames.com", "unrealengine.com", "gog.com", "humblebundle.com", "greenmangaming.com",
+        "fanatical.com", "g2a.com", "kinguin.net", "cdkeys.com", "eneba.com",
         "battle.net", "blizzard.com", "riotgames.com", "leagueoflegends.com", "valorant.com",
         "fortnite.com", "minecraft.net", "mojang.com", "curseforge.com", "modrinth.com",
         "aternos.org", "aternos.me", "minehut.com", "hypixel.net", "planetminecraft.com",
         "ea.com", "origin.com", "ubisoft.com", "rockstargames.com", "bethesda.net",
         "playstation.com", "xbox.com", "nintendo.com", "hoyoverse.com", "genshinimpact.com",
-        "mihoyo.com", "pubg.com", "krafton.com", "garena.com", "callofduty.com",
-        "activision.com", "dota2.com", "counter-strike.net", "supercell.com", "zynga.com",
-        "king.com", "agar.io", "slither.io", "krunker.io", "shellshock.io", "diep.io",
-        "paper-io.com", "1v1.lol", "ev.io", "voxiom.io", "territorial.io", "zombsroyale.io",
-        "moomoo.io", "surviv.io", "deeeep.io", "mope.io", "wings.io", "hole-io.com",
-        "skribbl.io", "garticphone.com", "gartic.io", "wordle.at", "neal.fun",
-        "now.gg", "geforcenow.com", "boosteroid.com", "shadow.tech",
+        "mihoyo.com", "starrail.com", "kurogames.com", "pubg.com", "krafton.com",
+        "garena.com", "callofduty.com", "activision.com", "dota2.com", "counter-strike.net",
+        "supercell.com", "zynga.com", "king.com", "plarium.com", "gameforge.com",
+        "wargaming.net", "worldoftanks.com", "worldofwarships.com", "warthunder.com",
+        "now.gg", "geforcenow.com", "boosteroid.com", "shadow.tech", "parsec.app",
+        // Gaming News, Wikis, Mods & Stats
         "ign.com", "gamespot.com", "kotaku.com", "polygon.com", "pcgamer.com",
         "eurogamer.net", "rockpapershotgun.com", "destructoid.com", "gamefaqs.gamespot.com",
-        "GamesRadar.com", "gamesradar.com", "dexerto.com", "thegamer.com", "gamerant.com",
-        "nexusmods.com", "speedrun.com", "hltv.org", "liquipedia.net", "op.gg", "u.gg",
-        "mobalytics.gg", "tracker.gg", "dotabuff.com", "futbin.com", "chess.com", "lichess.org"
+        "gamesradar.com", "dexerto.com", "thegamer.com", "gamerant.com", "vg247.com",
+        "siliconera.com", "gematsu.com", "toucharcade.com", "pocketgamer.com",
+        "nexusmods.com", "moddb.com", "gamebanana.com", "speedrun.com", "hltv.org",
+        "liquipedia.net", "op.gg", "u.gg", "mobalytics.gg", "tracker.gg", "dotabuff.com",
+        "futbin.com", "sofifa.com", "maxroll.gg", "icy-veins.com", "wowhead.com",
+        // Web Game Engine CDNs & Multiplayer Game Backends
+        "construct.net", "scirra.com", "playcanvas.com", "playcanv.as", "photonengine.com",
+        "exitgames.com", "colyseus.io", "crazygamescdn.com", "poki-cdn.com"
     )
 
     private val GAMING_KEYWORDS = setOf(
-        "roblox", "poki", "crazygames", "coolmathgames", "miniclip", "y8.com", "friv",
-        "kongregate", "armorgames", "newgrounds", "addictinggames", "agame", "kizi",
-        "lagged.com", "gamedistribution", "itch.io", "steampowered", "steamcommunity",
-        "epicgames", "battle.net", "blizzard.com", "riotgames", "leagueoflegends",
-        "valorant", "fortnite", "minecraft.net", "ea.com", "ubisoft", "playstation.com",
-        "xbox.com", "nintendo.com", "genshin", "hoyoverse", "pubg", "freefire", "bgmi",
-        "callofduty", "apexlegends", "dota2", "counter-strike", "csgo", "overwatch",
-        "clashofclans", "clashroyale", "brawlstars", "supercell", "zynga", "king.com",
-        "candycru", "agar.io", "slither.io", "krunker.io", "shellshock.io", "diep.io",
-        "paper-io", "1v1.lol", "now.gg", "geforcenow", "xboxcloud", "boosteroid",
-        "ign.com", "gamespot", "kotaku", "polygon.com", "pcgamer", "eurogamer",
-        "rockpapershotgun", "destructoid", "gamefaqs", "nexusmods", "curseforge",
-        "aternos", "speedrun.com", "hltv.org", "liquipedia", "op.gg", "u.gg",
-        "futbin", "chess.com", "lichess.org", "unblockedgames", "tyronegames"
+        "roblox", "poki", "crazygames", "coolmathgames", "coolmath-games", "miniclip",
+        "y8.com", "y8games", "friv", "kongregate", "armorgames", "newgrounds",
+        "addictinggames", "agame", "kizi", "kiz10", "gogy.com", "lagged.com",
+        "gamedistribution", "gamemonetize", "gamearter", "gamezop", "gamepix",
+        "silvergames", "kbhgames", "pacogames", "vitalitygames", "twoplayergames",
+        "playhop", "itch.io", "itch.zone", "gamejolt", "gameflare", "bgames",
+        "1001games", "minijuegos", "arkadium", "pogo.com", "iogames", "snokido",
+        "numuki", "brightestgames", "gamenora", "play-games", "retrogames",
+        "emulatorgames", "arcadespot", "classicreload", "romspedia", "romsgames",
+        "unblockedgames", "unblocked-games", "tyronegames", "classroom6x", "3kh0",
+        "ubg100", "ubg365", "ubg44", "ubg89", "ubg98", "hoodamath", "abcya",
+        "funbrain", "prodigygame", "nitrotype", "cookieclicker", "cookie-clicker",
+        "geometrydash", "geometry-dash", "retrobowl", "retro-bowl", "slopegame",
+        "slope-game", "subwaysurfers", "subway-surfers", "monkeymart", "monkey-mart",
+        "bitlife", "drifthunters", "drift-hunters", "smashkarts", "smash-karts",
+        "shellshockers", "shell-shockers", "1v1.lol", "1v1lol", "fnaf",
+        "fivenightsatfreddys", "agar.io", "slither.io", "krunker", "shellshock.io",
+        "diep.io", "paper-io", "ev.io", "voxiom.io", "territorial.io", "zombsroyale",
+        "moomoo.io", "surviv.io", "suroi.io", "deeeep.io", "mope.io", "hole-io",
+        "skribbl.io", "garticphone", "gartic.io", "neal.fun", "narrow.one",
+        "venge.io", "deadshot.io", "kirka.io", "repuls.io", "buildroyale",
+        "bonk.io", "wormate.io", "starve.io", "taming.io", "tetr.io", "slowroads",
+        "steampowered", "steamcommunity", "epicgames", "battle.net", "blizzard.com",
+        "riotgames", "leagueoflegends", "valorant", "fortnite", "minecraft.net",
+        "curseforge", "modrinth", "aternos", "minehut", "hypixel", "planetminecraft",
+        "ea.com", "ubisoft", "rockstargames", "playstation.com", "xbox.com",
+        "nintendo.com", "genshin", "hoyoverse", "starrail", "wutheringwaves",
+        "pubg", "freefire", "bgmi", "callofduty", "apexlegends", "dota2",
+        "counter-strike", "csgo", "overwatch", "clashofclans", "clashroyale",
+        "brawlstars", "supercell", "zynga", "king.com", "candycru", "raidshadowlegends",
+        "worldoftanks", "warthunder", "runescape", "now.gg", "geforcenow",
+        "xboxcloud", "boosteroid", "ign.com", "gamespot", "kotaku", "polygon.com",
+        "pcgamer", "eurogamer", "rockpapershotgun", "destructoid", "gamefaqs",
+        "gamesradar", "dexerto", "thegamer", "gamerant", "nexusmods", "gamebanana",
+        "speedrun.com", "hltv.org", "liquipedia", "op.gg", "u.gg", "mobalytics",
+        "futbin", "sofifa", "wowhead", "chess.com", "lichess.org", "solitaired",
+        "worldofsolitaire", "247games", "cardgames.io", "minesweeperonline",
+        "play2048", "2048game"
+    )
+
+    // Heuristic URL/Path fragments that identify web games, HTML5/Unity/WebGL game loaders, or Google Doodle/Arcade games
+    private val WEB_GAME_ENGINE_AND_PATH_SIGNATURES = arrayOf(
+        "unityloader.js",
+        "unityprogress.js",
+        ".framework.js",
+        ".loader.js",
+        "c2runtime.js",
+        "c3runtime.js",
+        "construct3",
+        "ruffle.js",
+        "/html5games/",
+        "/webgl-games/",
+        "/unblocked-games",
+        "/unblocked_games",
+        "/unblockedgames",
+        "/online-games/",
+        "/free-games/",
+        "/arcade-games/",
+        "/io-games/",
+        "fbx=snake_arcade",
+        "fbx=pacman",
+        "fbx=minesweeper",
+        "fbx=solitaire",
+        "fbx=tic_tac_toe",
+        "fbx=BlockBreaker",
+        "fbx=blockbreaker",
+        "/logos/doodles/"
     )
 
     // 5. DNS Zone: Social Media, Video/Music/Anime Streaming, Chat, Memes, Sports, Shopping & Ad Networks
@@ -163,7 +280,7 @@ object StudyBrowserFilter {
         "twitter.com", "x.com", "twimg.com", "threads.net",
         "snapchat.com", "sc-cdn.net", "pinterest.com", "pinimg.com", "pin.it",
         "reddit.com", "old.reddit.com", "redd.it", "redditmedia.com", "redditstatic.com",
-        "tumblr.com", "quora.com", "4chan.org", "4channel.org", "8kun.top", "kiwiFarms.net", "kiwifarms.net",
+        "tumblr.com", "quora.com", "4chan.org", "4channel.org", "8kun.top", "kiwifarms.net",
         "discord.com", "discord.gg", "discordapp.com", "discordapp.net", "discord.media",
         "twitch.tv", "ttvnw.net", "jtvnw.net", "kick.com", "trovo.live", "dlive.tv",
         "linkedin.com", "licdn.com", "bereal.com", "lemon8-app.com", "likee.video",
@@ -220,7 +337,7 @@ object StudyBrowserFilter {
         "signal.org", "wechat.com", "line.me", "viber.com", "kik.com", "omegle.com",
         "monkey.app", "chatroulette.com", "emeraldchat.com", "mastodon.social", "bsky.app",
         "vk.com", "ok.ru", "weibo.com", "douyin.com", "xiaohongshu.com", "kakaocorp.com",
-        "zalo.me", " guilded.gg", "guilded.gg", "groupme.com", "clubhouse.com",
+        "zalo.me", "guilded.gg", "groupme.com", "clubhouse.com",
         // Distracting Ad / Pop-up DNS Networks
         "doubleclick.net", "googlesyndication.com", "googleadservices.com",
         "adnxs.com", "taboola.com", "outbrain.com", "popads.net", "popcash.net",
@@ -235,7 +352,13 @@ object StudyBrowserFilter {
         "watch movies", "free movies", "full movie", "movie download", "anime stream",
         "watch anime", "read manga", "webtoons", "wattpad", "fanfiction",
         "unblocked games", "free online games", "play games", "io games",
-        "roblox", "fortnite", "valorant", "minecraft download", "poki games",
+        "browser games", "html5 games", "webgl games", "poki games", "crazy games",
+        "cool math games", "friv games", "y8 games", "miniclip games", "itch io games",
+        "roblox", "fortnite", "valorant", "minecraft download", "retro bowl",
+        "slope game", "subway surfers online", "cookie clicker", "monkey mart",
+        "geometry dash online", "drift hunters", "smash karts", "shell shockers",
+        "1v1 lol", "bitlife online", "five nights at freddys", "google snake game",
+        "google pacman", "play solitaire", "play minesweeper", "play 2048",
         "spotify web", "soundcloud", "9gag", "buzzfeed", "tmz", "celebrity gossip",
         "live cricket score", "cricbuzz", "ipl live", "football live stream",
         "amazon shopping", "flipkart", "myntra", "temu", "shein",
@@ -334,8 +457,8 @@ object StudyBrowserFilter {
             return StudyUrlVerdict.Blocked(
                 originalInput = trimmed,
                 host = extractHostFast(trimmed).ifBlank { "DNS Filter" },
-                category = "Gaming Blocked",
-                reason = "DNS Filter blocked gaming sites and game searches ($matchedGaming) during Focus Mode."
+                category = "Web Game Blocked",
+                reason = "DNS Filter blocked gaming sites and web game searches ($matchedGaming) during Focus Mode."
             )
         }
 
@@ -351,7 +474,7 @@ object StudyBrowserFilter {
                     originalInput = trimmed,
                     host = "Google Search",
                     category = "Distracting Search Blocked",
-                    reason = "Non-study entertainment searches ($matchedDistraction) are blocked during Focus Mode."
+                    reason = "Non-study entertainment or game searches ($matchedDistraction) are blocked during Focus Mode."
                 )
             }
             val encoded = try {
@@ -441,6 +564,19 @@ object StudyBrowserFilter {
             return dnsVerdict
         }
 
+        val lowerFullUrl = trimmed.lowercase(Locale.US)
+
+        // DNS Rule 2: Block embedded WebGL / Unity / Construct / Ruffle / Google Doodle game engine assets & paths
+        val matchedGameEngine = findWebGameSignature(rawHost, lowerFullUrl)
+        if (matchedGameEngine != null) {
+            return StudyUrlVerdict.Blocked(
+                originalInput = trimmed,
+                host = rawHost,
+                category = "Web Game Blocked (DNS Shield)",
+                reason = "DNS Filter blocked web game or game runtime ($matchedGameEngine) during Focus Mode."
+            )
+        }
+
         // For sub-resources (CSS, JS, images, fonts, XHR, iframes), also check keyword matches on the host
         if (isSubResource) {
             if (findMatchingKeyword(rawHost, ADULT_AND_GAMBLING_KEYWORDS) != null ||
@@ -460,6 +596,36 @@ object StudyBrowserFilter {
         if (isGoogleHost(rawHost)) {
             val path = uri.path?.lowercase(Locale.US) ?: ""
 
+            // Block Google Play Store games/apps browsing inside Study Browser
+            if (rawHost == "play.google.com") {
+                return StudyUrlVerdict.Blocked(
+                    originalInput = trimmed,
+                    host = rawHost,
+                    category = "App & Game Store Blocked",
+                    reason = "Google Play Store browsing is disabled inside Study Browser during Focus Mode."
+                )
+            }
+
+            // Block Google Sites unblocked game hubs (e.g., sites.google.com/view/unblocked-games-76)
+            if (rawHost == "sites.google.com") {
+                val siteSlug = (path + " " + (uri.query ?: "")).lowercase(Locale.US)
+                val siteGameMatch = findMatchingKeyword(siteSlug, GAMING_KEYWORDS)
+                    ?: findMatchingKeyword(siteSlug, DISTRACTING_SEARCH_KEYWORDS)
+                if (siteGameMatch != null ||
+                    siteSlug.contains("unblocked") ||
+                    siteSlug.contains("game") ||
+                    siteSlug.contains("arcade") ||
+                    siteSlug.contains("proxy")
+                ) {
+                    return StudyUrlVerdict.Blocked(
+                        originalInput = trimmed,
+                        host = rawHost,
+                        category = "Unblocked Game Site Blocked",
+                        reason = "DNS Filter blocked Google Sites game or proxy page ($rawHost$path)."
+                    )
+                }
+            }
+
             // Block Google cache / translate proxy paths
             if (path.startsWith("/translate") || path.contains("webcache")) {
                 val targetParam = uri.getQueryParameter("u") ?: uri.getQueryParameter("q")
@@ -468,7 +634,7 @@ object StudyBrowserFilter {
                 }
             }
 
-            // Unwrap Google redirect URLs (/url?q=..., /url?url=..., /imgres?imgurl=...) so we inspect the true destination DNS host!
+            // Unwrap Google redirect URLs (/url?q=..., /url?url=..., /imgres?imgurl=...) so we inspect the true destination DNS host
             if (path == "/url" || path.startsWith("/url/") || path.startsWith("/imgres") || path.startsWith("/aclk")) {
                 val targetParam = uri.getQueryParameter("q")
                     ?: uri.getQueryParameter("url")
@@ -513,7 +679,7 @@ object StudyBrowserFilter {
                     return StudyUrlVerdict.Blocked(
                         originalInput = searchQuery,
                         host = "Google Search",
-                        category = "Gaming Search Blocked",
+                        category = "Web Game Search Blocked",
                         reason = "Searches for gaming or online games ($gamingInQuery) are blocked during Focus Mode."
                     )
                 }
@@ -523,7 +689,7 @@ object StudyBrowserFilter {
                         originalInput = searchQuery,
                         host = "Google Search",
                         category = "Distracting Search Blocked",
-                        reason = "Searches for social media, movies, or entertainment ($distractionInQuery) are blocked."
+                        reason = "Searches for social media, movies, or games ($distractionInQuery) are blocked."
                     )
                 }
             }
@@ -557,7 +723,7 @@ object StudyBrowserFilter {
             return StudyUrlVerdict.Blocked(
                 originalInput = trimmed,
                 host = rawHost,
-                category = "Gaming Site Blocked (DNS Shield)",
+                category = "Web Game Blocked (DNS Shield)",
                 reason = "DNS Filter blocked gaming website or online game ($rawHost) during Focus Mode."
             )
         }
@@ -568,8 +734,7 @@ object StudyBrowserFilter {
 
     /**
      * Hierarchical O(1) DNS hostname evaluator:
-     * Walks every domain suffix of [rawHost] (e.g., `a.b.youtube.com` -> `a.b.youtube.com`, `b.youtube.com`, `youtube.com`)
-     * against our pre-indexed DNS block sets.
+     * Walks every domain suffix of [rawHost] against pre-indexed DNS block sets.
      */
     private fun evaluateDnsHostname(rawHost: String, originalUrl: String): StudyUrlVerdict.Blocked? {
         if (ADULT_AND_GAMBLING_TLDS.any { rawHost.endsWith(it) }) {
@@ -578,6 +743,14 @@ object StudyBrowserFilter {
                 host = rawHost,
                 category = "Adult Domain Blocked (DNS Shield)",
                 reason = "DNS Filter blocked restricted top-level domain ($rawHost)."
+            )
+        }
+        if (GAMING_TLDS.any { rawHost.endsWith(it) }) {
+            return StudyUrlVerdict.Blocked(
+                originalInput = originalUrl,
+                host = rawHost,
+                category = "Gaming Domain Blocked (DNS Shield)",
+                reason = "DNS Filter blocked `.games` / `.game` domain ($rawHost) during Focus Mode."
             )
         }
 
@@ -595,7 +768,7 @@ object StudyBrowserFilter {
                 return StudyUrlVerdict.Blocked(
                     originalInput = originalUrl,
                     host = rawHost,
-                    category = "Gaming Site Blocked (DNS Shield)",
+                    category = "Web Game Blocked (DNS Shield)",
                     reason = "DNS Filter blocked gaming domain ($rawHost) during Focus Mode."
                 )
             }
@@ -631,9 +804,46 @@ object StudyBrowserFilter {
         return null
     }
 
+    /**
+     * Heuristic detector for web game domains, unblocked game mirrors, and HTML5/Unity/Construct game bundles.
+     * Avoids blocking legitimate academic/developer documentation hosts (`wikipedia.org`, `github.com`, `stackoverflow.com`, `.edu`, `.gov`).
+     */
+    private fun findWebGameSignature(rawHost: String, lowerFullUrl: String): String? {
+        for (sig in WEB_GAME_ENGINE_AND_PATH_SIGNATURES) {
+            if (lowerFullUrl.contains(sig)) {
+                return sig
+            }
+        }
+        // Block any domain whose primary label contains `unblocked` or ends with `games.com` / `games.io` / `games.net` / `games.org`
+        if (rawHost.contains("unblocked") ||
+            rawHost.endsWith("games.com") ||
+            rawHost.endsWith("games.io") ||
+            rawHost.endsWith("games.net") ||
+            rawHost.endsWith("games.org") ||
+            rawHost.endsWith("games.gg") ||
+            rawHost.endsWith("game.io")
+        ) {
+            return rawHost
+        }
+        // Block `*.github.io` or `*.gitlab.io` or `*.vercel.app` or `*.netlify.app` pages hosting unblocked games
+        if ((rawHost.endsWith(".github.io") ||
+                rawHost.endsWith(".gitlab.io") ||
+                rawHost.endsWith(".pages.dev") ||
+                rawHost.endsWith(".netlify.app") ||
+                rawHost.endsWith(".vercel.app")) &&
+            (lowerFullUrl.contains("game") ||
+                lowerFullUrl.contains("unblocked") ||
+                lowerFullUrl.contains("ubg") ||
+                lowerFullUrl.contains("arcade") ||
+                lowerFullUrl.contains("emulator"))
+        ) {
+            return rawHost
+        }
+        return null
+    }
+
     private fun isIpAddressLiteral(host: String): Boolean {
         if (host.startsWith("[") || host.contains(":")) return true
-        // Fast IPv4 check: all characters are digits or dots and ends with a digit
         var hasDigit = false
         var dotCount = 0
         for (ch in host) {
@@ -651,13 +861,11 @@ object StudyBrowserFilter {
      * Returns true ONLY if the URL's DNS hostname and path pass the study filter.
      */
     fun shouldAllowSubresourceRequest(url: String): Boolean {
-        return evaluateNavigationUrl(url) is StudyUrlVerdict.Allowed
+        return evaluateNavigationUrl(url, isSubResource = true) is StudyUrlVerdict.Allowed
     }
 
     /**
      * Validates whether a file download URL is permitted under the Focus DNS & Content Shield.
-     * Allows downloading any study resource (PDFs, lecture slides, documents, datasets, images, archives)
-     * from non-blocked domains while blocking downloads from adult, gaming, social, or proxy sites.
      */
     fun isSafeDownloadUrl(url: String): Boolean {
         val trimmed = url.trim()
@@ -723,19 +931,44 @@ object StudyBrowserFilter {
             rawHost.endsWith(".googleusercontent.com")
     }
 
+    /**
+     * Zero-Regex-Allocation keyword matcher:
+     * For short keywords (<= 4 chars without a dot, e.g., "sex", "xxx", "fuq", "fnaf"),
+     * enforces non-alphanumeric word boundaries using direct character inspection.
+     */
     private fun findMatchingKeyword(lowerText: String, keywords: Set<String>): String? {
+        if (lowerText.isEmpty()) return null
         for (kw in keywords) {
-            val cleanKw = kw.lowercase(Locale.US)
-            if (cleanKw.length <= 4 && !cleanKw.contains('.')) {
-                val regex = Regex("(^|[^a-z0-9])${Regex.escape(cleanKw)}([^a-z0-9]|$)")
-                if (regex.containsMatchIn(lowerText)) {
-                    return cleanKw
+            if (kw.length <= 4 && !kw.contains('.')) {
+                if (containsWholeTokenFast(lowerText, kw)) {
+                    return kw
                 }
-            } else if (lowerText.contains(cleanKw)) {
-                return cleanKw
+            } else if (lowerText.contains(kw)) {
+                return kw
             }
         }
         return null
+    }
+
+    private fun containsWholeTokenFast(text: String, token: String): Boolean {
+        val tokenLen = token.length
+        val maxStart = text.length - tokenLen
+        if (maxStart < 0) return false
+        var startIndex = text.indexOf(token, 0)
+        while (startIndex >= 0) {
+            val beforeOk = startIndex == 0 || !isAsciiAlphaNum(text[startIndex - 1])
+            val afterIdx = startIndex + tokenLen
+            val afterOk = afterIdx >= text.length || !isAsciiAlphaNum(text[afterIdx])
+            if (beforeOk && afterOk) {
+                return true
+            }
+            startIndex = text.indexOf(token, startIndex + 1)
+        }
+        return false
+    }
+
+    private fun isAsciiAlphaNum(ch: Char): Boolean {
+        return (ch in 'a'..'z') || (ch in '0'..'9') || (ch in 'A'..'Z')
     }
 
     private fun extractHostFast(input: String): String {

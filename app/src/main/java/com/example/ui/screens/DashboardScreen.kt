@@ -565,17 +565,29 @@ fun FocusSanctuaryScreen(
 
                         // Compact Pomodoro Rhythm Toggle & Customizer Bar
                         val pomoCardShape = RoundedCornerShape(16.dp)
+                        val activePresetLabel = remember(
+                            uiState.pomodoroWorkMinutes,
+                            uiState.pomodoroBreakMinutes
+                        ) {
+                            when (uiState.pomodoroWorkMinutes to uiState.pomodoroBreakMinutes) {
+                                25 to 5 -> "Classic"
+                                45 to 10 -> "Deep Work"
+                                50 to 10 -> "Academic"
+                                60 to 15 -> "Marathon"
+                                else -> "Custom"
+                            }
+                        }
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(pomoCardShape)
-                                .background(palette.elevated.copy(alpha = 0.76f))
+                                .background(palette.elevated.copy(alpha = 0.78f))
                                 .border(
                                     1.dp,
-                                    if (uiState.pomodoroEnabled) palette.gold.copy(alpha = 0.48f) else palette.border.copy(alpha = 0.65f),
+                                    if (uiState.pomodoroEnabled) palette.gold.copy(alpha = 0.52f) else palette.border.copy(alpha = 0.65f),
                                     pomoCardShape
                                 )
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                .padding(horizontal = 12.dp, vertical = 11.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Row(
@@ -589,30 +601,60 @@ fun FocusSanctuaryScreen(
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(32.dp)
-                                            .clip(RoundedCornerShape(9.dp))
-                                            .background(palette.gold.copy(alpha = 0.16f)),
+                                            .size(34.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(
+                                                if (uiState.pomodoroEnabled) palette.gold.copy(alpha = 0.2f)
+                                                else palette.surface.copy(alpha = 0.85f)
+                                            ),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.Schedule,
                                             contentDescription = null,
-                                            tint = palette.gold,
+                                            tint = if (uiState.pomodoroEnabled) palette.gold else palette.inkSecondary,
                                             modifier = Modifier.size(18.dp)
                                         )
                                     }
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Column(modifier = Modifier.weight(1f)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                text = "Pomodoro Intervals",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = palette.inkPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(
+                                                        if (uiState.pomodoroEnabled) palette.gold.copy(alpha = 0.18f)
+                                                        else palette.surface.copy(alpha = 0.85f)
+                                                    )
+                                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                            ) {
+                                                Text(
+                                                    text = activePresetLabel,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (uiState.pomodoroEnabled) palette.gold else palette.inkSecondary,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
                                         Text(
-                                            text = "Pomodoro Intervals",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = palette.inkPrimary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = "${uiState.pomodoroWorkMinutes}m focus • ${uiState.pomodoroBreakMinutes}m rest",
+                                            text = if (uiState.pomodoroEnabled) {
+                                                "${uiState.pomodoroWorkMinutes}m focus • ${uiState.pomodoroBreakMinutes}m rest rhythm active"
+                                            } else {
+                                                "Tap any preset below or toggle on (${uiState.pomodoroWorkMinutes}m / ${uiState.pomodoroBreakMinutes}m)"
+                                            },
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Medium,
                                             color = if (uiState.pomodoroEnabled) palette.gold else palette.inkSecondary,
@@ -636,6 +678,97 @@ fun FocusSanctuaryScreen(
                                 )
                             }
 
+                            // Symmetric 2x2 Equal-Width Grid for the 4 Pomodoro Presets (Always accessible for 1-tap selection)
+                            val presetRows = remember {
+                                listOf(
+                                    listOf(Triple(25, 5, "Classic"), Triple(45, 10, "Deep Work")),
+                                    listOf(Triple(50, 10, "Academic"), Triple(60, 15, "Marathon"))
+                                )
+                            }
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
+                                presetRows.forEach { rowPresets ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        rowPresets.forEach { (wMin, bMin, presetTitle) ->
+                                            val isMatchingInterval = uiState.pomodoroWorkMinutes == wMin &&
+                                                uiState.pomodoroBreakMinutes == bMin
+                                            val selected = uiState.pomodoroEnabled && isMatchingInterval
+                                            val chipShape = RoundedCornerShape(12.dp)
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .heightIn(min = 48.dp)
+                                                    .clip(chipShape)
+                                                    .background(
+                                                        when {
+                                                            selected -> palette.gold.copy(alpha = 0.22f)
+                                                            isMatchingInterval -> palette.gold.copy(alpha = 0.1f)
+                                                            else -> palette.surface.copy(alpha = 0.9f)
+                                                        }
+                                                    )
+                                                    .border(
+                                                        width = if (selected) 1.5.dp else 1.dp,
+                                                        color = when {
+                                                            selected -> palette.gold
+                                                            isMatchingInterval -> palette.gold.copy(alpha = 0.45f)
+                                                            else -> palette.border.copy(alpha = 0.68f)
+                                                        },
+                                                        shape = chipShape
+                                                    )
+                                                    .iosSpringClick {
+                                                        focusManager.clearFocus()
+                                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        onApplyPomodoroPreset(wMin, bMin)
+                                                    }
+                                                    .padding(horizontal = 10.dp, vertical = 7.dp)
+                                                    .testTag("dashboard_pomodoro_preset_${wMin}_${bMin}"),
+                                                contentAlignment = Alignment.CenterStart
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.SpaceBetween
+                                                ) {
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(
+                                                            text = presetTitle,
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            fontSize = 10.sp,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            color = if (selected) palette.gold else palette.inkSecondary,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                        Text(
+                                                            text = "${wMin}m / ${bMin}m",
+                                                            fontFamily = JetBrainsMonoFamily,
+                                                            style = MaterialTheme.typography.labelMedium,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = if (selected) palette.gold else palette.inkPrimary,
+                                                            maxLines = 1,
+                                                            softWrap = false
+                                                        )
+                                                    }
+                                                    if (selected) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.CheckCircle,
+                                                            contentDescription = "Selected preset",
+                                                            tint = palette.gold,
+                                                            modifier = Modifier.size(16.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
                             AnimatedVisibility(
                                 visible = uiState.pomodoroEnabled,
                                 enter = expandVertically() + fadeIn(),
@@ -645,61 +778,60 @@ fun FocusSanctuaryScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    // Symmetric 2x2 Equal-Width Grid for the 4 Pomodoro Presets
-                                    val presetRows = remember {
-                                        listOf(
-                                            listOf(25 to 5, 45 to 10),
-                                            listOf(50 to 10, 60 to 15)
-                                        )
-                                    }
-                                    Column(
+                                    // Quick 1-Tap Session Length Alignment Chips for Active Pomodoro Rhythm
+                                    val cycleTotalMin = uiState.pomodoroWorkMinutes + uiState.pomodoroBreakMinutes
+                                    val twoCyclesMin = (cycleTotalMin * 2).coerceAtMost(720)
+                                    val currentTotalMin = uiState.selectedHours * 60 + uiState.selectedMinutes
+                                    Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        verticalArrangement = Arrangement.spacedBy(7.dp)
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        presetRows.forEach { rowPresets ->
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                rowPresets.forEach { (wMin, bMin) ->
-                                                    val selected = uiState.pomodoroWorkMinutes == wMin &&
-                                                        uiState.pomodoroBreakMinutes == bMin
-                                                    val chipShape = RoundedCornerShape(11.dp)
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .weight(1f)
-                                                            .heightIn(min = 38.dp)
-                                                            .clip(chipShape)
-                                                            .background(
-                                                                if (selected) palette.gold.copy(alpha = 0.22f)
-                                                                else palette.surface.copy(alpha = 0.88f)
-                                                            )
-                                                            .border(
-                                                                width = if (selected) 1.4.dp else 1.dp,
-                                                                color = if (selected) palette.gold else palette.border.copy(alpha = 0.68f),
-                                                                shape = chipShape
-                                                            )
-                                                            .iosSpringClick {
-                                                                focusManager.clearFocus()
-                                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                                onApplyPomodoroPreset(wMin, bMin)
-                                                            }
-                                                            .padding(horizontal = 8.dp, vertical = 7.dp)
-                                                            .testTag("dashboard_pomodoro_preset_${wMin}_${bMin}"),
-                                                        contentAlignment = Alignment.Center
-                                                    ) {
-                                                        Text(
-                                                            text = "${wMin}m / ${bMin}m",
-                                                            fontFamily = JetBrainsMonoFamily,
-                                                            style = MaterialTheme.typography.labelMedium,
-                                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-                                                            color = if (selected) palette.gold else palette.inkPrimary,
-                                                            textAlign = TextAlign.Center,
-                                                            maxLines = 1,
-                                                            softWrap = false
-                                                        )
+                                        Text(
+                                            text = "Fit Session:",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = palette.inkSecondary,
+                                            maxLines = 1
+                                        )
+                                        listOf(
+                                            "1 Focus (${uiState.pomodoroWorkMinutes}m)" to uiState.pomodoroWorkMinutes,
+                                            "1 Cycle (${cycleTotalMin}m)" to cycleTotalMin,
+                                            "2 Cycles (${twoCyclesMin}m)" to twoCyclesMin
+                                        ).forEach { (chipLabel, targetMins) ->
+                                            val isCurrentTotal = currentTotalMin == targetMins
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(
+                                                        if (isCurrentTotal) palette.emerald.copy(alpha = 0.2f)
+                                                        else palette.surface.copy(alpha = 0.78f)
+                                                    )
+                                                    .border(
+                                                        width = 1.dp,
+                                                        color = if (isCurrentTotal) palette.emerald else palette.border.copy(alpha = 0.55f),
+                                                        shape = RoundedCornerShape(8.dp)
+                                                    )
+                                                    .iosSpringClick {
+                                                        focusManager.clearFocus()
+                                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        onSetHours(targetMins / 60)
+                                                        onSetMinutes(targetMins % 60)
                                                     }
-                                                }
+                                                    .padding(horizontal = 6.dp, vertical = 5.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = chipLabel,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontSize = 10.sp,
+                                                    fontWeight = if (isCurrentTotal) FontWeight.Bold else FontWeight.Medium,
+                                                    color = if (isCurrentTotal) palette.emerald else palette.inkPrimary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    textAlign = TextAlign.Center
+                                                )
                                             }
                                         }
                                     }

@@ -85,9 +85,20 @@ class ExampleRobolectricTest {
         assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://onlyfans.com") is StudyUrlVerdict.Blocked)
         assertTrue(StudyBrowserFilter.evaluateInputOrUrl("free porn videos") is StudyUrlVerdict.Blocked)
 
-        // Gaming sites and queries must be strictly blocked
+        // Gaming sites, web game portals, .io games, and unblocked game mirrors must be strictly blocked
         assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://www.roblox.com") is StudyUrlVerdict.Blocked)
         assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://poki.com") is StudyUrlVerdict.Blocked)
+        assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://www.crazygames.com/game/ragdoll-archers") is StudyUrlVerdict.Blocked)
+        assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://www.coolmathgames.com/0-run-3") is StudyUrlVerdict.Blocked)
+        assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://www.y8.com") is StudyUrlVerdict.Blocked)
+        assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://www.friv.com") is StudyUrlVerdict.Blocked)
+        assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://krunker.io") is StudyUrlVerdict.Blocked)
+        assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://shellshock.io") is StudyUrlVerdict.Blocked)
+        assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://smashkarts.io") is StudyUrlVerdict.Blocked)
+        assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://1v1.lol") is StudyUrlVerdict.Blocked)
+        assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://3kh0.github.io/projects/retro-bowl") is StudyUrlVerdict.Blocked)
+        assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://sites.google.com/view/unblocked-games-76/home") is StudyUrlVerdict.Blocked)
+        assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://www.google.com/search?q=snake&fbx=snake_arcade") is StudyUrlVerdict.Blocked)
         assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://store.steampowered.com") is StudyUrlVerdict.Blocked)
         assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://twitch.tv") is StudyUrlVerdict.Blocked)
 
@@ -126,7 +137,7 @@ class ExampleRobolectricTest {
             (upgradedVerdict as StudyUrlVerdict.Allowed).normalizedUrl
         )
 
-        // DNS-level filter must block raw IP literals, nested subdomains, web proxies, and ad/pop-up networks
+        // DNS-level filter must block raw IP literals, nested subdomains, web proxies, ad networks, and game engine loaders
         assertTrue(StudyBrowserFilter.evaluateInputOrUrl("https://1.1.1.1") is StudyUrlVerdict.Blocked)
         assertTrue(StudyBrowserFilter.evaluateNavigationUrl("https://93.184.216.34/study") is StudyUrlVerdict.Blocked)
         assertTrue(StudyBrowserFilter.evaluateNavigationUrl("https://m.youtube.com/watch?v=abc") is StudyUrlVerdict.Blocked)
@@ -135,6 +146,8 @@ class ExampleRobolectricTest {
         assertTrue(StudyBrowserFilter.evaluateNavigationUrl("https://croxyproxy.com") is StudyUrlVerdict.Blocked)
         assertFalse(StudyBrowserFilter.shouldAllowSubresourceRequest("https://doubleclick.net/ad.js"))
         assertFalse(StudyBrowserFilter.shouldAllowSubresourceRequest("https://i.ytimg.com/vi/test/hqdefault.jpg"))
+        assertFalse(StudyBrowserFilter.shouldAllowSubresourceRequest("https://html5.gamedistribution.com/rvvASMiM/game.js"))
+        assertFalse(StudyBrowserFilter.shouldAllowSubresourceRequest("https://cdn.example.org/build/unityloader.js"))
         assertTrue(StudyBrowserFilter.shouldAllowSubresourceRequest("https://en.wikipedia.org/static/images/project-logos/enwiki.png"))
     }
 
