@@ -77,6 +77,7 @@ class FocusMonitorService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        activeServiceInstance = this
         isServiceRunning = true
         lockStore = FocusLockStore(this)
         createNotificationChannel()
@@ -86,6 +87,7 @@ class FocusMonitorService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        activeServiceInstance = this
         if (intent?.action == ACTION_STOP_SERVICE) {
             shutdownCleanly()
             return START_NOT_STICKY
@@ -129,7 +131,9 @@ class FocusMonitorService : Service() {
         lastNotifUpdateMs = System.currentTimeMillis()
         startMonitoringLoop()
 
-        return START_STICKY
+        // Use START_NOT_STICKY so Android OS never auto-restarts FocusMonitorService in the background
+        // after a session completes (FocusWatchdogReceiver & AccessibilityGuard handle active session persistence).
+        return START_NOT_STICKY
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -151,6 +155,9 @@ class FocusMonitorService : Service() {
     }
 
     override fun onDestroy() {
+        if (activeServiceInstance === this) {
+            activeServiceInstance = null
+        }
         isServiceRunning = false
         monitorJob?.cancel()
         unregisterScreenReceiver()
@@ -163,6 +170,7 @@ class FocusMonitorService : Service() {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             nm?.cancel(NOTIFICATION_ID)
             nm?.cancel(COMPLETION_NOTIFICATION_ID)
+            nm?.cancelAll()
         } catch (_: Exception) {
         }
         if (!isStoppingIntentionally && ::lockStore.isInitialized && lockStore.isSessionActive()) {
@@ -178,9 +186,12 @@ class FocusMonitorService : Service() {
         super.onDestroy()
     }
 
-    private fun shutdownCleanly() {
+    internal fun shutdownCleanly() {
         isStoppingIntentionally = true
         isServiceRunning = false
+        if (activeServiceInstance === this) {
+            activeServiceInstance = null
+        }
         monitorJob?.cancel()
         PermissionHelper.setCurrentlyAllowedForegroundPackage(null)
         FocusWatchdogReceiver.cancel(this)
@@ -669,6 +680,9 @@ class FocusMonitorService : Service() {
         @Volatile
         var isStoppingIntentionally = false
 
+        @Volatile
+        var activeServiceInstance: FocusMonitorService? = null
+
         fun notifySessionCompletedNaturally(context: Context, taskTitle: String, minutes: Int) {
             val appCtx = context.applicationContext
             if (!PermissionHelper.hasPostNotificationsPermission(appCtx)) return
@@ -789,8 +803,13 @@ class FocusMonitorService : Service() {
                 }
             }
 
-            // Cancel all Focus notifications and stop the foreground service so zero notifications
-            // or background services remain alive after Focus ends
+            // Immediately shut down the live service instance, detach foreground notification,
+            // cancel all notifications, and stop the service so Unrestricted Battery / Accessibility
+            // never holds Focus alive in the background.
+            try {
+                activeServiceInstance?.shutdownCleanly()
+            } catch (_: Exception) {
+            }
             try {
                 val nm = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
                 nm?.cancel(NOTIFICATION_ID)
@@ -803,17 +822,53 @@ class FocusMonitorService : Service() {
             } catch (_: Exception) {
             }
 
-            // If Focus was visible on screen when the session finished, return to the device's
-            // System Home Launcher before closing and removing all Focus tasks from Recents.
-            val wasFocusVisible = FocusOverlayController.isMainActivityResumed
-            if (wasFocusVisible) {
-                PermissionHelper.restoreAndLaunchSystemHomeLauncher(
-                    context = appCtx,
-                    launchSystemHome = true
-                )
+            val liveActivity = FocusOverlayController.getMainActivityIfAlive()
+            val wasFocusVisible = FocusOverlayController.isMainActivityResumed || liveActivity != null
+            val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
+            mainHandler.post {
+                if (wasFocusVisible) {
+                    try {
+                        FocusGuardAccessibilityService.activeInstance?.performGlobalAction(
+                            android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME
+                        )
+                    } catch (_: Exception) {
+                    }
+                    PermissionHelper.restoreAndLaunchSystemHomeLauncher(
+                        context = liveActivity ?: appCtx,
+                        launchSystemHome = true
+                    )
+                }
+                FocusOverlayController.finishMainActivityIfPresent()
+                closeBackgroundAppTasks(appCtx)
             }
-            FocusOverlayController.finishMainActivityIfPresent()
-            closeBackgroundAppTasks(appCtx)
+
+            // Follow-up sweeps to ensure any Activity/Recents card or notification still transitioning
+            // during the Home animation is completely closed and removed.
+            mainHandler.postDelayed({
+                if (!FocusLockStore(appCtx).isSessionActiveFast()) {
+                    try {
+                        activeServiceInstance?.shutdownCleanly()
+                        appCtx.stopService(Intent(appCtx, FocusMonitorService::class.java))
+                    } catch (_: Exception) {
+                    }
+                    FocusOverlayController.finishMainActivityIfPresent()
+                    closeBackgroundAppTasks(appCtx)
+                }
+            }, 180L)
+
+            mainHandler.postDelayed({
+                if (!FocusLockStore(appCtx).isSessionActiveFast()) {
+                    try {
+                        val nm = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                        nm?.cancelAll()
+                    } catch (_: Exception) {
+                    }
+                    FocusOverlayController.finishMainActivityIfPresent()
+                    closeBackgroundAppTasks(appCtx)
+                    com.example.data.AppIconCache.trim()
+                }
+            }, 450L)
         }
 
         fun stop(context: Context, closeTasks: Boolean = false) {
@@ -826,6 +881,10 @@ class FocusMonitorService : Service() {
             FocusOverlayController.forceRemoveAnchor(appCtx)
             FocusGuardAccessibilityService.activeInstance?.enterDormantMode()
             turnOffDoNotDisturb(appCtx)
+            try {
+                activeServiceInstance?.shutdownCleanly()
+            } catch (_: Exception) {
+            }
             try {
                 val nm = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
                 nm?.cancel(NOTIFICATION_ID)
@@ -856,16 +915,19 @@ class FocusMonitorService : Service() {
                 FocusGuardAccessibilityService.activeInstance?.enterDormantMode()
                 turnOffDoNotDisturb(appCtx, store)
                 try {
+                    activeServiceInstance?.shutdownCleanly()
+                } catch (_: Exception) {
+                }
+                try {
                     val nm = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
                     nm?.cancel(NOTIFICATION_ID)
                     nm?.cancel(COMPLETION_NOTIFICATION_ID)
+                    nm?.cancelAll()
                 } catch (_: Exception) {
                 }
-                if (isServiceRunning) {
-                    try {
-                        appCtx.stopService(Intent(appCtx, FocusMonitorService::class.java))
-                    } catch (_: Exception) {
-                    }
+                try {
+                    appCtx.stopService(Intent(appCtx, FocusMonitorService::class.java))
+                } catch (_: Exception) {
                 }
             }
         }

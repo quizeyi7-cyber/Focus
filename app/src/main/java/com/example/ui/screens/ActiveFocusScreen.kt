@@ -73,6 +73,7 @@ import com.example.data.StudyTask
 import com.example.system.FocusMonitorService
 import com.example.system.PermissionHelper
 import com.example.ui.components.FocusAtmosphereBackground
+import com.example.ui.components.FocusTreeSpecies
 import com.example.ui.components.GlassObsidianCard
 import com.example.ui.components.LivingFocusTreeDial
 import com.example.ui.components.TreeGrowthStage
@@ -90,6 +91,7 @@ fun ActiveFocusScreen(
     tasks: List<StudyTask>,
     allowedApps: List<InstalledAppInfo>,
     onToggleTaskComplete: (StudyTask) -> Unit,
+    selectedTreeSpecies: FocusTreeSpecies = FocusTreeSpecies.EMERALD_OAK,
     isStudyBrowserOpen: Boolean = false,
     studyBrowserInitialUrl: String? = null,
     onOpenStudyBrowser: () -> Unit = {},
@@ -325,13 +327,14 @@ fun ActiveFocusScreen(
 
                         Spacer(modifier = Modifier.height(12.dp))
 
-                        // 1. Centerpiece 3D Living Focus Tree inside Glowing Emerald Progress Ring
+                        // 1. Centerpiece 3D Living Focus Tree inside Glowing Progress Ring
                         LivingFocusTreeDial(
                             elapsedFraction = elapsedFraction,
                             ringProgress = ringProgress,
                             isBreak = isBreak,
                             cycleNumber = pomodoroPhase?.cycleNumber ?: 1,
-                            dialSize = dialDiameter
+                            dialSize = dialDiameter,
+                            species = selectedTreeSpecies
                         )
 
                         Spacer(modifier = Modifier.height(14.dp))

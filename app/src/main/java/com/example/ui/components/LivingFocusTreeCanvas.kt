@@ -49,10 +49,184 @@ enum class TreeGrowthStage(
     val subtitle: String
 ) {
     SEED(1, "Seed", "Rooting in deep focus"),
-    SPROUT(2, "Sprout", "First emerald leaves emerging"),
+    SPROUT(2, "Sprout", "First leaves emerging"),
     SAPLING(3, "Sapling", "Young trunk & branches forming"),
     YOUNG_TREE(4, "Young Tree", "Canopy expanding in deep work"),
-    FULLY_GROWN(5, "Fully Grown Tree", "Majestic emerald sanctuary tree")
+    FULLY_GROWN(5, "Fully Grown Tree", "Majestic sanctuary tree")
+}
+
+/**
+ * Handcrafted 3D Botanical Tree Species for Focus Sanctuary customization.
+ */
+enum class FocusTreeSpecies(
+    val id: String,
+    val displayName: String,
+    val shortName: String,
+    val tagline: String,
+    val badgeAccent: Color
+) {
+    EMERALD_OAK(
+        id = "emerald_oak",
+        displayName = "Emerald Oak",
+        shortName = "Emerald",
+        tagline = "Lush jade crown & golden fireflies",
+        badgeAccent = Color(0xFF10B981)
+    ),
+    SAKURA_BLOSSOM(
+        id = "sakura_blossom",
+        displayName = "Sakura Blossom",
+        shortName = "Sakura",
+        tagline = "Rose cherry blooms & drifting petals",
+        badgeAccent = Color(0xFFF472B6)
+    ),
+    GOLDEN_GINKGO(
+        id = "golden_ginkgo",
+        displayName = "Golden Ginkgo",
+        shortName = "Ginkgo",
+        tagline = "Radiant amber fan leaves & sun motes",
+        badgeAccent = Color(0xFFF59E0B)
+    ),
+    MYSTIC_PINE(
+        id = "mystic_pine",
+        displayName = "Mystic Pine",
+        shortName = "Pine",
+        tagline = "Layered alpine evergreen & starlight",
+        badgeAccent = Color(0xFF2DD4BF)
+    ),
+    SPIRIT_WILLOW(
+        id = "spirit_willow",
+        displayName = "Spirit Willow",
+        shortName = "Willow",
+        tagline = "Bioluminescent cyan vines & wisps",
+        badgeAccent = Color(0xFF38BDF8)
+    ),
+    ROYAL_JACARANDA(
+        id = "royal_jacaranda",
+        displayName = "Royal Jacaranda",
+        shortName = "Jacaranda",
+        tagline = "Amethyst-violet canopy & blossoms",
+        badgeAccent = Color(0xFFA78BFA)
+    );
+
+    companion object {
+        fun fromId(id: String?): FocusTreeSpecies {
+            return entries.firstOrNull { it.id == id } ?: EMERALD_OAK
+        }
+    }
+}
+
+private data class TreeSpeciesPalette(
+    val domeTop: Color,
+    val canopyShadow: Color,
+    val canopyDeep: Color,
+    val canopyPrimary: Color,
+    val canopyHighlight: Color,
+    val canopySoftGlow: Color,
+    val blossomOuter: Color,
+    val blossomCore: Color,
+    val barkDark: Color,
+    val barkMid: Color,
+    val barkRim: Color,
+    val sporePrimary: Color,
+    val sporeSecondary: Color
+)
+
+private fun FocusTreeSpecies.palette(): TreeSpeciesPalette = when (this) {
+    FocusTreeSpecies.EMERALD_OAK -> TreeSpeciesPalette(
+        domeTop = Color(0xFF071C15),
+        canopyShadow = Color(0xFF064E3B).copy(alpha = 0.88f),
+        canopyDeep = Color(0xFF047857),
+        canopyPrimary = Color(0xFF10B981),
+        canopyHighlight = Color(0xFF6EE7B7),
+        canopySoftGlow = Color(0xFFA7F3D0),
+        blossomOuter = Color(0xFFF5C451),
+        blossomCore = Color(0xFFFDE68A),
+        barkDark = Color(0xFF1F1916),
+        barkMid = Color(0xFF3A2D25),
+        barkRim = Color(0xFF8C7355),
+        sporePrimary = Color(0xFFF5C451),
+        sporeSecondary = Color(0xFF6EE7B7)
+    )
+
+    FocusTreeSpecies.SAKURA_BLOSSOM -> TreeSpeciesPalette(
+        domeTop = Color(0xFF1D0D18),
+        canopyShadow = Color(0xFF701A46).copy(alpha = 0.88f),
+        canopyDeep = Color(0xFFBE185D),
+        canopyPrimary = Color(0xFFF472B6),
+        canopyHighlight = Color(0xFFFBCFE8),
+        canopySoftGlow = Color(0xFFFDF2F8),
+        blossomOuter = Color(0xFFF9A8D4),
+        blossomCore = Color(0xFFFFF1F2),
+        barkDark = Color(0xFF23161B),
+        barkMid = Color(0xFF422A33),
+        barkRim = Color(0xFF9F7182),
+        sporePrimary = Color(0xFFF9A8D4),
+        sporeSecondary = Color(0xFFFDE68A)
+    )
+
+    FocusTreeSpecies.GOLDEN_GINKGO -> TreeSpeciesPalette(
+        domeTop = Color(0xFF1E1607),
+        canopyShadow = Color(0xFF78350F).copy(alpha = 0.88f),
+        canopyDeep = Color(0xFFB45309),
+        canopyPrimary = Color(0xFFF59E0B),
+        canopyHighlight = Color(0xFFFCD34D),
+        canopySoftGlow = Color(0xFFFEF3C7),
+        blossomOuter = Color(0xFFFBBF24),
+        blossomCore = Color(0xFFFFFBEB),
+        barkDark = Color(0xFF211A12),
+        barkMid = Color(0xFF443321),
+        barkRim = Color(0xFFA38252),
+        sporePrimary = Color(0xFFFCD34D),
+        sporeSecondary = Color(0xFFF59E0B)
+    )
+
+    FocusTreeSpecies.MYSTIC_PINE -> TreeSpeciesPalette(
+        domeTop = Color(0xFF071D20),
+        canopyShadow = Color(0xFF0F3D3E).copy(alpha = 0.90f),
+        canopyDeep = Color(0xFF0F766E),
+        canopyPrimary = Color(0xFF14B8A6),
+        canopyHighlight = Color(0xFF5EEAD4),
+        canopySoftGlow = Color(0xFFCCFBF1),
+        blossomOuter = Color(0xFF99F6E4),
+        blossomCore = Color(0xFFF0FDFA),
+        barkDark = Color(0xFF1B1917),
+        barkMid = Color(0xFF362E29),
+        barkRim = Color(0xFF7E7267),
+        sporePrimary = Color(0xFF5EEAD4),
+        sporeSecondary = Color(0xFFFDE68A)
+    )
+
+    FocusTreeSpecies.SPIRIT_WILLOW -> TreeSpeciesPalette(
+        domeTop = Color(0xFF071927),
+        canopyShadow = Color(0xFF0C4A6E).copy(alpha = 0.88f),
+        canopyDeep = Color(0xFF0284C7),
+        canopyPrimary = Color(0xFF22D3EE),
+        canopyHighlight = Color(0xFF7DD3FC),
+        canopySoftGlow = Color(0xFFE0F2FE),
+        blossomOuter = Color(0xFF67E8F9),
+        blossomCore = Color(0xFFF0F9FF),
+        barkDark = Color(0xFF141B24),
+        barkMid = Color(0xFF263547),
+        barkRim = Color(0xFF5D87A8),
+        sporePrimary = Color(0xFF67E8F9),
+        sporeSecondary = Color(0xFFA5F3FC)
+    )
+
+    FocusTreeSpecies.ROYAL_JACARANDA -> TreeSpeciesPalette(
+        domeTop = Color(0xFF160E26),
+        canopyShadow = Color(0xFF4C1D95).copy(alpha = 0.88f),
+        canopyDeep = Color(0xFF6D28D9),
+        canopyPrimary = Color(0xFF8B5CF6),
+        canopyHighlight = Color(0xFFC4B5FD),
+        canopySoftGlow = Color(0xFFEDE9FE),
+        blossomOuter = Color(0xFFD8B4FE),
+        blossomCore = Color(0xFFFAF5FF),
+        barkDark = Color(0xFF1E1826),
+        barkMid = Color(0xFF392E47),
+        barkRim = Color(0xFF8B7AA3),
+        sporePrimary = Color(0xFFC4B5FD),
+        sporeSecondary = Color(0xFFFDE68A)
+    )
 }
 
 fun treeStageForElapsedFraction(elapsedFraction: Float): TreeGrowthStage {
@@ -69,18 +243,12 @@ fun treeStageForElapsedFraction(elapsedFraction: Float): TreeGrowthStage {
 private val AmoledSanctuaryCore = Color(0xFF030706)
 private val DeepForestShadow = Color(0xFF061510)
 private val SanctuaryBreakTop = Color(0xFF0A221B)
-private val SanctuaryFocusTop = Color(0xFF071C15)
 private val EmeraldPrimary = Color(0xFF10B981)
-private val EmeraldDeep = Color(0xFF047857)
 private val EmeraldDarkCanopy = Color(0xFF064E3B)
-private val EmeraldDarkCanopyAlpha = EmeraldDarkCanopy.copy(alpha = 0.88f)
 private val MintHighlight = Color(0xFF6EE7B7)
-private val MintSoftGlow = Color(0xFFA7F3D0)
 private val SubtleGold = Color(0xFFF5C451)
 private val WarmGoldCore = Color(0xFFFDE68A)
 private val BarkDark = Color(0xFF1F1916)
-private val BarkMid = Color(0xFF3A2D25)
-private val BarkRimGold = Color(0xFF8C7355)
 private val MoonCutoutDark = Color(0xFF082019)
 
 // Pre-tinted tick colors (eliminates 60 Color allocations per frame)
@@ -98,6 +266,13 @@ private val TICK_COS = FloatArray(60) { i ->
 }
 private val TICK_SIN = FloatArray(60) { i ->
     sin(Math.toRadians((i * 6.0) - 90.0)).toFloat()
+}
+
+private val PETAL_COS = FloatArray(5) { i ->
+    cos(Math.toRadians(i * 72.0 - 18.0)).toFloat()
+}
+private val PETAL_SIN = FloatArray(5) { i ->
+    sin(Math.toRadians(i * 72.0 - 18.0)).toFloat()
 }
 
 private data class BranchSpec(
@@ -150,11 +325,6 @@ private class TreeDrawScratch {
 
 /**
  * Hardware-accelerated, zero-idle-redraw 3D-shaded Living Focus Tree & Peaceful Forest Break dial.
- *
- * Performance architecture:
- * - Zero continuous 60fps `rememberInfiniteTransition` loop (eliminates constant GPU/CPU wakeups and scroll lag).
- * - Redraws ONLY when `elapsedFraction`, `ringProgress`, or user ring-drag state actually changes.
- * - Uses hardware layer compositing (`Modifier.graphicsLayer()`) and cached Skia shaders (`drawWithCache`).
  */
 @Composable
 fun LivingFocusTreeDial(
@@ -164,6 +334,7 @@ fun LivingFocusTreeDial(
     cycleNumber: Int,
     dialSize: Dp,
     modifier: Modifier = Modifier,
+    species: FocusTreeSpecies = FocusTreeSpecies.EMERALD_OAK,
     @Suppress("UNUSED_PARAMETER") animateAmbience: Boolean = false,
     interactiveRing: Boolean = false,
     onRingDurationMinutesChanged: ((Int) -> Unit)? = null,
@@ -258,6 +429,7 @@ fun LivingFocusTreeDial(
             .graphicsLayer()
             .then(ringGestureModifier)
             .drawWithCache {
+                val sp = species.palette()
                 val minDim = min(size.width, size.height).coerceAtLeast(1f)
                 val center = Offset(size.width / 2f, size.height / 2f)
                 val outerStroke = (minDim * 0.046f).coerceIn(7.5.dp.toPx(), 13.5.dp.toPx())
@@ -265,10 +437,10 @@ fun LivingFocusTreeDial(
                 val innerSanctuaryRadius = (ringRadius - outerStroke * 1.15f).coerceAtLeast(1f)
                 val baseY = center.y + innerSanctuaryRadius * 0.62f
 
-                // Static cached Skia shaders (created once per size or mode change, never per frame)
+                // Static cached Skia shaders (created once per size, species, or mode change)
                 val domeBrush = Brush.radialGradient(
                     colors = listOf(
-                        if (isBreak) SanctuaryBreakTop else SanctuaryFocusTop,
+                        if (isBreak) SanctuaryBreakTop else sp.domeTop,
                         DeepForestShadow,
                         AmoledSanctuaryCore
                     ),
@@ -277,17 +449,17 @@ fun LivingFocusTreeDial(
                 )
                 val innerRimBrush = Brush.linearGradient(
                     colors = listOf(
-                        MintHighlight.copy(alpha = 0.24f),
-                        EmeraldPrimary.copy(alpha = 0.09f),
+                        sp.canopyHighlight.copy(alpha = 0.26f),
+                        sp.canopyPrimary.copy(alpha = 0.10f),
                         SubtleGold.copy(alpha = 0.18f)
                     ),
                     start = Offset(center.x - innerSanctuaryRadius, center.y - innerSanctuaryRadius),
                     end = Offset(center.x + innerSanctuaryRadius, center.y + innerSanctuaryRadius)
                 )
                 val ringSweepBrush = Brush.sweepGradient(
-                    0.0f to EmeraldDeep,
-                    0.45f to EmeraldPrimary,
-                    0.82f to MintHighlight,
+                    0.0f to sp.canopyDeep,
+                    0.45f to sp.canopyPrimary,
+                    0.82f to sp.canopyHighlight,
                     1.0f to SubtleGold,
                     center = center
                 )
@@ -304,7 +476,7 @@ fun LivingFocusTreeDial(
                 val moundRimBrush = Brush.horizontalGradient(
                     colors = listOf(
                         Color.Transparent,
-                        MintHighlight.copy(alpha = 0.45f),
+                        sp.canopyHighlight.copy(alpha = 0.48f),
                         SubtleGold.copy(alpha = 0.32f),
                         Color.Transparent
                     ),
@@ -315,8 +487,8 @@ fun LivingFocusTreeDial(
                 val baseAuraRadius = (innerSanctuaryRadius * 0.78f).coerceAtLeast(1f)
                 val baseAuraBrush = Brush.radialGradient(
                     colors = listOf(
-                        EmeraldPrimary.copy(alpha = 0.30f),
-                        SubtleGold.copy(alpha = 0.09f),
+                        sp.canopyPrimary.copy(alpha = 0.30f),
+                        SubtleGold.copy(alpha = 0.10f),
                         Color.Transparent
                     ),
                     center = auraCenter,
@@ -324,10 +496,10 @@ fun LivingFocusTreeDial(
                 )
                 val trunkBarkBrush = Brush.horizontalGradient(
                     colors = listOf(
-                        BarkDark,
-                        BarkMid,
-                        BarkRimGold,
-                        MintHighlight.copy(alpha = 0.52f)
+                        sp.barkDark,
+                        sp.barkMid,
+                        sp.barkRim,
+                        sp.canopyHighlight.copy(alpha = 0.52f)
                     ),
                     startX = center.x - innerSanctuaryRadius * 0.16f,
                     endX = center.x + innerSanctuaryRadius * 0.16f
@@ -375,12 +547,13 @@ fun LivingFocusTreeDial(
                 val tickStrokeMinor = 1.0.dp.toPx()
                 val minBranchStroke = 2.dp.toPx()
                 val densityPx = 1.dp.toPx()
+                val tickLitMajorSpecies = sp.canopyHighlight.copy(alpha = 0.72f)
+                val tickLitMinorSpecies = sp.canopyPrimary.copy(alpha = 0.40f)
 
                 onDrawBehind {
                     val smoothGrowth = smoothGrowthState.value
                     val smoothRing = smoothRingState.value
                     val dragging = isDraggingRingState.value
-                    // Derive gentle organic breeze phase from progress state (smoothly advances on every 1s countdown tick, zero idle 60fps loop)
                     val windPhase = 0.42f + (smoothRing * 4f * PI.toFloat()) + (smoothGrowth * 6f * PI.toFloat()) + (cycleNumber * 0.35f)
                     val auraPulse = if (dragging) 1.0f else (0.88f + 0.12f * sin((smoothGrowth + smoothRing) * PI.toFloat() * 3f))
 
@@ -414,6 +587,8 @@ fun LivingFocusTreeDial(
                         )
                     } else {
                         drawLivingFocusTree3DCached(
+                            species = species,
+                            sp = sp,
                             center = center,
                             radius = innerSanctuaryRadius,
                             baseY = baseY,
@@ -435,7 +610,7 @@ fun LivingFocusTreeDial(
                         )
                     }
 
-                    // 3. Precision 60-tick chronological scale (zero trig / zero Color allocations)
+                    // 3. Precision 60-tick chronological scale
                     for (i in 0 until 60) {
                         val isCardinal = i % 15 == 0
                         val isMajor = i % 5 == 0
@@ -450,8 +625,8 @@ fun LivingFocusTreeDial(
                         drawLine(
                             color = when {
                                 isLit && isCardinal -> TickLitCardinal
-                                isLit && isMajor -> TickLitMajor
-                                isLit -> TickLitMinor
+                                isLit && isMajor -> tickLitMajorSpecies
+                                isLit -> tickLitMinorSpecies
                                 isCardinal -> TickDimCardinal
                                 isMajor -> TickDimMajor
                                 else -> TickDimMinor
@@ -467,7 +642,7 @@ fun LivingFocusTreeDial(
                         )
                     }
 
-                    // 4. Outer Circular Track & Glowing Emerald Progress Ring
+                    // 4. Outer Circular Track & Glowing Progress Ring
                     drawArc(
                         color = TrackArcColor,
                         startAngle = -90f,
@@ -481,7 +656,7 @@ fun LivingFocusTreeDial(
                     val sweepAngle = (360f * smoothRing).coerceIn(2f, 360f)
 
                     drawArc(
-                        color = EmeraldPrimary.copy(alpha = (if (dragging) 0.34f else 0.22f) * auraPulse),
+                        color = sp.canopyPrimary.copy(alpha = (if (dragging) 0.34f else 0.22f) * auraPulse),
                         startAngle = -90f,
                         sweepAngle = sweepAngle,
                         useCenter = false,
@@ -500,7 +675,7 @@ fun LivingFocusTreeDial(
                         style = ringStroke
                     )
 
-                    // Luminous Gold & Mint orbital tip jewel
+                    // Luminous Gold & Species-Tinted orbital tip jewel
                     val tipAngleRad = Math.toRadians((sweepAngle - 90f).toDouble())
                     val tipOffset = Offset(
                         x = center.x + (ringRadius * cos(tipAngleRad)).toFloat(),
@@ -524,7 +699,7 @@ fun LivingFocusTreeDial(
                             center = tipOffset
                         )
                         drawCircle(
-                            color = MintHighlight,
+                            color = sp.canopyHighlight,
                             radius = outerStroke * 0.30f * handleScale,
                             center = tipOffset
                         )
@@ -548,12 +723,13 @@ fun LivingFocusTreeDial(
 }
 
 /**
- * Compact 3D emerald tree badge used in the Main Sanctuary & Personal Forest gallery.
+ * Compact 3D tree badge used in the Main Sanctuary, Tree Species Selector & Personal Forest gallery.
  * Uses drawWithCache + reusable paths for zero scroll allocations.
  */
 @Composable
 fun MiniSanctuaryTreeIcon(
     growth: Float = 1f,
+    species: FocusTreeSpecies = FocusTreeSpecies.EMERALD_OAK,
     modifier: Modifier = Modifier
 ) {
     val clampedGrowth = growth.coerceIn(0.25f, 1f)
@@ -561,13 +737,14 @@ fun MiniSanctuaryTreeIcon(
 
     Box(
         modifier = modifier.drawWithCache {
+            val sp = species.palette()
             val minDim = min(size.width, size.height).coerceAtLeast(1f)
             val center = Offset(size.width / 2f, size.height / 2f)
             val radius = (minDim * 0.46f).coerceAtLeast(1f)
             val baseY = center.y + radius * 0.62f
 
             val bgBrush = Brush.radialGradient(
-                colors = listOf(Color(0xFF0B291F), AmoledSanctuaryCore),
+                colors = listOf(sp.domeTop, AmoledSanctuaryCore),
                 center = center,
                 radius = radius
             )
@@ -583,7 +760,7 @@ fun MiniSanctuaryTreeIcon(
             val moundRimBrush = Brush.horizontalGradient(
                 colors = listOf(
                     Color.Transparent,
-                    MintHighlight.copy(alpha = 0.45f),
+                    sp.canopyHighlight.copy(alpha = 0.45f),
                     SubtleGold.copy(alpha = 0.32f),
                     Color.Transparent
                 ),
@@ -594,7 +771,7 @@ fun MiniSanctuaryTreeIcon(
             val baseAuraRadius = (radius * 0.78f).coerceAtLeast(1f)
             val baseAuraBrush = Brush.radialGradient(
                 colors = listOf(
-                    EmeraldPrimary.copy(alpha = 0.28f),
+                    sp.canopyPrimary.copy(alpha = 0.28f),
                     SubtleGold.copy(alpha = 0.08f),
                     Color.Transparent
                 ),
@@ -602,7 +779,7 @@ fun MiniSanctuaryTreeIcon(
                 radius = baseAuraRadius
             )
             val trunkBarkBrush = Brush.horizontalGradient(
-                colors = listOf(BarkDark, BarkMid, BarkRimGold, MintHighlight.copy(alpha = 0.52f)),
+                colors = listOf(sp.barkDark, sp.barkMid, sp.barkRim, sp.canopyHighlight.copy(alpha = 0.52f)),
                 startX = center.x - radius * 0.16f,
                 endX = center.x + radius * 0.16f
             )
@@ -617,6 +794,8 @@ fun MiniSanctuaryTreeIcon(
                     center = center
                 )
                 drawLivingFocusTree3DCached(
+                    species = species,
+                    sp = sp,
                     center = center,
                     radius = radius,
                     baseY = baseY,
@@ -643,6 +822,8 @@ fun MiniSanctuaryTreeIcon(
 }
 
 private fun DrawScope.drawLivingFocusTree3DCached(
+    species: FocusTreeSpecies,
+    sp: TreeSpeciesPalette,
     center: Offset,
     radius: Float,
     baseY: Float,
@@ -665,7 +846,7 @@ private fun DrawScope.drawLivingFocusTree3DCached(
 ) {
     val sway = sin(windPhase) * radius * 0.020f * growth
 
-    // 1. Subterranean golden-emerald life energy & terraced sanctuary mound
+    // 1. Subterranean life energy & terraced sanctuary mound
     drawCircle(
         brush = baseAuraBrush,
         radius = baseAuraRadius * (0.68f + 0.34f * growth),
@@ -688,14 +869,34 @@ private fun DrawScope.drawLivingFocusTree3DCached(
         style = moundRimStroke
     )
 
-    // 2. Stage 1 (Seed: 0.00..0.15) glowing golden-emerald seed core at the soil line
+    // Fallen blossoms / golden leaves on the sanctuary mound for mature flowering/ginkgo trees
+    if (growth > 0.65f && (
+            species == FocusTreeSpecies.SAKURA_BLOSSOM ||
+                species == FocusTreeSpecies.GOLDEN_GINKGO ||
+                species == FocusTreeSpecies.ROYAL_JACARANDA
+            )
+    ) {
+        val petalAlpha = ((growth - 0.65f) / 0.35f).coerceIn(0f, 1f) * 0.72f
+        val petalOffsets = floatArrayOf(-0.32f, -0.18f, 0.14f, 0.28f, -0.06f)
+        for (p in petalOffsets.indices) {
+            val px = center.x + radius * petalOffsets[p]
+            val py = baseY + radius * (0.02f + (p % 2) * 0.03f)
+            drawOval(
+                color = sp.canopyHighlight.copy(alpha = petalAlpha),
+                topLeft = Offset(px - radius * 0.028f, py - radius * 0.014f),
+                size = Size(radius * 0.056f, radius * 0.026f)
+            )
+        }
+    }
+
+    // 2. Stage 1 (Seed: 0.00..0.15) glowing seed core at the soil line
     if (growth < 0.22f) {
         val seedFade = ((0.22f - growth) / 0.22f).coerceIn(0f, 1f)
         val seedRadius = radius * (0.065f + 0.020f * sin(windPhase * 2f))
         val seedCenter = Offset(center.x, baseY - radius * 0.03f)
 
         drawCircle(
-            color = EmeraldPrimary.copy(alpha = 0.22f * seedFade),
+            color = sp.canopyPrimary.copy(alpha = 0.22f * seedFade),
             radius = seedRadius * 2.8f,
             center = seedCenter
         )
@@ -760,6 +961,8 @@ private fun DrawScope.drawLivingFocusTree3DCached(
                 origin = Offset(topX, topY + radius * 0.02f),
                 tip = Offset(topX - leafSpan, topY - leafSpan * 0.55f),
                 controlOffset = Offset(-leafSpan * 0.25f, -leafSpan * 0.85f),
+                leafColor = sp.canopyPrimary,
+                highlightColor = sp.canopyHighlight,
                 alpha = sproutScale
             )
             drawSculptedLeafCached(
@@ -767,130 +970,267 @@ private fun DrawScope.drawLivingFocusTree3DCached(
                 origin = Offset(topX, topY + radius * 0.02f),
                 tip = Offset(topX + leafSpan, topY - leafSpan * 0.65f),
                 controlOffset = Offset(leafSpan * 0.25f, -leafSpan * 0.9f),
+                leafColor = sp.canopyPrimary,
+                highlightColor = sp.canopyHighlight,
                 alpha = sproutScale
             )
         }
 
-        // 4. Primary & Secondary Structural Branches (Sapling -> Fully Grown)
-        val branchProgress = ((growth - 0.28f) / 0.72f).coerceIn(0f, 1f)
-        var anchorCount = 0
+        // 4A. Species-specific canopy architecture: MYSTIC_PINE uses sculpted 4-tier alpine boughs
+        if (species == FocusTreeSpecies.MYSTIC_PINE && growth >= 0.26f) {
+            val pineMaturity = ((growth - 0.26f) / 0.74f).coerceIn(0f, 1f)
+            val tierCount = 4
+            val tierPath = scratch.tierPath
+            val pineTopY = topY - radius * (0.14f + 0.22f * pineMaturity)
+            val pineBottomY = baseY - trunkHeight * 0.26f
+            val totalSpanY = (pineBottomY - pineTopY).coerceAtLeast(radius * 0.18f)
 
-        if (branchProgress > 0f) {
-            val branchPath = scratch.branchPath
-            for (i in BRANCH_SPECS.indices) {
-                val spec = BRANCH_SPECS[i]
-                val startY = baseY - trunkHeight * spec.heightFraction
-                val startX = center.x + (topX - center.x) * spec.heightFraction
-                val endX = startX + spec.dirX * radius * spec.reachFraction * branchProgress + sway * 0.85f
-                val endY = startY - radius * spec.riseFraction * branchProgress
-                val ctrlX = startX + spec.dirX * radius * (spec.reachFraction * 0.45f) * branchProgress
-                val ctrlY = startY - radius * (spec.riseFraction * 0.25f) * branchProgress
+            for (t in 0 until tierCount) {
+                val frac = t / tierCount.toFloat()
+                val tierBottom = pineBottomY - totalSpanY * (t * 0.21f)
+                val tierTop = tierBottom - totalSpanY * (0.44f - t * 0.05f)
+                val halfW = radius * (0.44f - frac * 0.22f) * (0.45f + 0.55f * pineMaturity)
+                val tierSway = sway * (0.4f + frac * 0.7f)
 
-                val branchStrokeWidth = max(minBranchStroke, baseHalfWidth * 0.58f * spec.scale * branchProgress)
-                branchPath.reset()
-                branchPath.moveTo(startX, startY)
-                branchPath.quadraticTo(ctrlX, ctrlY, endX, endY)
-                drawPath(
-                    path = branchPath,
-                    color = BarkRimGold,
-                    style = Stroke(width = branchStrokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                // Shadow bough
+                tierPath.reset()
+                tierPath.moveTo(center.x + tierSway, tierTop + radius * 0.02f)
+                tierPath.lineTo(center.x - halfW * 1.04f + tierSway * 0.6f, tierBottom + radius * 0.02f)
+                tierPath.quadraticTo(
+                    center.x + tierSway * 0.5f,
+                    tierBottom + radius * 0.08f,
+                    center.x + halfW * 1.04f + tierSway * 0.6f,
+                    tierBottom + radius * 0.02f
                 )
-                scratch.anchorX[anchorCount] = endX
-                scratch.anchorY[anchorCount] = endY
-                scratch.anchorScale[anchorCount] = spec.scale
+                tierPath.close()
+                drawPath(path = tierPath, color = sp.canopyShadow)
+
+                // Primary evergreen tier
+                tierPath.reset()
+                tierPath.moveTo(center.x + tierSway, tierTop)
+                tierPath.lineTo(center.x - halfW + tierSway * 0.6f, tierBottom)
+                tierPath.quadraticTo(
+                    center.x + tierSway * 0.5f,
+                    tierBottom + radius * 0.06f,
+                    center.x + halfW + tierSway * 0.6f,
+                    tierBottom
+                )
+                tierPath.close()
+                drawPath(
+                    path = tierPath,
+                    color = if (t % 2 == 0) sp.canopyDeep else sp.canopyPrimary
+                )
+
+                // Left key-light highlight facet
+                tierPath.reset()
+                tierPath.moveTo(center.x + tierSway, tierTop)
+                tierPath.lineTo(center.x - halfW * 0.78f + tierSway * 0.6f, tierBottom - radius * 0.01f)
+                tierPath.quadraticTo(
+                    center.x - halfW * 0.18f + tierSway * 0.5f,
+                    tierBottom + radius * 0.02f,
+                    center.x + tierSway * 0.7f,
+                    tierBottom - radius * 0.015f
+                )
+                tierPath.close()
+                drawPath(
+                    path = tierPath,
+                    color = sp.canopyHighlight.copy(alpha = 0.42f + 0.25f * pineMaturity)
+                )
+            }
+
+            // Crown starlight jewel at the apex of Mystic Pine
+            if (growth > 0.72f) {
+                val starAlpha = ((growth - 0.72f) / 0.28f).coerceIn(0f, 1f)
+                val apex = Offset(center.x + sway, pineTopY)
+                drawCircle(
+                    color = sp.blossomOuter.copy(alpha = 0.38f * starAlpha),
+                    radius = radius * 0.09f,
+                    center = apex
+                )
+                drawCircle(
+                    color = WarmGoldCore.copy(alpha = 0.92f * starAlpha),
+                    radius = radius * 0.036f,
+                    center = apex
+                )
+            }
+        } else {
+            // 4B. Primary & Secondary Structural Branches (Sapling -> Fully Grown)
+            val branchProgress = ((growth - 0.28f) / 0.72f).coerceIn(0f, 1f)
+            var anchorCount = 0
+
+            if (branchProgress > 0f) {
+                val branchPath = scratch.branchPath
+                for (i in BRANCH_SPECS.indices) {
+                    val spec = BRANCH_SPECS[i]
+                    val startY = baseY - trunkHeight * spec.heightFraction
+                    val startX = center.x + (topX - center.x) * spec.heightFraction
+                    val endX = startX + spec.dirX * radius * spec.reachFraction * branchProgress + sway * 0.85f
+                    val endY = startY - radius * spec.riseFraction * branchProgress
+                    val ctrlX = startX + spec.dirX * radius * (spec.reachFraction * 0.45f) * branchProgress
+                    val ctrlY = startY - radius * (spec.riseFraction * 0.25f) * branchProgress
+
+                    val branchStrokeWidth = max(minBranchStroke, baseHalfWidth * 0.58f * spec.scale * branchProgress)
+                    branchPath.reset()
+                    branchPath.moveTo(startX, startY)
+                    branchPath.quadraticTo(ctrlX, ctrlY, endX, endY)
+                    drawPath(
+                        path = branchPath,
+                        color = sp.barkRim,
+                        style = Stroke(width = branchStrokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    )
+                    scratch.anchorX[anchorCount] = endX
+                    scratch.anchorY[anchorCount] = endY
+                    scratch.anchorScale[anchorCount] = spec.scale
+                    anchorCount++
+                }
+            }
+
+            // Central crown cluster from Sapling onwards
+            if (growth >= 0.26f) {
+                val crownScale = ((growth - 0.25f) / 0.75f).coerceIn(0.25f, 1.12f)
+                scratch.anchorX[anchorCount] = topX + sway * 0.4f
+                scratch.anchorY[anchorCount] = topY - radius * 0.12f * branchProgress
+                scratch.anchorScale[anchorCount] = crownScale
                 anchorCount++
             }
-        }
 
-        // Central crown cluster from Sapling onwards
-        if (growth >= 0.26f) {
-            val crownScale = ((growth - 0.25f) / 0.75f).coerceIn(0.25f, 1.12f)
-            scratch.anchorX[anchorCount] = topX + sway * 0.4f
-            scratch.anchorY[anchorCount] = topY - radius * 0.12f * branchProgress
-            scratch.anchorScale[anchorCount] = crownScale
-            anchorCount++
-        }
+            // 5. Volumetric 3D Botanical Canopy (Layered depth spheres: zero per-frame Shader allocations)
+            if (anchorCount > 0) {
+                val canopyMaturity = ((growth - 0.26f) / 0.74f).coerceIn(0f, 1f)
+                val clusterBaseRadius = radius * (0.11f + 0.15f * canopyMaturity)
 
-        // 5. Volumetric 3D Botanical Canopy (Layered depth spheres: zero per-frame Shader allocations!)
-        if (anchorCount > 0) {
-            val canopyMaturity = ((growth - 0.26f) / 0.74f).coerceIn(0f, 1f)
-            val clusterBaseRadius = radius * (0.11f + 0.15f * canopyMaturity)
-
-            // Pass 1: Back occlusion shadow
-            for (i in 0 until anchorCount) {
-                val r = clusterBaseRadius * scratch.anchorScale[i]
-                drawCircle(
-                    color = EmeraldDarkCanopyAlpha,
-                    radius = r * 1.05f,
-                    center = Offset(scratch.anchorX[i] - r * 0.12f, scratch.anchorY[i] + r * 0.16f)
-                )
-            }
-
-            // Pass 2: Deep emerald core volume
-            for (i in 0 until anchorCount) {
-                val r = clusterBaseRadius * scratch.anchorScale[i]
-                drawCircle(
-                    color = EmeraldDeep,
-                    radius = r,
-                    center = Offset(scratch.anchorX[i], scratch.anchorY[i])
-                )
-            }
-
-            // Pass 3: Mid-lit vibrant emerald dome shifted toward key light
-            for (i in 0 until anchorCount) {
-                val r = clusterBaseRadius * scratch.anchorScale[i]
-                drawCircle(
-                    color = EmeraldPrimary,
-                    radius = r * 0.78f,
-                    center = Offset(scratch.anchorX[i] - r * 0.14f, scratch.anchorY[i] - r * 0.16f)
-                )
-            }
-
-            // Pass 4: Specular mint & subtle gold crown rim highlights + Stage 4-5 Sanctuary Blossoms
-            val highlightAlpha = 0.50f + 0.38f * ((growth - 0.42f) / 0.58f).coerceIn(0f, 1f)
-            for (i in 0 until anchorCount) {
-                val r = clusterBaseRadius * scratch.anchorScale[i]
-                val hlCenter = Offset(scratch.anchorX[i] - r * 0.25f, scratch.anchorY[i] - r * 0.28f)
-                drawCircle(
-                    color = MintHighlight.copy(alpha = 0.58f * highlightAlpha),
-                    radius = r * 0.46f,
-                    center = hlCenter
-                )
-                if (growth > 0.52f) {
-                    val crownGlowAlpha = ((growth - 0.52f) / 0.48f).coerceIn(0f, 1f)
+                // Pass 1: Back occlusion shadow
+                for (i in 0 until anchorCount) {
+                    val r = clusterBaseRadius * scratch.anchorScale[i]
                     drawCircle(
-                        color = if (i % 2 == 0) {
-                            MintSoftGlow.copy(alpha = 0.52f * crownGlowAlpha)
-                        } else {
-                            WarmGoldCore.copy(alpha = 0.44f * crownGlowAlpha)
-                        },
-                        radius = r * 0.28f,
-                        center = Offset(hlCenter.x - r * 0.05f, hlCenter.y - r * 0.05f)
+                        color = sp.canopyShadow,
+                        radius = r * 1.05f,
+                        center = Offset(scratch.anchorX[i] - r * 0.12f, scratch.anchorY[i] + r * 0.16f)
                     )
                 }
-                // Stage 5 Fully Grown Luminous Golden-Emerald Crown Jewels
-                if (growth > 0.78f && (i % 2 == 0 || i == anchorCount - 1)) {
-                    val blossomAlpha = ((growth - 0.78f) / 0.22f).coerceIn(0f, 1f)
-                    val blossomCenter = Offset(
-                        scratch.anchorX[i] + (if (i % 3 == 0) r * 0.22f else -r * 0.18f),
-                        scratch.anchorY[i] - r * 0.12f
-                    )
+
+                // Pass 2: Deep core volume
+                for (i in 0 until anchorCount) {
+                    val r = clusterBaseRadius * scratch.anchorScale[i]
                     drawCircle(
-                        color = SubtleGold.copy(alpha = 0.36f * blossomAlpha),
-                        radius = r * 0.24f,
-                        center = blossomCenter
+                        color = sp.canopyDeep,
+                        radius = r,
+                        center = Offset(scratch.anchorX[i], scratch.anchorY[i])
                     )
+                }
+
+                // Pass 3: Mid-lit vibrant canopy dome shifted toward key light
+                for (i in 0 until anchorCount) {
+                    val r = clusterBaseRadius * scratch.anchorScale[i]
                     drawCircle(
-                        color = WarmGoldCore.copy(alpha = 0.92f * blossomAlpha),
-                        radius = r * 0.10f,
-                        center = blossomCenter
+                        color = sp.canopyPrimary,
+                        radius = r * 0.78f,
+                        center = Offset(scratch.anchorX[i] - r * 0.14f, scratch.anchorY[i] - r * 0.16f)
                     )
+                }
+
+                // Spirit Willow: cascading bioluminescent hanging vines from outer canopy boughs
+                if (species == FocusTreeSpecies.SPIRIT_WILLOW && growth > 0.38f) {
+                    val vineFactor = ((growth - 0.38f) / 0.62f).coerceIn(0f, 1f)
+                    val vinePath = scratch.branchPath
+                    val vineStroke = Stroke(width = max(1.1f * densityPx, radius * 0.014f), cap = StrokeCap.Round)
+                    for (i in 0 until anchorCount) {
+                        val r = clusterBaseRadius * scratch.anchorScale[i]
+                        for (v in -1..1 step 2) {
+                            val vx = scratch.anchorX[i] + v * r * 0.48f
+                            val vy = scratch.anchorY[i] + r * 0.15f
+                            val vineLen = r * (0.95f + (i % 3) * 0.24f) * vineFactor
+                            val vineSway = sway * 1.35f
+                            vinePath.reset()
+                            vinePath.moveTo(vx, vy)
+                            vinePath.quadraticTo(
+                                vx + vineSway * 0.6f,
+                                vy + vineLen * 0.55f,
+                                vx + vineSway,
+                                vy + vineLen
+                            )
+                            drawPath(
+                                path = vinePath,
+                                color = sp.canopyHighlight.copy(alpha = 0.52f * vineFactor),
+                                style = vineStroke
+                            )
+                            drawCircle(
+                                color = sp.blossomCore.copy(alpha = 0.85f * vineFactor),
+                                radius = max(1.3f * densityPx, r * 0.09f),
+                                center = Offset(vx + vineSway, vy + vineLen)
+                            )
+                        }
+                    }
+                }
+
+                // Pass 4: Specular crown rim highlights + Stage 4-5 Blossoms / Petals
+                val highlightAlpha = 0.50f + 0.38f * ((growth - 0.42f) / 0.58f).coerceIn(0f, 1f)
+                for (i in 0 until anchorCount) {
+                    val r = clusterBaseRadius * scratch.anchorScale[i]
+                    val hlCenter = Offset(scratch.anchorX[i] - r * 0.25f, scratch.anchorY[i] - r * 0.28f)
+                    drawCircle(
+                        color = sp.canopyHighlight.copy(alpha = 0.58f * highlightAlpha),
+                        radius = r * 0.46f,
+                        center = hlCenter
+                    )
+                    if (growth > 0.52f) {
+                        val crownGlowAlpha = ((growth - 0.52f) / 0.48f).coerceIn(0f, 1f)
+                        drawCircle(
+                            color = if (i % 2 == 0) {
+                                sp.canopySoftGlow.copy(alpha = 0.52f * crownGlowAlpha)
+                            } else {
+                                sp.blossomCore.copy(alpha = 0.44f * crownGlowAlpha)
+                            },
+                            radius = r * 0.28f,
+                            center = Offset(hlCenter.x - r * 0.05f, hlCenter.y - r * 0.05f)
+                        )
+                    }
+                    // Stage 5 Fully Grown Luminous Blossoms / 5-Petal Flowers
+                    if (growth > 0.72f && (i % 2 == 0 || i == anchorCount - 1)) {
+                        val blossomAlpha = ((growth - 0.72f) / 0.28f).coerceIn(0f, 1f)
+                        val blossomCenter = Offset(
+                            scratch.anchorX[i] + (if (i % 3 == 0) r * 0.22f else -r * 0.18f),
+                            scratch.anchorY[i] - r * 0.12f
+                        )
+                        if (species == FocusTreeSpecies.SAKURA_BLOSSOM ||
+                            species == FocusTreeSpecies.ROYAL_JACARANDA
+                        ) {
+                            val petalOrbit = r * 0.16f
+                            val petalRadius = r * 0.11f
+                            for (p in 0 until 5) {
+                                drawCircle(
+                                    color = sp.blossomOuter.copy(alpha = 0.85f * blossomAlpha),
+                                    radius = petalRadius,
+                                    center = Offset(
+                                        blossomCenter.x + PETAL_COS[p] * petalOrbit,
+                                        blossomCenter.y + PETAL_SIN[p] * petalOrbit
+                                    )
+                                )
+                            }
+                            drawCircle(
+                                color = SubtleGold.copy(alpha = 0.95f * blossomAlpha),
+                                radius = r * 0.07f,
+                                center = blossomCenter
+                            )
+                        } else {
+                            drawCircle(
+                                color = sp.blossomOuter.copy(alpha = 0.38f * blossomAlpha),
+                                radius = r * 0.24f,
+                                center = blossomCenter
+                            )
+                            drawCircle(
+                                color = sp.blossomCore.copy(alpha = 0.92f * blossomAlpha),
+                                radius = r * 0.10f,
+                                center = blossomCenter
+                            )
+                        }
+                    }
                 }
             }
         }
     }
 
-    // 6. Floating Golden & Mint Bioluminescent Sanctuary Spores
+    // 6. Floating Bioluminescent Sanctuary Spores / Drifting Blossom Petals
     if (drawParticles) {
         val particleCount = 6
         for (i in 0 until particleCount) {
@@ -899,15 +1239,15 @@ private fun DrawScope.drawLivingFocusTree3DCached(
             val orbitY = center.y + sin(phase + i * 0.6f) * radius * 0.36f - radius * 0.08f
             val moteRadius = (1.5f + (i % 3) * 0.85f) * densityPx
             val moteCenter = Offset(orbitX, orbitY)
-            val moteColor = if (i % 2 == 0) SubtleGold else MintHighlight
+            val moteColor = if (i % 2 == 0) sp.sporePrimary else sp.sporeSecondary
 
             drawCircle(
-                color = moteColor.copy(alpha = 0.24f * auraPulse),
+                color = moteColor.copy(alpha = 0.26f * auraPulse),
                 radius = moteRadius * 2.3f,
                 center = moteCenter
             )
             drawCircle(
-                color = WarmGoldCore.copy(alpha = 0.85f * auraPulse),
+                color = sp.blossomCore.copy(alpha = 0.88f * auraPulse),
                 radius = moteRadius * 0.72f,
                 center = moteCenter
             )
@@ -920,6 +1260,8 @@ private fun DrawScope.drawSculptedLeafCached(
     origin: Offset,
     tip: Offset,
     controlOffset: Offset,
+    leafColor: Color,
+    highlightColor: Color,
     alpha: Float
 ) {
     path.reset()
@@ -939,11 +1281,11 @@ private fun DrawScope.drawSculptedLeafCached(
     path.close()
     drawPath(
         path = path,
-        color = EmeraldPrimary,
+        color = leafColor,
         alpha = alpha
     )
     drawCircle(
-        color = MintHighlight.copy(alpha = 0.70f * alpha),
+        color = highlightColor.copy(alpha = 0.70f * alpha),
         radius = hypot(tip.x - origin.x, tip.y - origin.y) * 0.18f,
         center = Offset((origin.x + tip.x) * 0.5f, (origin.y + tip.y) * 0.5f)
     )

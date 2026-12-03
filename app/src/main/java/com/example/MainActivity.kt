@@ -318,6 +318,17 @@ class MainActivity : ComponentActivity() {
             val shouldCloseFromBackground =
                 userLeftActivityWhenIdle && !isChangingConfigurations && !isOpeningPermissionSettings
             autoCloseBackgroundResourcesAndTask(finishTask = shouldCloseFromBackground)
+            if (!isChangingConfigurations && !isOpeningPermissionSettings) {
+                window.decorView.postDelayed({
+                    if (!FocusOverlayController.isMainActivityResumed &&
+                        !store.isSessionActiveFast() &&
+                        !isChangingConfigurations &&
+                        !PermissionHelper.isReturningFromExternalNavigation(windowMs = 60_000L)
+                    ) {
+                        autoCloseBackgroundResourcesAndTask(finishTask = true)
+                    }
+                }, 350L)
+            }
         }
     }
 
@@ -442,6 +453,7 @@ private fun FocusAppRoot(
             pomodoroPhase = uiState.pomodoroPhase,
             tasks = tasks,
             allowedApps = uiState.allowedApps,
+            selectedTreeSpecies = uiState.selectedTreeSpecies,
             onToggleTaskComplete = viewModel::toggleTaskComplete,
             totalHealthyTrees = totalHealthyTrees,
             totalFocusHoursText = totalFocusHoursText,
@@ -678,6 +690,7 @@ private fun FocusAppTabContent(
                 onStepMinutes = viewModel::stepMinutes,
                 onSetHours = viewModel::setSelectedHours,
                 onSetMinutes = viewModel::setSelectedMinutes,
+                onSelectTreeSpecies = viewModel::selectTreeSpecies,
                 onTogglePomodoro = viewModel::togglePomodoro,
                 onStepPomodoroWork = viewModel::stepPomodoroWorkMinutes,
                 onStepPomodoroBreak = viewModel::stepPomodoroBreakMinutes,

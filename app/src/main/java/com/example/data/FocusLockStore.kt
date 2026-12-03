@@ -86,6 +86,10 @@ class FocusLockStore(context: Context) {
         get() = prefs.getString(KEY_SELECTED_THEME_ID, "emerald_forest") ?: "emerald_forest"
         set(value) = prefs.edit().putString(KEY_SELECTED_THEME_ID, value).apply()
 
+    var selectedTreeSpeciesId: String
+        get() = prefs.getString(KEY_SELECTED_TREE_SPECIES_ID, "emerald_oak") ?: "emerald_oak"
+        set(value) = prefs.edit().putString(KEY_SELECTED_TREE_SPECIES_ID, value).apply()
+
     fun savePreviousDndPolicy(
         categories: Int,
         callSenders: Int,
@@ -586,6 +590,7 @@ class FocusLockStore(context: Context) {
         private const val KEY_DEFAULT_POMODORO_WORK_MIN = "default_pomodoro_work_min"
         private const val KEY_DEFAULT_POMODORO_BREAK_MIN = "default_pomodoro_break_min"
         private const val KEY_SELECTED_THEME_ID = "selected_theme_id"
+        private const val KEY_SELECTED_TREE_SPECIES_ID = "selected_tree_species_id"
         private const val KEY_PREV_DND_FILTER = "previous_dnd_filter"
         private const val KEY_HAS_PREV_DND_POLICY = "has_previous_dnd_policy"
         private const val KEY_PREV_DND_CATEGORIES = "previous_dnd_categories"

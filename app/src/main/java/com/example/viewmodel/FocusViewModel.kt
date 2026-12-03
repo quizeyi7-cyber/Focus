@@ -15,6 +15,7 @@ import com.example.system.FocusOverlayController
 import com.example.system.FocusWatchdogReceiver
 import com.example.system.PermissionHelper
 import com.example.system.StrictPermissionStatus
+import com.example.ui.components.FocusTreeSpecies
 import com.example.ui.theme.FocusAppTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -62,6 +63,7 @@ data class FocusUiState(
     val permissions: StrictPermissionStatus = StrictPermissionStatus(),
     val selectedTab: MainTab = MainTab.FOCUS,
     val selectedTheme: FocusAppTheme = FocusAppTheme.EMERALD_FOREST,
+    val selectedTreeSpecies: FocusTreeSpecies = FocusTreeSpecies.EMERALD_OAK,
 
     // Dashboard / Focus Sanctuary session configuration
     val selectedHours: Int = 0,
@@ -159,6 +161,7 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
             null
         }
         val initialTheme = FocusAppTheme.fromId(store.selectedThemeId)
+        val initialTreeSpecies = FocusTreeSpecies.fromId(store.selectedTreeSpeciesId)
         val isOnboarded = store.isOnboardingComplete
         val initialCachedApps = repository.appsProvider.getCachedAppsSnapshot(store.getAllowedPackages())
 
@@ -182,6 +185,7 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
             hasOwnerFaceEnrolled = true,
             permissions = fastInitialPerms,
             selectedTheme = initialTheme,
+            selectedTreeSpecies = initialTreeSpecies,
             pomodoroEnabled = store.pomodoroEnabledDefault,
             pomodoroWorkMinutes = store.pomodoroWorkMinutesDefault,
             pomodoroBreakMinutes = store.pomodoroBreakMinutesDefault,
@@ -247,6 +251,11 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
     fun selectTheme(theme: FocusAppTheme) {
         repository.lockStore.selectedThemeId = theme.id
         _uiState.update { it.copy(selectedTheme = theme) }
+    }
+
+    fun selectTreeSpecies(species: FocusTreeSpecies) {
+        repository.lockStore.selectedTreeSpeciesId = species.id
+        _uiState.update { it.copy(selectedTreeSpecies = species) }
     }
 
     private var permissionRefreshJob: Job? = null
@@ -436,8 +445,12 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
         repository.lockStore.pomodoroEnabledDefault = true
         repository.lockStore.pomodoroWorkMinutesDefault = clampedWork
         repository.lockStore.pomodoroBreakMinutesDefault = clampedBreak
-        _uiState.update {
-            it.copy(
+        _uiState.update { state ->
+            val currentTotal = state.selectedHours * 60 + state.selectedMinutes
+            val targetTotal = if (currentTotal < clampedWork) clampedWork else currentTotal
+            state.copy(
+                selectedHours = targetTotal / 60,
+                selectedMinutes = targetTotal % 60,
                 pomodoroEnabled = true,
                 pomodoroWorkMinutes = clampedWork,
                 pomodoroBreakMinutes = clampedBreak
@@ -826,6 +839,10 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
                     com.example.system.FocusGuardAccessibilityService.activeInstance?.enterDormantMode()
                     if (wasActive && previousSession != null) {
                         val completedMin = (previousSession.totalDurationMs / 60_000L).toInt().coerceAtLeast(1)
+                        FocusMonitorService.finishCompletedSessionAndExit(
+                            context = appContext,
+                            snapshot = previousSession
+                        )
                         _uiState.update {
                             it.copy(
                                 activeSession = null,
@@ -836,13 +853,8 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
                                 lastCompletedMinutes = completedMin
                             )
                         }
-                        viewModelScope.launch(Dispatchers.IO) {
-                            FocusMonitorService.finishCompletedSessionAndExit(
-                                context = appContext,
-                                snapshot = previousSession
-                            )
-                        }
                     } else {
+                        FocusMonitorService.stopIfInactive(appContext)
                         _uiState.update {
                             it.copy(
                                 activeSession = null,
@@ -850,9 +862,6 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
                                 isEmergencyUnlockOpen = false,
                                 isActiveFocusBrowserOpen = false
                             )
-                        }
-                        viewModelScope.launch(Dispatchers.IO) {
-                            FocusMonitorService.stopIfInactive(appContext)
                         }
                     }
                     break

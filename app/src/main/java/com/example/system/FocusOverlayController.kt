@@ -87,11 +87,21 @@ object FocusOverlayController {
         }
     }
 
+    fun getMainActivityIfAlive(): MainActivity? {
+        val act = activeMainActivityRef?.get() ?: return null
+        return if (!act.isFinishing && !act.isDestroyed) act else null
+    }
+
     fun finishMainActivityIfPresent() {
+        cancelPendingRetries()
         val activity = activeMainActivityRef?.get() ?: return
-        mainHandler.post {
+        val closeAction = Runnable {
             try {
                 if (!activity.isFinishing) {
+                    try {
+                        activity.moveTaskToBack(true)
+                    } catch (_: Exception) {
+                    }
                     activity.finishAndRemoveTask()
                 }
             } catch (_: Exception) {
@@ -100,6 +110,11 @@ object FocusOverlayController {
                 } catch (_: Exception) {
                 }
             }
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            closeAction.run()
+        } else {
+            mainHandler.post(closeAction)
         }
     }
 
