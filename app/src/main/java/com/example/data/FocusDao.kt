@@ -22,6 +22,8 @@ interface FocusSessionLogDao {
 interface BlockedAppDao {
     fun observeBlockedApps(): Flow<List<BlockedAppEntity>>
     suspend fun getBlockedPackageNames(): List<String>
+    suspend fun getWhitelistedPackageNames(): Set<String>
+    suspend fun clearAllWhitelisted()
     suspend fun upsertApp(app: BlockedAppEntity)
     suspend fun upsertAll(apps: List<BlockedAppEntity>)
     suspend fun setAppBlocked(packageName: String, blocked: Boolean)

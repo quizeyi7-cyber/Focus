@@ -103,9 +103,17 @@ object AppIconCache {
 
 class InstalledAppsProvider(private val context: Context) {
 
-    private val cachePrefs by lazy {
-        context.getSharedPreferences(PREFS_APP_SNAPSHOT_CACHE, Context.MODE_PRIVATE)
+    private val deviceCachePrefs by lazy {
+        context.applicationContext.createDeviceProtectedStorageContext()
+            .getSharedPreferences(PREFS_APP_SNAPSHOT_CACHE, Context.MODE_PRIVATE)
     }
+
+    private val credentialCachePrefs
+        get() = try {
+            context.applicationContext.getSharedPreferences(PREFS_APP_SNAPSHOT_CACHE, Context.MODE_PRIVATE)
+        } catch (_: Exception) {
+            null
+        }
 
     companion object {
         private const val PREFS_APP_SNAPSHOT_CACHE = "focus_shield_apps_snapshot_v1"
@@ -126,44 +134,56 @@ class InstalledAppsProvider(private val context: Context) {
     fun getCachedAppsSnapshot(allowedPackages: Set<String>): List<InstalledAppInfo> {
         val memory = inMemoryAppsSnapshot
         if (memory.isNotEmpty()) {
-            return memory.map {
-                val isExtBrowser = it.category == "Browser" ||
-                    StudyBrowserFilter.isExternalBrowserPackage(it.packageName, it.label)
-                it.copy(isAllowed = !isExtBrowser && allowedPackages.contains(it.packageName))
-            }.sortedWith(
+            val seenInMem = HashSet<String>(memory.size + allowedPackages.size)
+            val updated = ArrayList<InstalledAppInfo>(memory.size + allowedPackages.size)
+            for (item in memory) {
+                seenInMem.add(item.packageName)
+                val isExtBrowser = item.category == "Browser" ||
+                    StudyBrowserFilter.isExternalBrowserPackage(item.packageName, item.label)
+                updated.add(item.copy(isAllowed = !isExtBrowser && allowedPackages.contains(item.packageName)))
+            }
+            appendMissingAllowedPackages(allowedPackages, seenInMem, updated)
+            return updated.sortedWith(
                 compareByDescending<InstalledAppInfo> { it.isAllowed }
                     .thenBy(String.CASE_INSENSITIVE_ORDER) { it.label }
             )
         }
+
         val raw = try {
-            cachePrefs.getString(KEY_CACHED_APPS_LINES, null)
+            deviceCachePrefs.getString(KEY_CACHED_APPS_LINES, null)?.takeIf { it.isNotBlank() }
+                ?: credentialCachePrefs?.getString(KEY_CACHED_APPS_LINES, null)
         } catch (_: Exception) {
             null
-        } ?: return emptyList()
+        }
 
-        if (raw.isBlank()) return emptyList()
         val parsed = ArrayList<InstalledAppInfo>(64)
-        for (line in raw.lineSequence()) {
-            val parts = line.split('\t')
-            if (parts.size >= 3) {
-                val pkg = parts[0]
-                val label = parts[1]
-                val category = parts[2]
-                if (pkg.isNotBlank() && label.isNotBlank()) {
-                    labelAndCategoryCache.putIfAbsent(pkg, label to category)
-                    val isExtBrowser = category == "Browser" ||
-                        StudyBrowserFilter.isExternalBrowserPackage(pkg, label)
-                    parsed.add(
-                        InstalledAppInfo(
-                            packageName = pkg,
-                            label = label,
-                            category = if (isExtBrowser) "Browser" else category,
-                            isAllowed = !isExtBrowser && allowedPackages.contains(pkg)
+        val seen = HashSet<String>(64)
+        if (!raw.isNullOrBlank()) {
+            for (line in raw.lineSequence()) {
+                val parts = line.split('\t')
+                if (parts.size >= 3) {
+                    val pkg = parts[0].trim()
+                    val label = parts[1].trim()
+                    val category = parts[2].trim()
+                    if (pkg.isNotBlank() && label.isNotBlank() && seen.add(pkg)) {
+                        labelAndCategoryCache.putIfAbsent(pkg, label to category)
+                        val isExtBrowser = category == "Browser" ||
+                            StudyBrowserFilter.isExternalBrowserPackage(pkg, label)
+                        parsed.add(
+                            InstalledAppInfo(
+                                packageName = pkg,
+                                label = label,
+                                category = if (isExtBrowser) "Browser" else category,
+                                isAllowed = !isExtBrowser && allowedPackages.contains(pkg)
+                            )
                         )
-                    )
+                    }
                 }
             }
         }
+
+        appendMissingAllowedPackages(allowedPackages, seen, parsed)
+
         if (parsed.isNotEmpty()) {
             inMemoryAppsSnapshot = parsed
         }
@@ -173,10 +193,55 @@ class InstalledAppsProvider(private val context: Context) {
         )
     }
 
+    private fun appendMissingAllowedPackages(
+        allowedPackages: Set<String>,
+        seen: MutableSet<String>,
+        target: MutableList<InstalledAppInfo>
+    ) {
+        if (allowedPackages.isEmpty()) return
+        val pm = context.packageManager
+        val ownPkg = context.packageName
+        for (allowedPkg in allowedPackages) {
+            val pkg = allowedPkg.trim()
+            if (pkg.isEmpty() || pkg == ownPkg || !seen.add(pkg)) continue
+            if (StudyBrowserFilter.isExternalBrowserPackage(pkg)) continue
+            val cachedMeta = labelAndCategoryCache[pkg]
+            val resolvedLabel: String
+            val resolvedCategory: String
+            if (cachedMeta != null) {
+                resolvedLabel = cachedMeta.first
+                resolvedCategory = cachedMeta.second
+            } else {
+                val appLabel = try {
+                    val appInfo = pm.getApplicationInfo(pkg, 0)
+                    pm.getApplicationLabel(appInfo).toString().trim().ifBlank { pkg }
+                } catch (_: Exception) {
+                    // Even if PackageManager hasn't finished mounting external/adopted storage right after boot,
+                    // preserve the allowed package entry with a clean fallback name so it is never lost!
+                    pkg.substringAfterLast('.').replaceFirstChar { it.uppercase() }.ifBlank { pkg }
+                }
+                resolvedLabel = appLabel
+                resolvedCategory = classifyPackage(pkg, appLabel)
+                labelAndCategoryCache[pkg] = resolvedLabel to resolvedCategory
+            }
+            if (!StudyBrowserFilter.isExternalBrowserPackage(pkg, resolvedLabel)) {
+                target.add(
+                    InstalledAppInfo(
+                        packageName = pkg,
+                        label = resolvedLabel,
+                        category = resolvedCategory,
+                        isAllowed = true
+                    )
+                )
+            }
+        }
+    }
+
     /**
      * Loads all launchable apps for the Shield Allow/Block list.
      * - Uses cached app labels and categories after first scan to avoid repeated PackageManager IPC.
-     * - Persists the metadata snapshot so subsequent app opens populate in <1ms.
+     * - Guarantees all packages in [allowedPackages] are preserved even if PackageManager is still warming up after reboot.
+     * - Persists the metadata snapshot to both Device-Protected and Credential-Protected storage.
      */
     suspend fun loadShieldApps(
         allowedPackages: Set<String>
@@ -194,14 +259,14 @@ class InstalledAppsProvider(private val context: Context) {
         }
 
         val homeLaunchers = PermissionHelper.getInstalledHomeLauncherPackages(context)
-        val seen = HashSet<String>(resolved.size)
-        val result = ArrayList<InstalledAppInfo>(resolved.size)
+        val seen = HashSet<String>(resolved.size + allowedPackages.size)
+        val result = ArrayList<InstalledAppInfo>(resolved.size + allowedPackages.size)
 
         for (info in resolved) {
             val pkg = info.activityInfo?.packageName ?: continue
             if (pkg == ownPkg || !seen.add(pkg)) continue
             if (pkg == "com.android.settings") continue
-            if (FocusLockStore.isAlwaysAllowedSystemPackage(pkg)) continue
+            if (FocusLockStore.isAlwaysAllowedSystemPackage(pkg) && !allowedPackages.contains(pkg)) continue
             if (homeLaunchers.contains(pkg) || PermissionHelper.isExternalHomeLauncher(context, pkg)) continue
 
             val cachedMeta = labelAndCategoryCache[pkg]
@@ -232,19 +297,24 @@ class InstalledAppsProvider(private val context: Context) {
             )
         }
 
+        // Guarantee any user-allowed package not returned by queryIntentActivities during early boot is preserved
+        appendMissingAllowedPackages(allowedPackages, seen, result)
+
         val sorted = result.sortedWith(
             compareByDescending<InstalledAppInfo> { it.isAllowed }
                 .thenBy(String.CASE_INSENSITIVE_ORDER) { it.label }
         )
 
-        if (sorted.isNotEmpty()) {
+        val previousCount = inMemoryAppsSnapshot.size
+        if (sorted.isNotEmpty() && (previousCount == 0 || sorted.size >= previousCount / 2)) {
             inMemoryAppsSnapshot = sorted
             try {
                 val serialized = sorted.joinToString("\n") { app ->
                     val cleanLabel = app.label.replace('\t', ' ').replace('\n', ' ')
                     "${app.packageName}\t$cleanLabel\t${app.category}"
                 }
-                cachePrefs.edit().putString(KEY_CACHED_APPS_LINES, serialized).apply()
+                deviceCachePrefs.edit().putString(KEY_CACHED_APPS_LINES, serialized).apply()
+                credentialCachePrefs?.edit()?.putString(KEY_CACHED_APPS_LINES, serialized)?.apply()
             } catch (_: Exception) {
             }
         }

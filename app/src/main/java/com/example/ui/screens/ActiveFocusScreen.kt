@@ -32,6 +32,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Lock
@@ -160,8 +161,9 @@ fun ActiveFocusScreen(
     }
     val activeTaskList = remember(tasks) { tasks.filter { !it.isCompleted }.take(3) }
     val hasDialer = remember(context) { PermissionHelper.hasDialerApp(context) }
+    val hasCamera = remember(context) { PermissionHelper.hasCameraApp(context) }
 
-    // Always include Google Study Browser + Phone (if device has dialer) + user-allowed study apps
+    // Always include Google Study Browser + Phone (if device has dialer) + Camera + user-allowed study apps
     val studyBrowserVirtualApp = remember {
         InstalledAppInfo(
             packageName = STUDY_BROWSER_SLOT_PKG,
@@ -170,11 +172,22 @@ fun ActiveFocusScreen(
             isAllowed = true
         )
     }
-    val allAllowedSlots = remember(hasDialer, allowedApps, studyBrowserVirtualApp) {
-        val slots = ArrayList<InstalledAppInfo?>(allowedApps.size + 2)
+    val cameraVirtualApp = remember {
+        InstalledAppInfo(
+            packageName = CAMERA_SLOT_PKG,
+            label = "Camera",
+            category = "Study",
+            isAllowed = true
+        )
+    }
+    val allAllowedSlots = remember(hasDialer, hasCamera, allowedApps, studyBrowserVirtualApp, cameraVirtualApp) {
+        val slots = ArrayList<InstalledAppInfo?>(allowedApps.size + 3)
         slots.add(studyBrowserVirtualApp)
         if (hasDialer) {
             slots.add(null)
+        }
+        if (hasCamera) {
+            slots.add(cameraVirtualApp)
         }
         slots.addAll(allowedApps.filter { !it.isExternalBrowser })
         slots
@@ -515,6 +528,12 @@ fun ActiveFocusScreen(
                                                                 modifier = Modifier.weight(1f)
                                                             )
                                                         }
+                                                        appOrPhone.packageName == CAMERA_SLOT_PKG -> {
+                                                            AllowedCameraHomeGridTile(
+                                                                onClick = { PermissionHelper.launchCamera(context) },
+                                                                modifier = Modifier.weight(1f)
+                                                            )
+                                                        }
                                                         else -> {
                                                             AllowedAppHomeGridTile(
                                                                 app = appOrPhone,
@@ -682,8 +701,52 @@ fun ActiveFocusScreen(
 }
 
 private const val STUDY_BROWSER_SLOT_PKG = "focus.internal.study.browser"
+private const val CAMERA_SLOT_PKG = "focus.internal.system.camera"
 private val HomeGridTileOuterShape = RoundedCornerShape(14.dp)
 private val HomeGridIconSquircleShape = RoundedCornerShape(percent = 28)
+
+@Composable
+private fun AllowedCameraHomeGridTile(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalFocusPalette.current
+
+    Column(
+        modifier = modifier
+            .clip(HomeGridTileOuterShape)
+            .iosSpringClick(onClick = onClick)
+            .padding(vertical = 4.dp)
+            .testTag("active_camera_shortcut"),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            modifier = Modifier
+                .size(54.dp)
+                .clip(HomeGridIconSquircleShape)
+                .background(palette.gold.copy(alpha = 0.2f))
+                .border(1.dp, palette.gold.copy(alpha = 0.65f), HomeGridIconSquircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.CameraAlt,
+                contentDescription = "Open Camera",
+                tint = palette.gold,
+                modifier = Modifier.size(25.dp)
+            )
+        }
+        Spacer(modifier = Modifier.height(5.dp))
+        Text(
+            text = "Camera",
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = palette.inkPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
+        )
+    }
+}
 
 @Composable
 private fun AllowedStudyBrowserGridTile(

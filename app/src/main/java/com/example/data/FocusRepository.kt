@@ -124,8 +124,41 @@ class FocusRepository(private val context: Context) {
             blockedAppDao.upsertAll(entities)
         }
 
+    /**
+     * Synchronizes and cross-heals the user's allowed study apps across Device-Protected SharedPreferences,
+     * Credential-Protected SharedPreferences, and the SQLite `blocked_apps` table so a device restart or
+     * OEM storage cleaner never wipes out the user's allowed apps.
+     */
+    suspend fun syncAndGetAllowedPackages(): Set<String> = withContext(Dispatchers.IO) {
+        val fromStore = lockStore.getAllowedPackages()
+        val fromDb = try {
+            blockedAppDao.getWhitelistedPackageNames()
+        } catch (_: Exception) {
+            emptySet()
+        }
+        val merged = HashSet<String>(fromStore.size + fromDb.size)
+        for (pkg in fromStore) {
+            if (pkg.isNotBlank() && !com.example.system.StudyBrowserFilter.isExternalBrowserPackage(pkg)) {
+                merged.add(pkg)
+            }
+        }
+        for (pkg in fromDb) {
+            if (pkg.isNotBlank() && !com.example.system.StudyBrowserFilter.isExternalBrowserPackage(pkg)) {
+                merged.add(pkg)
+            }
+        }
+        if (merged != fromStore && merged.isNotEmpty()) {
+            lockStore.setAllowedPackages(merged)
+        }
+        merged
+    }
+
     suspend fun blockAllApps(apps: List<InstalledAppInfo>) = withContext(Dispatchers.IO) {
         lockStore.setAllowedPackages(emptySet())
+        try {
+            blockedAppDao.clearAllWhitelisted()
+        } catch (_: Exception) {
+        }
         if (apps.isNotEmpty()) {
             blockedAppDao.upsertAll(
                 apps.map { app ->

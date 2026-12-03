@@ -183,34 +183,85 @@ class FocusLockStore(context: Context) {
         return !rawV2.isNullOrBlank()
     }
 
+    private val credentialPrefs: SharedPreferences?
+        get() = try {
+            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        } catch (_: Exception) {
+            null
+        }
+
     /**
      * Single source of truth for manually allowed apps during Focus.
-     * Uses a process-wide cached immutable set so UI, MonitorService, and AccessibilityService
-     * immediately see every toggle with O(1) lookups and zero stale reads.
+     * - Dual-persists in both Device-Protected and Credential-Protected SharedPreferences using both
+     *   a deterministic newline-delimited string (`KEY_WHITELISTED_PACKAGES_CSV`) and a fresh `HashSet`
+     *   (`KEY_WHITELISTED_PACKAGES`) so OEM ROM cleaners or Direct-Boot transitions after a device
+     *   restart NEVER lose the user's allowed apps.
      */
     fun setAllowedPackages(packages: Set<String>) {
         val copy = HashSet<String>(packages.size)
         for (pkg in packages) {
-            if (!com.example.system.StudyBrowserFilter.isExternalBrowserPackage(pkg)) {
-                copy.add(pkg)
+            val trimmed = pkg.trim()
+            if (trimmed.isNotEmpty() && !com.example.system.StudyBrowserFilter.isExternalBrowserPackage(trimmed)) {
+                copy.add(trimmed)
             }
         }
         cachedAllowedPackages = copy
+        val csv = copy.sorted().joinToString("\n")
         prefs.edit()
-            .putStringSet(KEY_WHITELISTED_PACKAGES, copy)
+            .putString(KEY_WHITELISTED_PACKAGES_CSV, csv)
+            .putStringSet(KEY_WHITELISTED_PACKAGES, HashSet(copy))
+            .putBoolean(KEY_WHITELISTED_EXPLICITLY_SAVED, true)
             .apply()
+        try {
+            credentialPrefs?.edit()
+                ?.putString(KEY_WHITELISTED_PACKAGES_CSV, csv)
+                ?.putStringSet(KEY_WHITELISTED_PACKAGES, HashSet(copy))
+                ?.putBoolean(KEY_WHITELISTED_EXPLICITLY_SAVED, true)
+                ?.apply()
+        } catch (_: Exception) {
+        }
     }
 
     fun getAllowedPackages(): Set<String> {
         cachedAllowedPackages?.let { return it }
-        val stored = prefs.getStringSet(KEY_WHITELISTED_PACKAGES, null)
-        val copy = if (stored != null) {
-            stored.filterTo(HashSet()) { !com.example.system.StudyBrowserFilter.isExternalBrowserPackage(it) }
-        } else {
-            emptySet()
+        val merged = HashSet<String>()
+
+        fun collectFrom(sp: SharedPreferences?) {
+            if (sp == null) return
+            try {
+                val csv = sp.getString(KEY_WHITELISTED_PACKAGES_CSV, null)
+                if (!csv.isNullOrBlank()) {
+                    for (line in csv.lineSequence()) {
+                        val pkg = line.trim()
+                        if (pkg.isNotEmpty() && !com.example.system.StudyBrowserFilter.isExternalBrowserPackage(pkg)) {
+                            merged.add(pkg)
+                        }
+                    }
+                }
+                val set = sp.getStringSet(KEY_WHITELISTED_PACKAGES, null)
+                if (set != null) {
+                    for (raw in set) {
+                        val pkg = raw.trim()
+                        if (pkg.isNotEmpty() && !com.example.system.StudyBrowserFilter.isExternalBrowserPackage(pkg)) {
+                            merged.add(pkg)
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+            }
         }
-        cachedAllowedPackages = copy
-        return copy
+
+        collectFrom(prefs)
+        collectFrom(credentialPrefs)
+
+        cachedAllowedPackages = merged
+        return merged
+    }
+
+    fun wasAllowedPackagesExplicitlyCleared(): Boolean {
+        val explicitlySaved = prefs.getBoolean(KEY_WHITELISTED_EXPLICITLY_SAVED, false) ||
+            (credentialPrefs?.getBoolean(KEY_WHITELISTED_EXPLICITLY_SAVED, false) == true)
+        return explicitlySaved && getAllowedPackages().isEmpty()
     }
 
     fun isPackageAllowed(packageName: String): Boolean {
@@ -598,6 +649,8 @@ class FocusLockStore(context: Context) {
         private const val KEY_PREV_DND_MSG_SENDERS = "previous_dnd_msg_senders"
         private const val KEY_PREV_DND_SUPPRESSED = "previous_dnd_suppressed"
         private const val KEY_WHITELISTED_PACKAGES = "whitelisted_packages"
+        private const val KEY_WHITELISTED_PACKAGES_CSV = "whitelisted_packages_csv_v2"
+        private const val KEY_WHITELISTED_EXPLICITLY_SAVED = "whitelisted_packages_explicitly_saved"
         private const val KEY_SESSION_START_WALL = "session_start_wall"
         private const val KEY_SESSION_END_WALL = "session_end_wall"
         private const val KEY_SESSION_TOTAL_MS = "session_total_ms"
@@ -632,7 +685,48 @@ class FocusLockStore(context: Context) {
             "com.nothing.dialer",
             "com.huawei.contacts",
             "com.android.emergency",
-            "com.google.android.apps.safetyhub"
+            "com.google.android.apps.safetyhub",
+            "com.truecaller",
+            "com.truecaller.partner"
+        )
+
+        private val AUTH_AND_LOGIN_SDK_PACKAGES = setOf(
+            "com.truecaller",
+            "com.truecaller.partner",
+            "com.google.android.gms",
+            "com.google.android.gsf",
+            "com.google.android.gsf.login",
+            "com.android.credentials",
+            "com.google.android.apps.authenticator2",
+            "com.microsoft.authenticator",
+            "com.samsung.android.samsungpass",
+            "com.samsung.android.biometrics.app.setting"
+        )
+
+        private val CAMERA_PACKAGES = setOf(
+            "com.android.camera",
+            "com.android.camera2",
+            "com.google.android.GoogleCamera",
+            "com.sec.android.app.camera",
+            "com.samsung.android.camera",
+            "com.oplus.camera",
+            "com.coloros.camera",
+            "com.oneplus.camera",
+            "com.miui.camera",
+            "com.android.MtkCamera",
+            "com.vivo.camera",
+            "com.motorola.camera",
+            "com.motorola.camera2",
+            "com.motorola.camera3",
+            "com.huawei.camera",
+            "com.hihonor.camera",
+            "com.asus.camera",
+            "com.sonyericsson.android.camera",
+            "com.sonymobile.camera",
+            "com.transsion.camera",
+            "com.nothing.camera",
+            "org.codeaurora.snapcam",
+            "net.sourceforge.opencamera"
         )
 
         private val ESSENTIAL_SYSTEM_PACKAGES = setOf(
@@ -653,6 +747,30 @@ class FocusLockStore(context: Context) {
             "com.android.providers.downloads",
             "android"
         )
+
+        fun isAuthOrLoginSdkPackage(pkg: String): Boolean {
+            if (pkg.isBlank()) return false
+            if (AUTH_AND_LOGIN_SDK_PACKAGES.contains(pkg)) return true
+            val lower = pkg.lowercase()
+            return lower == "com.truecaller" ||
+                lower.startsWith("com.truecaller.") ||
+                lower == "com.google.android.gms" ||
+                lower == "com.android.credentials" ||
+                lower.endsWith(".credentialmanager")
+        }
+
+        fun isCameraPackage(pkg: String): Boolean {
+            if (pkg.isBlank()) return false
+            if (CAMERA_PACKAGES.contains(pkg)) return true
+            val lower = pkg.lowercase()
+            return lower == "com.android.camera" ||
+                lower == "com.android.camera2" ||
+                lower.endsWith(".camera") ||
+                lower.endsWith(".camera2") ||
+                lower.endsWith(".camera3") ||
+                lower.contains("googlecamera") ||
+                lower == "com.sec.android.app.camera"
+        }
 
         fun isPrintOrDocumentSystemPackage(pkg: String): Boolean {
             if (pkg.isBlank()) return false
@@ -764,6 +882,8 @@ class FocusLockStore(context: Context) {
                 lower.contains("telephony") ||
                 lower.contains("callscreen") ||
                 lower == "com.android.phone" ||
+                lower == "com.truecaller" ||
+                lower.startsWith("com.truecaller.") ||
                 lower.contains("emergency") ||
                 lower.contains("inputmethod") ||
                 lower.contains("keyboard") ||
@@ -773,6 +893,8 @@ class FocusLockStore(context: Context) {
         fun isCoreSystemUiOrEssential(pkg: String): Boolean {
             if (isFloatingBarOrMultiWindowPackage(pkg)) return false
             if (isCallOrKeyboardPackage(pkg)) return true
+            if (isAuthOrLoginSdkPackage(pkg)) return true
+            if (isCameraPackage(pkg)) return true
             if (isPrintOrDocumentSystemPackage(pkg)) return true
             return ESSENTIAL_SYSTEM_PACKAGES.contains(pkg)
         }

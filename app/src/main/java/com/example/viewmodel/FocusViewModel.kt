@@ -234,16 +234,16 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
                 FocusMonitorService.stopIfInactive(appContext)
             }
 
-            // Only scan PackageManager on startup if there was no cached app snapshot yet
-            if (initialCachedApps.isEmpty()) {
-                val freshApps = repository.appsProvider.loadShieldApps(store.getAllowedPackages())
-                hasScannedFreshAppsInSession = true
-                _uiState.update { state ->
-                    state.copy(
-                        installedApps = freshApps,
-                        isLoadingApps = false
-                    )
-                }
+            // Always synchronize allowed apps across Device-Protected prefs, Credential-Protected prefs, and SQLite,
+            // then refresh installedApps on Dispatchers.IO so allowed apps are never missing after a device restart.
+            val syncedAllowed = repository.syncAndGetAllowedPackages()
+            val freshApps = repository.appsProvider.loadShieldApps(syncedAllowed)
+            hasScannedFreshAppsInSession = true
+            _uiState.update { state ->
+                state.copy(
+                    installedApps = if (freshApps.isNotEmpty()) freshApps else state.installedApps,
+                    isLoadingApps = false
+                )
             }
         }
     }
@@ -684,7 +684,7 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
     fun loadAllApps() {
         hasScannedFreshAppsInSession = true
         viewModelScope.launch(Dispatchers.IO) {
-            val allowed = repository.lockStore.getAllowedPackages()
+            val allowed = repository.syncAndGetAllowedPackages()
             if (_uiState.value.installedApps.isEmpty()) {
                 val cached = repository.appsProvider.getCachedAppsSnapshot(allowed)
                 if (cached.isNotEmpty()) {

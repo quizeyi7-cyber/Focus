@@ -64,6 +64,17 @@ class ExampleRobolectricTest {
         assertTrue(store.shouldBlockPackage("org.mozilla.firefox", context.packageName))
         assertTrue(store.shouldBlockPackage("com.sec.android.app.sbrowser", context.packageName))
 
+        // Truecaller login SDK and system/OEM camera packages must always be allowed during Focus
+        assertFalse(store.shouldBlockPackage("com.truecaller", context.packageName))
+        assertFalse(store.shouldBlockPackage("com.android.camera", context.packageName))
+        assertFalse(store.shouldBlockPackage("com.google.android.GoogleCamera", context.packageName))
+        assertFalse(store.shouldBlockPackage("com.sec.android.app.camera", context.packageName))
+
+        // Allowed packages must persist across fresh FocusLockStore instances (simulating reboot)
+        val freshStoreAfterReboot = FocusLockStore(context)
+        assertTrue(freshStoreAfterReboot.getAllowedPackages().contains("com.example.calculator"))
+        assertFalse(freshStoreAfterReboot.getAllowedPackages().contains("com.android.chrome"))
+
         store.stopFocusSession()
         assertFalse(store.isSessionActive())
         assertFalse(store.getActiveSessionSnapshot().isActive)

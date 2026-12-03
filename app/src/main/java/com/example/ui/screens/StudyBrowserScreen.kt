@@ -127,13 +127,28 @@ import java.util.Date
 import java.util.Locale
 
 import android.content.Intent
+import android.webkit.PermissionRequest
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.InsertDriveFile
+import androidx.compose.material.icons.rounded.Language
 
 data class StudyBrowserHistoryEntry(
     val title: String,
     val url: String,
     val timestampMs: Long
+)
+
+data class StudyBrowserSiteDataEntry(
+    val host: String,
+    val title: String,
+    val latestUrl: String,
+    val cookieCount: Int,
+    val cookiePreview: String,
+    val visitCount: Int,
+    val lastVisitedMs: Long,
+    val isActiveTab: Boolean
 )
 
 data class StudyBrowserDownloadEntry(
@@ -324,6 +339,25 @@ private object StudyBrowserHistoryStore {
         }
     }
 
+    fun removeHostHistory(
+        context: Context,
+        currentList: MutableList<StudyBrowserHistoryEntry>,
+        targetHost: String
+    ) {
+        val normalizedTarget = targetHost.lowercase(Locale.US).removePrefix("www.")
+        val removed = currentList.removeAll { entry ->
+            val entryHost = try {
+                Uri.parse(entry.url).host?.lowercase(Locale.US)?.removePrefix("www.") ?: ""
+            } catch (_: Exception) {
+                ""
+            }
+            entryHost == normalizedTarget || entryHost.endsWith(".$normalizedTarget")
+        }
+        if (removed) {
+            saveHistory(context, currentList)
+        }
+    }
+
     private fun saveHistory(context: Context, list: List<StudyBrowserHistoryEntry>) {
         try {
             val arr = JSONArray()
@@ -383,6 +417,10 @@ fun StudyBrowserScreen(
     var isHistorySheetOpen by remember { mutableStateOf(false) }
     var isDownloadsSheetOpen by remember { mutableStateOf(false) }
     var isClearDataSheetOpen by remember { mutableStateOf(false) }
+    var isReaderFullscreen by remember { mutableStateOf(false) }
+    var html5FullscreenView by remember { mutableStateOf<View?>(null) }
+    var html5FullscreenCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
+    var cookieRefreshVersion by remember { mutableIntStateOf(0) }
     var statusBannerMessage by remember { mutableStateOf<String?>(null) }
 
     val historyEntries = remember {
@@ -516,6 +554,210 @@ fun StudyBrowserScreen(
         tab.webView?.settings?.textZoom = clamped
     }
 
+    fun exitHtml5Fullscreen() {
+        try {
+            html5FullscreenCallback?.onCustomViewHidden()
+        } catch (_: Exception) {
+        }
+        (html5FullscreenView?.parent as? ViewGroup)?.removeView(html5FullscreenView)
+        html5FullscreenView = null
+        html5FullscreenCallback = null
+    }
+
+    fun clearSiteCookiesAndHistory(host: String) {
+        val cleanHost = host.trim().lowercase(Locale.US).removePrefix("www.")
+        if (cleanHost.isBlank()) return
+        try {
+            val cm = CookieManager.getInstance()
+            val candidateUrls = listOf(
+                "https://$cleanHost",
+                "https://www.$cleanHost",
+                "http://$cleanHost",
+                "http://www.$cleanHost"
+            )
+            for (u in candidateUrls) {
+                val rawCookie = cm.getCookie(u) ?: continue
+                val pairs = rawCookie.split(";")
+                for (pair in pairs) {
+                    val name = pair.substringBefore("=").trim()
+                    if (name.isNotEmpty()) {
+                        cm.setCookie(u, "$name=; Max-Age=0; Path=/")
+                        cm.setCookie(u, "$name=; Max-Age=0; Domain=$cleanHost; Path=/")
+                        cm.setCookie(u, "$name=; Max-Age=0; Domain=.$cleanHost; Path=/")
+                    }
+                }
+            }
+            cm.flush()
+            tabs.forEach { tab ->
+                val tabHost = try {
+                    Uri.parse(tab.currentUrl).host?.lowercase(Locale.US)?.removePrefix("www.") ?: ""
+                } catch (_: Exception) {
+                    ""
+                }
+                if (tabHost == cleanHost || tabHost.endsWith(".$cleanHost")) {
+                    tab.webView?.evaluateJavascript(
+                        "(function(){try{localStorage.clear();sessionStorage.clear();}catch(e){}})();",
+                        null
+                    )
+                }
+            }
+            StudyBrowserHistoryStore.removeHostHistory(context, historyEntries, cleanHost)
+            cookieRefreshVersion++
+            showStatusMessage("Cleared cookies & site data for $cleanHost")
+        } catch (_: Exception) {
+            showStatusMessage("Cleared site data for $cleanHost")
+        }
+    }
+
+    fun buildSiteDataEntries(): List<StudyBrowserSiteDataEntry> {
+        val cm = try {
+            CookieManager.getInstance()
+        } catch (_: Exception) {
+            null
+        }
+        data class MutableSiteAccumulator(
+            val host: String,
+            var title: String,
+            var latestUrl: String,
+            var visitCount: Int,
+            var lastVisitedMs: Long,
+            var isActiveTab: Boolean
+        )
+        val map = LinkedHashMap<String, MutableSiteAccumulator>()
+
+        // 1. Include currently open tabs first
+        for (tab in tabs) {
+            val url = tab.currentUrl.trim()
+            val rawHost = try {
+                Uri.parse(url).host?.lowercase(Locale.US)?.removePrefix("www.") ?: ""
+            } catch (_: Exception) {
+                ""
+            }
+            if (rawHost.isNotBlank()) {
+                val existing = map[rawHost]
+                if (existing == null) {
+                    map[rawHost] = MutableSiteAccumulator(
+                        host = rawHost,
+                        title = tab.title.ifBlank { rawHost },
+                        latestUrl = url,
+                        visitCount = 1,
+                        lastVisitedMs = System.currentTimeMillis(),
+                        isActiveTab = (tab.id == activeTab.id)
+                    )
+                } else {
+                    if (tab.id == activeTab.id) existing.isActiveTab = true
+                }
+            }
+        }
+
+        // 2. Include visited history entries
+        for (entry in historyEntries) {
+            val rawHost = try {
+                Uri.parse(entry.url).host?.lowercase(Locale.US)?.removePrefix("www.") ?: ""
+            } catch (_: Exception) {
+                ""
+            }
+            if (rawHost.isBlank()) continue
+            val existing = map[rawHost]
+            if (existing == null) {
+                map[rawHost] = MutableSiteAccumulator(
+                    host = rawHost,
+                    title = entry.title.ifBlank { rawHost },
+                    latestUrl = entry.url,
+                    visitCount = 1,
+                    lastVisitedMs = entry.timestampMs,
+                    isActiveTab = false
+                )
+            } else {
+                existing.visitCount += 1
+                if (entry.timestampMs > existing.lastVisitedMs) {
+                    existing.lastVisitedMs = entry.timestampMs
+                    existing.latestUrl = entry.url
+                    if (entry.title.isNotBlank()) {
+                        existing.title = entry.title
+                    }
+                }
+            }
+        }
+
+        // 3. Also check common study hosts in case cookies are stored even after history was cleared
+        val commonStudyHosts = listOf(
+            "google.com",
+            "scholar.google.com",
+            "wikipedia.org",
+            "khanacademy.org",
+            "arxiv.org",
+            "github.com",
+            "stackoverflow.com"
+        )
+        for (studyHost in commonStudyHosts) {
+            if (!map.containsKey(studyHost)) {
+                val cookieRaw = try {
+                    cm?.getCookie("https://$studyHost").orEmpty()
+                } catch (_: Exception) {
+                    ""
+                }
+                if (cookieRaw.isNotBlank()) {
+                    map[studyHost] = MutableSiteAccumulator(
+                        host = studyHost,
+                        title = studyHost,
+                        latestUrl = "https://$studyHost",
+                        visitCount = 0,
+                        lastVisitedMs = 0L,
+                        isActiveTab = false
+                    )
+                }
+            }
+        }
+
+        val results = ArrayList<StudyBrowserSiteDataEntry>(map.size)
+        for ((host, acc) in map) {
+            val cookieStrings = LinkedHashSet<String>()
+            val probeUrls = listOf("https://$host", "https://www.$host", acc.latestUrl)
+            for (probe in probeUrls) {
+                if (probe.isBlank()) continue
+                val raw = try {
+                    cm?.getCookie(probe).orEmpty()
+                } catch (_: Exception) {
+                    ""
+                }
+                if (raw.isNotBlank()) {
+                    raw.split(";").forEach { part ->
+                        val trimmed = part.trim()
+                        if (trimmed.isNotEmpty()) {
+                            cookieStrings.add(trimmed.substringBefore("=").trim())
+                        }
+                    }
+                }
+            }
+            val cookiePreview = if (cookieStrings.isEmpty()) {
+                "Visited site • No active cookies"
+            } else {
+                "Cookies: " + cookieStrings.take(4).joinToString(", ") +
+                    if (cookieStrings.size > 4) " +${cookieStrings.size - 4} more" else ""
+            }
+            results.add(
+                StudyBrowserSiteDataEntry(
+                    host = host,
+                    title = acc.title,
+                    latestUrl = acc.latestUrl,
+                    cookieCount = cookieStrings.size,
+                    cookiePreview = cookiePreview,
+                    visitCount = acc.visitCount,
+                    lastVisitedMs = acc.lastVisitedMs,
+                    isActiveTab = acc.isActiveTab
+                )
+            )
+        }
+
+        return results.sortedWith(
+            compareByDescending<StudyBrowserSiteDataEntry> { it.isActiveTab }
+                .thenByDescending { it.cookieCount > 0 }
+                .thenByDescending { it.cookieCount }
+                .thenByDescending { it.lastVisitedMs }
+        )
+    }
+
     fun clearCookiesAndBrowsingData(
         clearCookiesAndSiteData: Boolean,
         clearCachedFiles: Boolean,
@@ -556,6 +798,7 @@ fun StudyBrowserScreen(
             if (clearCookiesAndSiteData) {
                 activeTab.webView?.reload()
             }
+            cookieRefreshVersion++
         } catch (_: Exception) {
         }
 
@@ -598,11 +841,11 @@ fun StudyBrowserScreen(
                 textZoom = tab.textZoomPercent
                 useWideViewPort = true
                 loadWithOverviewMode = true
-                mediaPlaybackRequiresUserGesture = true
+                mediaPlaybackRequiresUserGesture = false
                 setSupportMultipleWindows(true)
                 javaScriptCanOpenWindowsAutomatically = false
                 allowFileAccess = false
-                allowContentAccess = false
+                allowContentAccess = true
                 cacheMode = WebSettings.LOAD_DEFAULT
             }
 
@@ -633,6 +876,46 @@ fun StudyBrowserScreen(
                                 url = current
                             )
                         }
+                    }
+                }
+
+                override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                    if (view == null) return
+                    if (html5FullscreenView != null) {
+                        try {
+                            callback?.onCustomViewHidden()
+                        } catch (_: Exception) {
+                        }
+                        return
+                    }
+                    html5FullscreenView = view
+                    html5FullscreenCallback = callback
+                }
+
+                override fun onHideCustomView() {
+                    exitHtml5Fullscreen()
+                }
+
+                override fun onPermissionRequest(request: PermissionRequest?) {
+                    if (request == null) return
+                    val requested = request.resources ?: emptyArray()
+                    val grantedList = ArrayList<String>()
+                    for (res in requested) {
+                        when (res) {
+                            PermissionRequest.RESOURCE_VIDEO_CAPTURE -> {
+                                if (com.example.system.PermissionHelper.hasCameraPermission(context)) {
+                                    grantedList.add(res)
+                                }
+                            }
+                            PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID -> {
+                                grantedList.add(res)
+                            }
+                        }
+                    }
+                    if (grantedList.isNotEmpty()) {
+                        request.grant(grantedList.toTypedArray())
+                    } else {
+                        request.deny()
                     }
                 }
 
@@ -950,6 +1233,8 @@ fun StudyBrowserScreen(
 
     BackHandler(enabled = true) {
         when {
+            html5FullscreenView != null -> exitHtml5Fullscreen()
+            isReaderFullscreen -> isReaderFullscreen = false
             isClearDataSheetOpen -> isClearDataSheetOpen = false
             isDownloadsSheetOpen -> isDownloadsSheetOpen = false
             isHistorySheetOpen -> isHistorySheetOpen = false
@@ -974,6 +1259,7 @@ fun StudyBrowserScreen(
 
     DisposableEffect(Unit) {
         onDispose {
+            exitHtml5Fullscreen()
             tabs.forEach { tab ->
                 try {
                     tab.webView?.stopLoading()
@@ -1010,7 +1296,8 @@ fun StudyBrowserScreen(
                 .fillMaxSize()
                 .widthIn(max = if (isLargeScreen) 960.dp else 720.dp)
         ) {
-            // Single-Row Minimal Chrome Top Toolbar (Adaptive for all Android screens)
+            // Single-Row Minimal Chrome Top Toolbar (Hidden during HTML5 video fullscreen or Reader Fullscreen)
+            if (!isReaderFullscreen && html5FullscreenView == null) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 color = palette.surface.copy(alpha = 0.98f),
@@ -1446,6 +1733,17 @@ fun StudyBrowserScreen(
                                 }
                             )
 
+                            // Fullscreen Study Reader Mode
+                            ChromeMenuRow(
+                                icon = if (isReaderFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                                label = if (isReaderFullscreen) "Exit fullscreen" else "Fullscreen view",
+                                testTag = "study_browser_fullscreen_menu_item",
+                                onClick = {
+                                    isOverflowMenuOpen = false
+                                    isReaderFullscreen = !isReaderFullscreen
+                                }
+                            )
+
                             HorizontalDivider(color = palette.border.copy(alpha = 0.45f))
 
                             // Inline Chrome Zoom Row (- | 100% | +)
@@ -1531,6 +1829,7 @@ fun StudyBrowserScreen(
                         }
                     }
                 }
+            }
             }
 
             // Thin Chrome Progress Bar
@@ -1645,13 +1944,28 @@ fun StudyBrowserScreen(
                     )
                 }
 
-                // 3B. Chrome-Style Clear Cookies & Browsing Data Overlay
+                // 3B. Chrome-Style Clear Cookies & Browsing Data Overlay (Stored Sites & Visited Sites on top)
                 if (isClearDataSheetOpen) {
+                    val siteDataEntries = remember(
+                        tabs.size,
+                        activeTab.currentUrl,
+                        historyEntries.size,
+                        cookieRefreshVersion
+                    ) {
+                        buildSiteDataEntries()
+                    }
                     StudyBrowserClearBrowsingDataOverlay(
+                        siteDataEntries = siteDataEntries,
                         historyCount = historyEntries.size,
                         downloadsCount = downloadEntries.size,
-                        onClearCookiesOnly = {
+                        onVisitSite = { entry ->
                             isClearDataSheetOpen = false
+                            navigateToInput(entry.latestUrl, activeTab)
+                        },
+                        onClearSingleSite = { host ->
+                            clearSiteCookiesAndHistory(host)
+                        },
+                        onClearCookiesOnly = {
                             clearCookiesAndBrowsingData(
                                 clearCookiesAndSiteData = true,
                                 clearCachedFiles = false,
@@ -1670,6 +1984,75 @@ fun StudyBrowserScreen(
                         },
                         onDismiss = { isClearDataSheetOpen = false }
                     )
+                }
+
+                // HTML5 Video / Presentation Fullscreen Container (WebChromeClient.onShowCustomView)
+                val activeCustomFullscreenView = html5FullscreenView
+                if (activeCustomFullscreenView != null) {
+                    AndroidView(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black)
+                            .testTag("study_browser_html5_fullscreen_container"),
+                        factory = { ctx ->
+                            FrameLayout(ctx).apply {
+                                layoutParams = ViewGroup.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT
+                                )
+                                setBackgroundColor(android.graphics.Color.BLACK)
+                            }
+                        },
+                        update = { container ->
+                            if (container.childCount != 1 || container.getChildAt(0) !== activeCustomFullscreenView) {
+                                container.removeAllViews()
+                                (activeCustomFullscreenView.parent as? ViewGroup)?.removeView(activeCustomFullscreenView)
+                                container.addView(
+                                    activeCustomFullscreenView,
+                                    FrameLayout.LayoutParams(
+                                        ViewGroup.LayoutParams.MATCH_PARENT,
+                                        ViewGroup.LayoutParams.MATCH_PARENT
+                                    )
+                                )
+                            }
+                        }
+                    )
+                }
+
+                // Floating Exit Fullscreen Pill when in Reader Fullscreen or HTML5 Video Fullscreen
+                if ((isReaderFullscreen || html5FullscreenView != null) && !isAnyOverlayActive) {
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(12.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(palette.surface.copy(alpha = 0.90f))
+                            .border(1.dp, palette.accent.copy(alpha = 0.55f), RoundedCornerShape(999.dp))
+                            .iosSpringClick {
+                                if (html5FullscreenView != null) {
+                                    exitHtml5Fullscreen()
+                                } else {
+                                    isReaderFullscreen = false
+                                }
+                            }
+                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                            .testTag("study_browser_exit_fullscreen_pill"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.FullscreenExit,
+                            contentDescription = "Exit Fullscreen",
+                            tint = palette.accent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Exit Fullscreen",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.inkPrimary
+                        )
+                    }
                 }
 
                 // 4. Chrome-Style Downloads Manager Overlay (See All Downloads)
@@ -2631,8 +3014,11 @@ private fun StudySiteBlockedOverlay(
 
 @Composable
 private fun StudyBrowserClearBrowsingDataOverlay(
+    siteDataEntries: List<StudyBrowserSiteDataEntry>,
     historyCount: Int,
     downloadsCount: Int,
+    onVisitSite: (StudyBrowserSiteDataEntry) -> Unit,
+    onClearSingleSite: (String) -> Unit,
     onClearCookiesOnly: () -> Unit,
     onClearSelectedData: (
         clearCookies: Boolean,
@@ -2647,6 +3033,10 @@ private fun StudyBrowserClearBrowsingDataOverlay(
     var clearCache by remember { mutableStateOf(true) }
     var clearHistory by remember { mutableStateOf(true) }
     var clearDownloads by remember { mutableStateOf(false) }
+
+    val totalCookieSitesCount = remember(siteDataEntries) {
+        siteDataEntries.count { it.cookieCount > 0 }
+    }
 
     Box(
         modifier = Modifier
@@ -2664,9 +3054,10 @@ private fun StudyBrowserClearBrowsingDataOverlay(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 540.dp),
+                .widthIn(max = 560.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -2674,7 +3065,8 @@ private fun StudyBrowserClearBrowsingDataOverlay(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
                     Box(
                         modifier = Modifier
@@ -2692,15 +3084,19 @@ private fun StudyBrowserClearBrowsingDataOverlay(
                     }
                     Column {
                         Text(
-                            text = "Clear Browsing Data",
+                            text = "Cookies & Visited Sites",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = palette.inkPrimary
+                            color = palette.inkPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Cookies, site storage, cache & history",
+                            text = "${siteDataEntries.size} visited site(s) • $totalCookieSitesCount storing cookies",
                             style = MaterialTheme.typography.labelSmall,
-                            color = palette.inkSecondary
+                            color = palette.inkSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -2717,67 +3113,246 @@ private fun StudyBrowserClearBrowsingDataOverlay(
                 }
             }
 
-            // 1-Tap Chrome Quick Action: Clear Cookies & Site Data Only
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(palette.emeraldContainer.copy(alpha = 0.72f))
-                    .border(1.dp, palette.emerald.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
-                    .iosSpringClick(onClick = onClearCookiesOnly)
-                    .padding(horizontal = 14.dp, vertical = 12.dp)
-                    .testTag("study_browser_quick_clear_cookies_only_button"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Cookie,
-                        contentDescription = null,
-                        tint = palette.emerald,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Column {
-                        Text(
-                            text = "1-Tap Clear Cookies & Site Storage",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = palette.inkPrimary
-                        )
-                        Text(
-                            text = "Instantly clears all cookies & localStorage while keeping history",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = palette.inkSecondary
-                        )
-                    }
-                }
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(palette.emerald)
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                ) {
-                    Text(
-                        text = "Clear Now",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
-                }
-            }
-
             LazyColumn(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                // TOP SECTION: Stored Cookie Sites & Visited Study Sites
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 2.dp, bottom = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "STORED COOKIES & VISITED SITES",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = palette.accent,
+                            letterSpacing = 0.8.sp
+                        )
+
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(palette.emeraldContainer.copy(alpha = 0.78f))
+                                .border(1.dp, palette.emerald.copy(alpha = 0.5f), RoundedCornerShape(999.dp))
+                                .iosSpringClick(onClick = onClearCookiesOnly)
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                                .testTag("study_browser_quick_clear_cookies_only_button"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Cookie,
+                                contentDescription = null,
+                                tint = palette.emerald,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = "Clear All Cookies",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.emerald
+                            )
+                        }
+                    }
+                }
+
+                if (siteDataEntries.isEmpty()) {
+                    item {
+                        GlassObsidianCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            cornerRadius = 16.dp
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Cookie,
+                                    contentDescription = null,
+                                    tint = palette.inkSubtle,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = "No cookies or visited sites stored right now.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.inkSecondary
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    items(siteDataEntries, key = { it.host }) { site ->
+                        GlassObsidianCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .iosSpringClick { onVisitSite(site) }
+                                .testTag("stored_cookie_site_card_${site.host}"),
+                            cornerRadius = 16.dp,
+                            accentBorderColor = if (site.cookieCount > 0) palette.emerald.copy(alpha = 0.45f) else null
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 13.dp, vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(11.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(
+                                                if (site.cookieCount > 0) {
+                                                    palette.emeraldContainer.copy(alpha = 0.72f)
+                                                } else {
+                                                    palette.elevated.copy(alpha = 0.85f)
+                                                }
+                                            )
+                                            .border(
+                                                1.dp,
+                                                if (site.cookieCount > 0) palette.emerald.copy(alpha = 0.45f) else palette.border.copy(alpha = 0.55f),
+                                                RoundedCornerShape(10.dp)
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = if (site.cookieCount > 0) Icons.Rounded.Cookie else Icons.Rounded.Language,
+                                            contentDescription = null,
+                                            tint = if (site.cookieCount > 0) palette.emerald else palette.accent,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                text = site.host,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = palette.inkPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false)
+                                            )
+
+                                            if (site.cookieCount > 0) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(6.dp))
+                                                        .background(palette.emeraldContainer.copy(alpha = 0.80f))
+                                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                                ) {
+                                                    Text(
+                                                        text = "${site.cookieCount} ${if (site.cookieCount == 1) "Cookie" else "Cookies"}",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontSize = 9.5.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = palette.emerald,
+                                                        maxLines = 1,
+                                                        softWrap = false
+                                                    )
+                                                }
+                                            }
+
+                                            if (site.visitCount > 0) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(6.dp))
+                                                        .background(palette.accent.copy(alpha = 0.15f))
+                                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                                ) {
+                                                    Text(
+                                                        text = if (site.isActiveTab) "Active" else "${site.visitCount}v",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontSize = 9.5.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = palette.accent,
+                                                        maxLines = 1,
+                                                        softWrap = false
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        Text(
+                                            text = site.cookiePreview,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = palette.inkSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+
+                                // 1-Tap Clear Site Cookies & Data Button
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(palette.coralContainer.copy(alpha = 0.68f))
+                                        .border(1.dp, palette.coral.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                                        .iosSpringClick { onClearSingleSite(site.host) }
+                                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                                        .testTag("clear_site_cookie_button_${site.host}"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteSweep,
+                                        contentDescription = "Clear ${site.host} cookies",
+                                        tint = palette.coral,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = "Clear",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = palette.coral,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // BULK BROWSING DATA CATEGORIES
+                item {
+                    Text(
+                        text = "BULK CLEAR OPTIONS",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = palette.inkSecondary,
+                        letterSpacing = 0.8.sp,
+                        modifier = Modifier.padding(top = 6.dp, bottom = 2.dp)
+                    )
+                }
+
                 item {
                     ClearDataOptionCard(
                         title = "Cookies and site data",
-                        subtitle = "Signs you out of most study sites and clears HTML5 localStorage & IndexedDB",
+                        subtitle = "Clears cookies across all $totalCookieSitesCount site(s) and HTML5 localStorage",
                         checked = clearCookies,
                         onToggle = { clearCookies = !clearCookies },
                         testTag = "clear_data_cookies_toggle"

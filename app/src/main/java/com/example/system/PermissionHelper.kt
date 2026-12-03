@@ -502,6 +502,38 @@ object PermissionHelper {
         }
     }
 
+    fun hasCameraApp(context: Context): Boolean {
+        return try {
+            val stillIntent = Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
+            if (stillIntent.resolveActivity(context.packageManager) != null) return true
+            val captureIntent = Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE)
+            captureIntent.resolveActivity(context.packageManager) != null
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun launchCamera(context: Context) {
+        try {
+            val stillIntent = Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val resolvedStill = stillIntent.resolveActivity(context.packageManager)
+            if (resolvedStill != null) {
+                markAllowedAppLaunched(resolvedStill.packageName)
+                context.startActivity(stillIntent)
+                return
+            }
+            val captureIntent = Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val resolvedCapture = captureIntent.resolveActivity(context.packageManager)
+            if (resolvedCapture != null) {
+                markAllowedAppLaunched(resolvedCapture.packageName)
+                context.startActivity(captureIntent)
+            }
+        } catch (_: Exception) {
+        }
+    }
+
     /**
      * Checks whether a phone call is currently ringing or active without needing READ_PHONE_STATE.
      * Ensures Focus NEVER interrupts or blocks incoming or ongoing calls.

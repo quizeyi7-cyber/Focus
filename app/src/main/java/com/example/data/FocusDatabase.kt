@@ -310,6 +310,26 @@ class FocusDatabase private constructor(context: Context) :
             }
         }
 
+        override suspend fun getWhitelistedPackageNames(): Set<String> = withContext(Dispatchers.IO) {
+            synchronized(dbLock) {
+                queryBlockedAppsLocked(writableDatabase)
+                    .filter { it.isWhitelistedForStudy && !it.isBlocked && it.packageName.isNotBlank() }
+                    .mapTo(HashSet()) { it.packageName }
+            }
+        }
+
+        override suspend fun clearAllWhitelisted() = withContext(Dispatchers.IO) {
+            synchronized(dbLock) {
+                val db = writableDatabase
+                val cv = ContentValues().apply {
+                    put("isBlocked", 1)
+                    put("isWhitelistedForStudy", 0)
+                }
+                db.update("blocked_apps", cv, null, null)
+                blockedAppsFlow.value = queryBlockedAppsLocked(db)
+            }
+        }
+
         override suspend fun upsertApp(app: BlockedAppEntity) = withContext(Dispatchers.IO) {
             synchronized(dbLock) {
                 val db = writableDatabase
