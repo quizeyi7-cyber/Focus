@@ -2,6 +2,7 @@ package com.example.ui.components
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -340,7 +341,7 @@ fun LivingFocusTreeDial(
     dialSize: Dp,
     modifier: Modifier = Modifier,
     species: FocusTreeSpecies = FocusTreeSpecies.EMERALD_OAK,
-    @Suppress("UNUSED_PARAMETER") animateAmbience: Boolean = false,
+    animateAmbience: Boolean = true,
     interactiveRing: Boolean = false,
     allowFiveTapTimberCycle: Boolean = false,
     onRingDurationMinutesChanged: ((Int) -> Unit)? = null,
@@ -363,6 +364,22 @@ fun LivingFocusTreeDial(
     val timberRebirthAnim = remember { Animatable(0f) }
     val longPressHarvestAnim = remember { Animatable(0f) }
     val scratch = remember { TreeDrawScratch() }
+
+    val ambientBreezePhase = if (animateAmbience) {
+        val infiniteTransition = androidx.compose.animation.core.rememberInfiniteTransition(label = "tree_ambient_breeze")
+        val phase by infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * PI).toFloat(),
+            animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                animation = tween(durationMillis = 5600, easing = androidx.compose.animation.core.LinearEasing),
+                repeatMode = androidx.compose.animation.core.RepeatMode.Restart
+            ),
+            label = "breeze_phase"
+        )
+        phase
+    } else {
+        0f
+    }
 
     val triggerTreeTapReaction: () -> Unit = remember(haptics, scope, allowFiveTapTimberCycle) {
         {
@@ -654,8 +671,8 @@ fun LivingFocusTreeDial(
                     val tapBurst = tapBurstAnim.value
                     val timberP = timberRebirthAnim.value
                     val harvestP = longPressHarvestAnim.value
-                    val windPhase = 0.42f + (smoothRing * 4f * PI.toFloat()) + (smoothGrowth * 6f * PI.toFloat()) + (cycleNumber * 0.35f)
-                    val basePulse = if (dragging) 1.0f else (0.88f + 0.12f * sin((smoothGrowth + smoothRing) * PI.toFloat() * 3f))
+                    val windPhase = 0.42f + ambientBreezePhase + (smoothRing * 4f * PI.toFloat()) + (smoothGrowth * 6f * PI.toFloat()) + (cycleNumber * 0.35f)
+                    val basePulse = if (dragging) 1.0f else (0.88f + 0.12f * sin(ambientBreezePhase + (smoothGrowth + smoothRing) * PI.toFloat() * 3f))
                     val auraPulse = (basePulse + 0.22f * sin(max(tapBurst, harvestP) * PI.toFloat())).coerceAtMost(1.25f)
 
                     // 1. Deep AMOLED Sanctuary Dome + Inner Glass Rim
@@ -1068,9 +1085,16 @@ private fun DrawScope.drawLivingFocusTree3DCached(
         val topX = center.x + sway * 0.45f
         val topY = baseY - trunkHeight
 
+        // Root buttress ground shadow & mossy root collar
+        drawOval(
+            color = Color.Black.copy(alpha = 0.42f * trunkFactor),
+            topLeft = Offset(center.x - baseHalfWidth * 2.1f, baseY - baseHalfWidth * 0.35f),
+            size = Size(baseHalfWidth * 4.2f, baseHalfWidth * 0.90f)
+        )
+
         val trunkPath = scratch.trunkPath
         trunkPath.reset()
-        trunkPath.moveTo(center.x - baseHalfWidth * 1.45f, baseY + radius * 0.02f)
+        trunkPath.moveTo(center.x - baseHalfWidth * 1.48f, baseY + radius * 0.02f)
         trunkPath.quadraticTo(
             center.x - baseHalfWidth * 0.72f,
             baseY - trunkHeight * 0.45f,
@@ -1081,7 +1105,7 @@ private fun DrawScope.drawLivingFocusTree3DCached(
         trunkPath.quadraticTo(
             center.x + baseHalfWidth * 0.72f,
             baseY - trunkHeight * 0.45f,
-            center.x + baseHalfWidth * 1.45f,
+            center.x + baseHalfWidth * 1.48f,
             baseY + radius * 0.02f
         )
         trunkPath.close()
@@ -1092,10 +1116,18 @@ private fun DrawScope.drawLivingFocusTree3DCached(
         )
         // Subtle 3D bark highlight ridge along the sunlit right side of the trunk
         drawLine(
-            color = sp.canopyHighlight.copy(alpha = 0.28f * trunkFactor),
-            start = Offset(center.x + baseHalfWidth * 0.55f, baseY - trunkHeight * 0.06f),
+            color = sp.canopyHighlight.copy(alpha = 0.32f * trunkFactor),
+            start = Offset(center.x + baseHalfWidth * 0.58f, baseY - trunkHeight * 0.05f),
             end = Offset(topX + topHalfWidth * 0.65f, topY + trunkHeight * 0.08f),
             strokeWidth = max(1.2f * densityPx, baseHalfWidth * 0.22f),
+            cap = StrokeCap.Round
+        )
+        // Subtle inner bark grain line
+        drawLine(
+            color = sp.barkDark.copy(alpha = 0.55f * trunkFactor),
+            start = Offset(center.x - baseHalfWidth * 0.18f, baseY - trunkHeight * 0.08f),
+            end = Offset(topX - topHalfWidth * 0.15f, topY + trunkHeight * 0.16f),
+            strokeWidth = max(1.0f * densityPx, baseHalfWidth * 0.14f),
             cap = StrokeCap.Round
         )
 
@@ -1228,6 +1260,21 @@ private fun DrawScope.drawLivingFocusTree3DCached(
                         color = sp.barkRim,
                         style = Stroke(width = branchStrokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
                     )
+                    // Secondary forked sub-branch twig for added botanical realism
+                    if (branchProgress > 0.45f) {
+                        val forkX = (ctrlX + endX) * 0.5f
+                        val forkY = (ctrlY + endY) * 0.5f
+                        drawLine(
+                            color = sp.barkMid,
+                            start = Offset(forkX, forkY),
+                            end = Offset(
+                                forkX + spec.dirX * radius * 0.08f * branchProgress,
+                                forkY - radius * 0.09f * branchProgress
+                            ),
+                            strokeWidth = max(1.1f * densityPx, branchStrokeWidth * 0.52f),
+                            cap = StrokeCap.Round
+                        )
+                    }
                     scratch.anchorX[anchorCount] = endX
                     scratch.anchorY[anchorCount] = endY
                     scratch.anchorScale[anchorCount] = spec.scale

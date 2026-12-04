@@ -416,7 +416,7 @@ fun FocusSanctuaryScreen(
                         cycleNumber = 1,
                         dialSize = adaptiveDialSize,
                         species = uiState.selectedTreeSpecies,
-                        animateAmbience = false,
+                        animateAmbience = true,
                         interactiveRing = false,
                         allowFiveTapTimberCycle = true,
                         onTreeTapped = {
