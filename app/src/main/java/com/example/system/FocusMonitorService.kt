@@ -373,9 +373,15 @@ class FocusMonitorService : Service() {
         }
         if (FocusLockStore.isCallOrKeyboardPackage(activePkg)) return
 
-        // Always allow system Print Spooler, Built-in Print Service, and DocumentsUI (for Study Browser Print / PDF & Downloads)
-        if (FocusLockStore.isPrintOrDocumentSystemPackage(activePkg)) {
+        // Always allow Truecaller SDK login, Google Credential Manager, Google Lens, Photo Picker,
+        // Camera, Print Spooler, and DocumentsUI
+        if (FocusLockStore.isAuthOrLoginSdkPackage(activePkg) ||
+            FocusLockStore.isGoogleLensOrMediaPickerPackage(activePkg) ||
+            FocusLockStore.isCameraPackage(activePkg) ||
+            FocusLockStore.isPrintOrDocumentSystemPackage(activePkg)
+        ) {
             PermissionHelper.setCurrentlyAllowedForegroundPackage(activePkg)
+            PermissionHelper.markAllowedAppLaunched(activePkg)
             return
         }
 

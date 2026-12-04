@@ -166,9 +166,15 @@ class FocusGuardAccessibilityService : AccessibilityService() {
             return
         }
 
-        // Allow system Print Spooler, Print Service, and DocumentsUI (for Study Browser Print / Save as PDF & Downloads)
-        if (FocusLockStore.isPrintOrDocumentSystemPackage(pkg)) {
+        // Allow Truecaller SDK login, Google Credential Manager, Google Lens, Photo Picker, Camera,
+        // Print Spooler, and DocumentsUI without triggering false floating-window blocks
+        if (FocusLockStore.isAuthOrLoginSdkPackage(pkg) ||
+            FocusLockStore.isGoogleLensOrMediaPickerPackage(pkg) ||
+            FocusLockStore.isCameraPackage(pkg) ||
+            FocusLockStore.isPrintOrDocumentSystemPackage(pkg)
+        ) {
             PermissionHelper.setCurrentlyAllowedForegroundPackage(pkg)
+            PermissionHelper.markAllowedAppLaunched(pkg)
             cachedHasDisallowedFloatingWindow = false
             return
         }
@@ -178,7 +184,9 @@ class FocusGuardAccessibilityService : AccessibilityService() {
         // 3. Verify no split-screen or multi-window bypass is active when Focus is foregrounded
         if (pkg == packageName) {
             if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-                PermissionHelper.setCurrentlyAllowedForegroundPackage(null)
+                if (!PermissionHelper.isInAllowedAppLaunchGrace(windowMs = 3_500L)) {
+                    PermissionHelper.setCurrentlyAllowedForegroundPackage(null)
+                }
                 if (!hasDisallowedFloatingOrMultiWindowOnScreen()) {
                     FocusOverlayController.onMainActivityResumed(applicationContext)
                 } else {
@@ -388,10 +396,17 @@ class FocusGuardAccessibilityService : AccessibilityService() {
             return WindowScanResult(false)
         }
 
-        // If an allowed study app is currently in the foreground (and Focus is in the background),
-        // only check for split-screen divider or PiP so dialogs/menus inside the allowed app are never blocked.
+        // If an allowed study app OR an authorized Auth/Truecaller SDK, Google Lens, Photo Picker,
+        // Camera, or Print dialog is currently active (even as a translucent bottom-sheet over MainActivity),
+        // only check for split-screen divider or PiP so login/lens/picker dialogs are never blocked.
         val allowedFg = PermissionHelper.getCurrentlyAllowedForegroundPackage()
-        if (!allowedFg.isNullOrBlank() && !FocusOverlayController.isMainActivityResumed) {
+        val isAuthorizedOverlayDialog = !allowedFg.isNullOrBlank() && (
+            FocusLockStore.isAuthOrLoginSdkPackage(allowedFg) ||
+                FocusLockStore.isGoogleLensOrMediaPickerPackage(allowedFg) ||
+                FocusLockStore.isCameraPackage(allowedFg) ||
+                FocusLockStore.isPrintOrDocumentSystemPackage(allowedFg)
+            )
+        if (!allowedFg.isNullOrBlank() && (!FocusOverlayController.isMainActivityResumed || isAuthorizedOverlayDialog)) {
             val windowList = try {
                 windows
             } catch (_: Exception) {

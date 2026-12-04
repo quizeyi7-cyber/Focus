@@ -333,13 +333,25 @@ object PermissionHelper {
     }
 
     /**
-     * Dynamically enables Focus as a Home Launcher (`CATEGORY_HOME`), Study Browser (`FocusStudyBrowserAlias`),
-     * and Boot Receiver ONLY while Focus Mode is active, and disables all three when Focus Mode ends so Android
-     * automatically reverts to the System Home Launcher and zero background components remain active.
+     * Dynamically enables Focus as a Home Launcher (`CATEGORY_HOME`) and Boot Receiver while Focus Mode is active,
+     * and keeps `FocusStudyBrowserAlias` enabled so web links opened from any allowed app always route cleanly
+     * into the built-in Focus Study Browser.
      */
     fun setFocusHomeLauncherEnabled(context: Context, enabled: Boolean) {
         val pm = context.packageManager
-        for (aliasClass in arrayOf(HOME_LAUNCHER_ALIAS_CLASS, STUDY_BROWSER_ALIAS_CLASS, BOOT_RECEIVER_CLASS)) {
+        try {
+            val browserComponent = ComponentName(context.packageName, STUDY_BROWSER_ALIAS_CLASS)
+            val browserState = pm.getComponentEnabledSetting(browserComponent)
+            if (browserState == PackageManager.COMPONENT_ENABLED_STATE_DISABLED) {
+                pm.setComponentEnabledSetting(
+                    browserComponent,
+                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                    PackageManager.DONT_KILL_APP
+                )
+            }
+        } catch (_: Exception) {
+        }
+        for (aliasClass in arrayOf(HOME_LAUNCHER_ALIAS_CLASS, BOOT_RECEIVER_CLASS)) {
             try {
                 val component = ComponentName(context.packageName, aliasClass)
                 val currentState = pm.getComponentEnabledSetting(component)
@@ -353,9 +365,6 @@ object PermissionHelper {
                         cachedHomeLaunchersAtElapsedMs = 0L
                     }
                 } else {
-                    // Manifest default is android:enabled="false". Only call setComponentEnabledSetting
-                    // if the component is currently ENABLED so opening the app never triggers
-                    // ACTION_PACKAGE_CHANGED on MainActivity's activity-aliases.
                     if (currentState == PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
                         pm.setComponentEnabledSetting(
                             component,

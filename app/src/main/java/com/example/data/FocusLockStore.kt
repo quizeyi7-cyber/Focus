@@ -754,9 +754,34 @@ class FocusLockStore(context: Context) {
             val lower = pkg.lowercase()
             return lower == "com.truecaller" ||
                 lower.startsWith("com.truecaller.") ||
+                lower.contains("truecaller") ||
                 lower == "com.google.android.gms" ||
+                lower == "com.google.android.gsf" ||
                 lower == "com.android.credentials" ||
-                lower.endsWith(".credentialmanager")
+                lower == "com.google.android.webview" ||
+                lower == "com.android.webview" ||
+                lower == "com.samsung.android.samsungpass" ||
+                lower == "com.samsung.android.samsungpassautofill" ||
+                lower == "com.samsung.android.biometrics.app.setting" ||
+                lower.endsWith(".credentialmanager") ||
+                lower.contains("credentialmanager")
+        }
+
+        fun isGoogleLensOrMediaPickerPackage(pkg: String): Boolean {
+            if (pkg.isBlank()) return false
+            val lower = pkg.lowercase()
+            return lower == "com.google.ar.lens" ||
+                lower == "com.google.android.providers.media.module" ||
+                lower == "com.android.providers.media.module" ||
+                lower == "com.android.providers.media" ||
+                lower == "com.google.android.photopicker" ||
+                lower == "com.android.photopicker" ||
+                lower == "com.android.intentresolver" ||
+                lower == "com.android.htmlviewer" ||
+                lower == "com.samsung.android.app.galaxyfinder" ||
+                lower == "com.samsung.android.visionintelligence" ||
+                lower.contains("photopicker") ||
+                lower.contains("intentresolver")
         }
 
         fun isCameraPackage(pkg: String): Boolean {
@@ -836,6 +861,14 @@ class FocusLockStore(context: Context) {
             if (pkg.isBlank()) return false
             if (FLOATING_BAR_AND_MULTIWINDOW_PACKAGES.contains(pkg)) return true
             val lowerPkg = pkg.lowercase()
+            if (lowerPkg == "com.truecaller" ||
+                lowerPkg.startsWith("com.truecaller.") ||
+                lowerPkg == "com.google.ar.lens" ||
+                lowerPkg == "com.google.android.gms" ||
+                lowerPkg == "com.android.credentials"
+            ) {
+                return false
+            }
             val lowerClass = className.lowercase()
             if (lowerPkg.contains("smartsidebar") ||
                 lowerPkg.contains("cocktailbar") ||
@@ -851,18 +884,20 @@ class FocusLockStore(context: Context) {
             ) {
                 return true
             }
-            if (lowerClass.isNotEmpty() && (
+            // Note: Do NOT match standard "android.widget.popupwindow" here because normal app dropdowns,
+            // Truecaller SDK login dialogs, and browser menus use Android's PopupWindow widget.
+            if (lowerClass.isNotEmpty() &&
+                !lowerClass.startsWith("android.widget.popupwindow") &&
+                (
                     lowerClass.contains("smartsidebar") ||
                         lowerClass.contains("cocktailbar") ||
                         lowerClass.contains("freeform") ||
                         lowerClass.contains("floatingwindow") ||
                         lowerClass.contains("floatwindow") ||
-                        lowerClass.contains("popupwindow") ||
                         lowerClass.contains("popuptask") ||
                         lowerClass.contains("multiwindow") ||
                         lowerClass.contains("splitscreen") ||
                         lowerClass.contains("pipmenu") ||
-                        lowerClass.contains("bubble") ||
                         lowerClass.contains("edgepanel") ||
                         lowerClass.contains("smartpanel") ||
                         lowerClass.contains("minilauncher")
@@ -882,8 +917,6 @@ class FocusLockStore(context: Context) {
                 lower.contains("telephony") ||
                 lower.contains("callscreen") ||
                 lower == "com.android.phone" ||
-                lower == "com.truecaller" ||
-                lower.startsWith("com.truecaller.") ||
                 lower.contains("emergency") ||
                 lower.contains("inputmethod") ||
                 lower.contains("keyboard") ||
@@ -894,6 +927,7 @@ class FocusLockStore(context: Context) {
             if (isFloatingBarOrMultiWindowPackage(pkg)) return false
             if (isCallOrKeyboardPackage(pkg)) return true
             if (isAuthOrLoginSdkPackage(pkg)) return true
+            if (isGoogleLensOrMediaPickerPackage(pkg)) return true
             if (isCameraPackage(pkg)) return true
             if (isPrintOrDocumentSystemPackage(pkg)) return true
             return ESSENTIAL_SYSTEM_PACKAGES.contains(pkg)

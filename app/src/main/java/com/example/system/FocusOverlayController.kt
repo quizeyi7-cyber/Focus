@@ -178,9 +178,17 @@ object FocusOverlayController {
             return false
         }
 
-        // Respect intentional external navigation (e.g., launching a user-allowed study app)
-        if (PermissionHelper.isInAllowedAppLaunchGrace() ||
-            PermissionHelper.isReturningFromExternalNavigation(windowMs = 4_500L)
+        val isExternalBrowserAttempt =
+            !blockedPackage.isNullOrBlank() &&
+                StudyBrowserFilter.isExternalBrowserPackage(blockedPackage) &&
+                !lockStore.isPackageAllowed(blockedPackage)
+
+        // Respect intentional external navigation (e.g., launching a user-allowed study app, Truecaller SDK, or Google Lens),
+        // EXCEPT when an allowed app tries to open a disallowed external browser — in that case, route to our Focus Study Browser!
+        if (!isExternalBrowserAttempt && (
+                PermissionHelper.isInAllowedAppLaunchGrace() ||
+                    PermissionHelper.isReturningFromExternalNavigation(windowMs = 4_500L)
+                )
         ) {
             return false
         }
@@ -188,7 +196,8 @@ object FocusOverlayController {
         // If an allowed study app is currently in the foreground and no explicit disallowed package was detected,
         // do not pull Focus back over the allowed app.
         val currentAllowedFg = PermissionHelper.getCurrentlyAllowedForegroundPackage()
-        if (!currentAllowedFg.isNullOrBlank() &&
+        if (!isExternalBrowserAttempt &&
+            !currentAllowedFg.isNullOrBlank() &&
             (blockedPackage.isNullOrBlank() ||
                 blockedPackage == "external_home_leave" ||
                 blockedPackage == "floating_window_bypass" ||
@@ -392,6 +401,9 @@ object FocusOverlayController {
     fun isEssentialSystemOrPhonePackage(context: Context, pkg: String): Boolean {
         if (FocusLockStore.isFloatingBarOrMultiWindowPackage(pkg)) return false
         if (FocusLockStore.isPrintOrDocumentSystemPackage(pkg)) return true
+        if (FocusLockStore.isAuthOrLoginSdkPackage(pkg)) return true
+        if (FocusLockStore.isGoogleLensOrMediaPickerPackage(pkg)) return true
+        if (FocusLockStore.isCameraPackage(pkg)) return true
         val lower = pkg.lowercase()
         if (pkg == "android" ||
             pkg == "com.android.systemui" ||

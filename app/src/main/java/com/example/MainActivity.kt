@@ -183,13 +183,24 @@ class MainActivity : ComponentActivity() {
                 intent.action == Intent.ACTION_WEB_SEARCH
 
         var targetUrl: String? = null
-        if (intent.action == Intent.ACTION_VIEW) {
-            val scheme = intent.data?.scheme?.lowercase()
-            if (scheme == "http" || scheme == "https") {
-                targetUrl = intent.dataString
+        when (intent.action) {
+            Intent.ACTION_VIEW -> {
+                val scheme = intent.data?.scheme?.lowercase()
+                if (scheme == "http" || scheme == "https") {
+                    targetUrl = intent.dataString
+                }
             }
-        } else if (intent.action == Intent.ACTION_WEB_SEARCH) {
-            targetUrl = intent.getStringExtra(android.app.SearchManager.QUERY)
+            Intent.ACTION_WEB_SEARCH -> {
+                targetUrl = intent.getStringExtra(android.app.SearchManager.QUERY)
+            }
+            Intent.ACTION_SEND -> {
+                val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()
+                if (!sharedText.isNullOrBlank()) {
+                    val urlMatch = Regex("https?://\\S+", RegexOption.IGNORE_CASE)
+                        .find(sharedText)?.value
+                    targetUrl = urlMatch ?: sharedText
+                }
+            }
         }
 
         if (forceOpenStudyBrowser || !targetUrl.isNullOrBlank()) {

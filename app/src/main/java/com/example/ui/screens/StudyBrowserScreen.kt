@@ -14,6 +14,7 @@ import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.SslErrorHandler
 import android.webkit.URLUtil
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -23,6 +24,8 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -30,6 +33,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -429,8 +433,23 @@ fun StudyBrowserScreen(
     var isReaderFullscreen by remember { mutableStateOf(false) }
     var html5FullscreenView by remember { mutableStateOf<View?>(null) }
     var html5FullscreenCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
+    var pendingFileChooserCallback by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
     var cookieRefreshVersion by remember { mutableIntStateOf(0) }
     var statusBannerMessage by remember { mutableStateOf<String?>(null) }
+
+    val fileChooserLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { selectedUri: Uri? ->
+        val callback = pendingFileChooserCallback
+        pendingFileChooserCallback = null
+        if (callback != null) {
+            if (selectedUri != null) {
+                callback.onReceiveValue(arrayOf(selectedUri))
+            } else {
+                callback.onReceiveValue(null)
+            }
+        }
+    }
 
     val historyEntries = remember {
         mutableStateListOf<StudyBrowserHistoryEntry>().apply {
@@ -461,6 +480,89 @@ fun StudyBrowserScreen(
 
     fun showStatusMessage(msg: String) {
         statusBannerMessage = msg
+    }
+
+    /**
+     * Handles Truecaller 1-Tap Login SDK intents (`truecaller://`, `intent://...package=com.truecaller...`)
+     * and Google Lens visual search links (`google.lens://`, `googleapp://lens`, `intent://lens.google.com...`)
+     * so neither is blocked during Focus Mode.
+     */
+    fun handleSpecialExternalOrAuthUrl(
+        targetUrl: String,
+        tab: StudyBrowserTab,
+        webView: WebView?
+    ): Boolean {
+        val trimmed = targetUrl.trim()
+        if (trimmed.isEmpty()) return false
+
+        // 1. Truecaller SDK 1-Tap Login support
+        if (StudyBrowserFilter.isTruecallerIntentOrUrl(trimmed) &&
+            !trimmed.startsWith("https://", ignoreCase = true) &&
+            !trimmed.startsWith("http://", ignoreCase = true)
+        ) {
+            try {
+                val parsedIntent = if (trimmed.startsWith("intent://", ignoreCase = true)) {
+                    Intent.parseUri(trimmed, Intent.URI_INTENT_SCHEME)
+                } else {
+                    Intent(Intent.ACTION_VIEW, Uri.parse(trimmed))
+                }
+                parsedIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                val targetPkg = parsedIntent.`package`?.takeIf { it.isNotBlank() } ?: "com.truecaller"
+                com.example.system.PermissionHelper.setCurrentlyAllowedForegroundPackage(targetPkg)
+                com.example.system.PermissionHelper.markAllowedAppLaunched(targetPkg)
+                com.example.system.PermissionHelper.markExternalNavigation()
+                context.startActivity(parsedIntent)
+                return true
+            } catch (_: Exception) {
+                val fallbackHttps = StudyBrowserFilter.extractHttpsUrlFromSpecialScheme(trimmed)
+                if (!fallbackHttps.isNullOrBlank()) {
+                    tab.blockedVerdict = null
+                    tab.currentUrl = fallbackHttps
+                    tab.displayAddress = StudyBrowserFilter.formatCleanDisplayAddress(fallbackHttps)
+                    webView?.loadUrl(fallbackHttps)
+                } else {
+                    showStatusMessage("Truecaller app not installed — use OTP or Google login")
+                }
+                return true
+            }
+        }
+
+        // 2. Google Lens visual search intent support
+        if (StudyBrowserFilter.isGoogleLensIntentOrUrl(trimmed) &&
+            !trimmed.startsWith("https://", ignoreCase = true) &&
+            !trimmed.startsWith("http://", ignoreCase = true)
+        ) {
+            val webLensUrl = StudyBrowserFilter.extractHttpsUrlFromSpecialScheme(trimmed)
+                ?: StudyBrowserFilter.GOOGLE_LENS_HOME_URL
+            val wantsNativeLensApp = trimmed.startsWith("google.lens://", ignoreCase = true) ||
+                trimmed.lowercase(Locale.US).contains("package=com.google.ar.lens")
+            if (wantsNativeLensApp) {
+                try {
+                    val lensIntent = if (trimmed.startsWith("intent://", ignoreCase = true)) {
+                        Intent.parseUri(trimmed, Intent.URI_INTENT_SCHEME)
+                    } else {
+                        Intent(Intent.ACTION_VIEW, Uri.parse(trimmed))
+                    }
+                    lensIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    if (lensIntent.resolveActivity(context.packageManager) != null) {
+                        val pkg = lensIntent.`package`?.takeIf { it.isNotBlank() } ?: "com.google.ar.lens"
+                        com.example.system.PermissionHelper.setCurrentlyAllowedForegroundPackage(pkg)
+                        com.example.system.PermissionHelper.markAllowedAppLaunched(pkg)
+                        com.example.system.PermissionHelper.markExternalNavigation()
+                        context.startActivity(lensIntent)
+                        return true
+                    }
+                } catch (_: Exception) {
+                }
+            }
+            tab.blockedVerdict = null
+            tab.currentUrl = webLensUrl
+            tab.displayAddress = StudyBrowserFilter.formatCleanDisplayAddress(webLensUrl)
+            webView?.loadUrl(webLensUrl)
+            return true
+        }
+
+        return false
     }
 
     fun enqueueSafeDownload(
@@ -1540,6 +1642,42 @@ fun StudyBrowserScreen(
                                         imageVector = Icons.Rounded.Close,
                                         contentDescription = "Clear input",
                                         tint = palette.inkSecondary,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                            }
+
+                            // Google Lens Visual Search icon inside Omnibox (when not editing text)
+                            if (!isEditingAddress) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .clip(CircleShape)
+                                        .clickable {
+                                            focusManager.clearFocus()
+                                            val lensPkg = "com.google.ar.lens"
+                                            val launchIntent = context.packageManager.getLaunchIntentForPackage(lensPkg)
+                                            if (launchIntent != null) {
+                                                try {
+                                                    launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                    com.example.system.PermissionHelper.setCurrentlyAllowedForegroundPackage(lensPkg)
+                                                    com.example.system.PermissionHelper.markAllowedAppLaunched(lensPkg)
+                                                    com.example.system.PermissionHelper.markExternalNavigation()
+                                                    context.startActivity(launchIntent)
+                                                } catch (_: Exception) {
+                                                    navigateToInput(StudyBrowserFilter.GOOGLE_LENS_HOME_URL, activeTab)
+                                                }
+                                            } else {
+                                                navigateToInput(StudyBrowserFilter.GOOGLE_LENS_HOME_URL, activeTab)
+                                            }
+                                        }
+                                        .testTag("study_browser_google_lens_button"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CameraAlt,
+                                        contentDescription = "Google Lens Visual Search",
+                                        tint = palette.emerald,
                                         modifier = Modifier.size(15.dp)
                                     )
                                 }

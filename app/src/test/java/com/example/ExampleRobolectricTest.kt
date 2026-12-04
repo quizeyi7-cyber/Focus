@@ -316,6 +316,11 @@ class ExampleRobolectricTest {
         assertTrue(missedSnapshot.unlockedAnimals.contains(com.example.ui.components.ForestAnimalType.FIREFLIES))
         assertTrue(missedSnapshot.unlockedAnimals.contains(com.example.ui.components.ForestAnimalType.SONGBIRDS))
         assertTrue(missedSnapshot.unlockedAnimals.contains(com.example.ui.components.ForestAnimalType.RED_FOX))
+        assertTrue(missedSnapshot.unlockedBuildings.contains(com.example.ui.components.ForestVillageBuilding.WOODEN_HUT))
+        assertTrue(missedSnapshot.unlockedBuildings.contains(com.example.ui.components.ForestVillageBuilding.COTTAGE_WATERMILL))
+        assertTrue(missedSnapshot.unlockedBuildings.contains(com.example.ui.components.ForestVillageBuilding.HOMESTEAD_TOWER))
+        assertEquals(3, missedSnapshot.islandLevel)
+        assertTrue(missedSnapshot.islandExpansionScale > 1.0f)
 
         // Completing 1 focus session today regrows the cut stump and sends the lumberjack away
         val regrownSnapshot = com.example.ui.components.computeForestEcosystemSnapshot(
@@ -326,6 +331,46 @@ class ExampleRobolectricTest {
         assertEquals(0, regrownSnapshot.cutStumps)
         assertEquals(7, regrownSnapshot.healthyTrees)
         assertFalse(regrownSnapshot.isLumberjackActive)
+    }
+
+    @Test
+    fun `google lens and truecaller sdk intents and packages are supported during focus mode`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val store = FocusLockStore(context)
+        store.startFocusSession(
+            durationMs = 20 * 60 * 1000L,
+            taskId = 5L,
+            taskTitle = "Study Session",
+            pomodoroEnabled = false,
+            pomodoroWorkMinutes = 25,
+            pomodoroBreakMinutes = 5
+        )
+
+        // Google Lens, Photo Picker, and Truecaller SDK packages must never be blocked during Focus
+        assertFalse(store.shouldBlockPackage("com.google.ar.lens", context.packageName))
+        assertFalse(store.shouldBlockPackage("com.google.android.providers.media.module", context.packageName))
+        assertFalse(store.shouldBlockPackage("com.truecaller", context.packageName))
+        assertFalse(store.shouldBlockPackage("com.truecaller.partner", context.packageName))
+
+        // Google Lens URLs and intent:// links unwrap cleanly to https://lens.google.com/
+        assertTrue(StudyBrowserFilter.isGoogleLensIntentOrUrl("google.lens://"))
+        assertTrue(StudyBrowserFilter.isGoogleLensIntentOrUrl("https://lens.google.com/upload"))
+        val lensVerdict = StudyBrowserFilter.evaluateNavigationUrl("google.lens://")
+        assertTrue(lensVerdict is StudyUrlVerdict.Allowed)
+        assertEquals(
+            StudyBrowserFilter.GOOGLE_LENS_HOME_URL,
+            (lensVerdict as StudyUrlVerdict.Allowed).normalizedUrl
+        )
+
+        // Truecaller SDK login links are recognized by StudyBrowserFilter
+        assertTrue(StudyBrowserFilter.isTruecallerIntentOrUrl("truecaller://sdk/verify"))
+        assertTrue(
+            StudyBrowserFilter.isTruecallerIntentOrUrl(
+                "intent://verify#Intent;scheme=truecaller;package=com.truecaller;end"
+            )
+        )
+
+        store.stopFocusSession()
     }
 }
 

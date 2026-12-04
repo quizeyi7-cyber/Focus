@@ -462,6 +462,12 @@ object StudyBrowserFilter {
             )
         }
 
+        // 2b. Unwrap special intent:// or Google Lens deep links into HTTPS URLs before URL classification
+        val specialHttps = extractHttpsUrlFromSpecialScheme(trimmed)
+        if (!specialHttps.isNullOrBlank()) {
+            return evaluateNavigationUrl(specialHttps, isSubResource = false)
+        }
+
         // 3. Determine if the input is a URL/domain or a Google search query
         val looksLikeUrl = trimmed.startsWith("https://", ignoreCase = true) ||
             trimmed.startsWith("http://", ignoreCase = true) ||
@@ -522,6 +528,10 @@ object StudyBrowserFilter {
 
         val scheme = uri.scheme?.lowercase(Locale.US) ?: ""
         if (scheme != "https" && scheme != "http") {
+            val extractedHttps = extractHttpsUrlFromSpecialScheme(trimmed)
+            if (!extractedHttps.isNullOrBlank()) {
+                return evaluateNavigationUrl(extractedHttps, isSubResource = isSubResource)
+            }
             return StudyUrlVerdict.Blocked(
                 originalInput = trimmed,
                 host = scheme,
@@ -694,9 +704,10 @@ object StudyBrowserFilter {
                 }
             }
 
-            // Enforce SafeSearch (`safe=active`) on Google Search pages
+            // Enforce SafeSearch (`safe=active`) on main Google Search pages (not accounts.google.com or lens.google.com)
+            val isMainGoogleSearchHost = rawHost == "google.com" || rawHost.startsWith("google.")
             val safeParam = uri.getQueryParameter("safe")
-            val enforcedUrl = if ((path.isEmpty() || path == "/" || path.startsWith("/search")) && safeParam != "active") {
+            val enforcedUrl = if (isMainGoogleSearchHost && (path.isEmpty() || path == "/" || path.startsWith("/search")) && safeParam != "active") {
                 Uri.parse(httpsUrl).buildUpon().appendQueryParameter("safe", "active").build().toString()
             } else {
                 httpsUrl
@@ -978,5 +989,88 @@ object StudyBrowserFilter {
         } catch (_: Exception) {
             ""
         }
+    }
+
+    const val GOOGLE_LENS_HOME_URL = "https://lens.google.com/"
+
+    /**
+     * Returns true if [rawUrl] is a Google Lens web URL, `intent://` deep link, or `googleapp://lens` / `google.lens://` URI.
+     */
+    fun isGoogleLensIntentOrUrl(rawUrl: String): Boolean {
+        val lower = rawUrl.trim().lowercase(Locale.US)
+        if (lower.isEmpty()) return false
+        return lower.startsWith("https://lens.google.") ||
+            lower.startsWith("http://lens.google.") ||
+            lower.startsWith("google.lens://") ||
+            lower.startsWith("googleapp://lens") ||
+            lower.contains("://lens.google.") ||
+            lower.contains("package=com.google.ar.lens") ||
+            (lower.startsWith("intent://") && (
+                lower.contains("lens.google.") ||
+                    lower.contains("com.google.ar.lens") ||
+                    lower.contains("googleapp") && lower.contains("lens")
+                ))
+    }
+
+    /**
+     * Returns true if [rawUrl] is a Truecaller 1-Tap Login SDK intent (`truecaller://` or `intent://...package=com.truecaller...`).
+     */
+    fun isTruecallerIntentOrUrl(rawUrl: String): Boolean {
+        val lower = rawUrl.trim().lowercase(Locale.US)
+        if (lower.isEmpty()) return false
+        return lower.startsWith("truecaller://") ||
+            lower.contains("scheme=truecaller") ||
+            lower.contains("package=com.truecaller") ||
+            (lower.startsWith("intent://") && lower.contains("truecaller"))
+    }
+
+    /**
+     * Extracts a safe HTTPS study or fallback URL from an `intent://`, `googleapp://lens`, or `google.lens://` link
+     * so Google Lens and web fallback links open seamlessly inside the Focus Study Browser.
+     */
+    fun extractHttpsUrlFromSpecialScheme(rawUrl: String): String? {
+        val trimmed = rawUrl.trim()
+        if (trimmed.isEmpty()) return null
+        val lower = trimmed.lowercase(Locale.US)
+
+        // 1. Check for S.browser_fallback_url=... inside an Android intent:// URI
+        val fallbackMarker = "S.browser_fallback_url="
+        val markerIdx = trimmed.indexOf(fallbackMarker, ignoreCase = true)
+        if (markerIdx >= 0) {
+            val start = markerIdx + fallbackMarker.length
+            val end = trimmed.indexOf(';', start).let { if (it < 0) trimmed.length else it }
+            val encodedFallback = trimmed.substring(start, end)
+            val decoded = try {
+                java.net.URLDecoder.decode(encodedFallback, "UTF-8").trim()
+            } catch (_: Exception) {
+                encodedFallback.trim()
+            }
+            if (decoded.startsWith("https://", ignoreCase = true)) {
+                return decoded
+            } else if (decoded.startsWith("http://", ignoreCase = true)) {
+                return "https://" + decoded.substring(7)
+            }
+        }
+
+        // 2. If it's any Google Lens deep link or intent, route to https://lens.google.com/ (preserving path/query if present)
+        if (isGoogleLensIntentOrUrl(trimmed)) {
+            if (lower.startsWith("intent://lens.google.")) {
+                val body = trimmed.substringAfter("intent://").substringBefore("#Intent")
+                if (body.isNotBlank()) {
+                    return "https://$body"
+                }
+            }
+            return GOOGLE_LENS_HOME_URL
+        }
+
+        // 3. Generic intent://<host>/<path>#Intent;scheme=https;...
+        if (lower.startsWith("intent://") && (lower.contains("scheme=https") || lower.contains("scheme=http"))) {
+            val body = trimmed.substringAfter("intent://").substringBefore("#Intent")
+            if (body.isNotBlank() && body.contains('.')) {
+                return "https://$body"
+            }
+        }
+
+        return null
     }
 }

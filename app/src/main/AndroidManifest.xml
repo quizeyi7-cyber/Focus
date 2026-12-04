@@ -43,7 +43,21 @@
             <data android:scheme="https" />
         </intent>
         <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="http" />
+        </intent>
+        <intent>
             <action android:name="android.intent.action.DIAL" />
+        </intent>
+        <!-- Query Google Lens & Truecaller SDK login -->
+        <package android:name="com.google.ar.lens" />
+        <package android:name="com.google.android.googlequicksearchbox" />
+        <package android:name="com.truecaller" />
+        <package android:name="com.truecaller.partner" />
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="truecaller" />
         </intent>
     </queries>
 
@@ -96,12 +110,12 @@
             </intent-filter>
         </activity-alias>
 
-        <!-- Built-in Focus Study Browser Alias: enabled ONLY during active Focus Mode
-             and automatically disabled when Focus ends -->
+        <!-- Built-in Focus Study Browser Alias: always enabled so websites opened from any allowed app
+             open directly in our built-in Focus Study Browser -->
         <activity-alias
             android:name=".FocusStudyBrowserAlias"
             android:directBootAware="true"
-            android:enabled="false"
+            android:enabled="true"
             android:exported="true"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
@@ -116,6 +130,25 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" />
                 <data android:scheme="http" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:scheme="http" />
+                <data android:mimeType="text/html" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="application/xhtml+xml" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.WEB_SEARCH" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
             </intent-filter>
         </activity-alias>
 
